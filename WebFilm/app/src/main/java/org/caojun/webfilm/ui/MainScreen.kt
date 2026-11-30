@@ -223,8 +223,13 @@ fun MainScreen(controller: BrowserController, onExit: () -> Unit) {
                             controller = controller,
                             maxNavTabs = maxNavTabs,
                             onOpenHistory = { entry ->
-                                showMine = false
-                                resetToHome()
+                                // Media3 / 外部播放器是独立 Activity：保留「我的」页面，
+                                // 返回时只是关闭播放器；网页播放才需要切到 WebView
+                                val nativePlayer =
+                                    entry.lastPlayer == "media3" || entry.lastPlayer == "external"
+                                if (!nativePlayer || entry.videoUrl.isBlank()) {
+                                    showMine = false
+                                }
                                 controller.openHistory(entry)
                             },
                             onLongPressHistory = { entry -> historyEntry = entry },
@@ -286,17 +291,14 @@ fun MainScreen(controller: BrowserController, onExit: () -> Unit) {
             onWeb = {
                 historyEntry = null
                 showMine = false
-                resetToHome()
                 controller.openHistoryInWeb(entry)
             },
             onMedia3 = {
                 historyEntry = null
-                showMine = false
                 controller.openHistoryWithMedia3(entry)
             },
             onExternal = {
                 historyEntry = null
-                showMine = false
                 controller.openHistoryExternally(entry)
             },
             onCopy = {
