@@ -1,11 +1,21 @@
 package org.caojun.webfilm
 
-import android.graphics.Color
+import android.content.Context
+import android.content.SharedPreferences
+import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import org.caojun.player.PlayerPreferences
 import org.caojun.webfilm.ui.MainScreen
 import org.caojun.webfilm.ui.theme.WebFilmTheme
 import org.caojun.webfilm.web.BrowserController
@@ -17,12 +27,29 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
         )
         controller = BrowserController(this)
         setContent {
-            WebFilmTheme {
+            val context = LocalContext.current
+            var accent by remember {
+                mutableStateOf(PlayerPreferences(context).accentColor)
+            }
+            DisposableEffect(context) {
+                val prefs = context.getSharedPreferences(
+                    PlayerPreferences.PREFS_NAME,
+                    Context.MODE_PRIVATE,
+                )
+                val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+                    if (key == PlayerPreferences.KEY_ACCENT) {
+                        accent = prefs.getInt(key, PlayerPreferences.DEFAULT_ACCENT)
+                    }
+                }
+                prefs.registerOnSharedPreferenceChangeListener(listener)
+                onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+            }
+            WebFilmTheme(accent = Color(accent)) {
                 MainScreen(
                     controller = controller,
                     onExit = { finish() },

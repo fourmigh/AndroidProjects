@@ -6,6 +6,11 @@
     <string name="player_media3_short">Media3</string>
     <string name="player_external_short">外部播放器</string>
 
+    <string name="player_accent_title">主题颜色</string>
+    <string name="player_accent_desc">App 主色，同时用于播放器进度条、缓冲圈和控制按钮。</string>
+    <string name="player_accent_custom">自定义颜色</string>
+    <string name="player_accent_apply">应用</string>
+
     <string name="player_choose_title">选择播放方式</string>
     <string name="player_web">App 内播放（WebView）</string>
     <string name="player_media3">Media3 / ExoPlayer</string>

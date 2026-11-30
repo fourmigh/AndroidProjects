@@ -53,6 +53,7 @@ import org.caojun.webfilm.R
 import org.caojun.webfilm.data.SettingsStore
 import org.caojun.webfilm.web.BrowserController
 import org.caojun.player.DefaultPlayerSetting
+import org.caojun.player.PlayerAccentSetting
 import org.caojun.player.history.HistoryEntry
 import org.caojun.player.history.HistoryPanel
 import org.caojun.traffic.TrafficPanel
@@ -288,6 +289,10 @@ private fun SettingsPanel(
 
         item {
             DefaultPlayerSetting()
+        }
+
+        item {
+            PlayerAccentSetting()
         }
 
         item {
