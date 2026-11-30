@@ -1,10 +1,21 @@
 package org.caojun.player.history
 
-/** 单集播放进度。 */
+/** 一条可用的视频源（线路）。 */
+data class EpisodeSource(
+    val sid: String,
+    val videoUrl: String,
+)
+
+/** 单集播放进度与可用源。 */
 data class EpisodeProgress(
     val positionMs: Long,
     val durationMs: Long,
     val updatedAt: Long,
+    val episodeName: String = "",
+    val url: String = "",
+    val videoUrl: String = "",
+    val lastPlayer: String = "web",
+    val sources: List<EpisodeSource> = emptyList(),
 )
 
 /** 观看历史条目。key 用于同一影片去重，url 用于继续观看。 */

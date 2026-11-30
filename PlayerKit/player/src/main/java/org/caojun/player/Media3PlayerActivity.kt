@@ -50,6 +50,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.DefaultTimeBar
@@ -87,15 +88,19 @@ class Media3PlayerActivity : ComponentActivity() {
             PlayerProgressBus.listener?.onVideoUrl(historyKey, url)
         }
 
-        val dataSourceFactory = DefaultHttpDataSource.Factory()
+        val upstream = DefaultHttpDataSource.Factory()
             .setDefaultRequestProperties(
                 mapOf(
                     "Referer" to referer,
                     "User-Agent" to DEFAULT_UA,
                 )
             )
+        val cacheFactory = CacheDataSource.Factory()
+            .setCache(PlayerVideoCache.get(this))
+            .setUpstreamDataSourceFactory(upstream)
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
         player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(cacheFactory))
             .build()
             .apply {
                 setMediaItem(MediaItem.fromUri(url))

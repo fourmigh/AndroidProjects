@@ -32,7 +32,17 @@
     <string name="history_clear_title">清空观看历史</string>
     <string name="history_clear_message">将删除全部历史记录，确定吗？</string>
     <string name="history_clear_confirm">清空</string>
+    <string name="history_clear_only">只清历史</string>
+    <string name="history_clear_with_downloads">历史和下载一起清</string>
+    <string name="history_clear_downloads_hint">是否同时删除已下载的视频缓存？</string>
+    <string name="history_remove_title">删除记录</string>
+    <string name="history_remove_only">只删历史</string>
+    <string name="history_remove_with_downloads">历史和下载一起删</string>
+    <string name="history_remove_downloads_hint">是否同时删除已下载的视频？</string>
     <string name="history_cancel">取消</string>
     <string name="history_delete">删除</string>
     <string name="history_unknown">未命名</string>
+
+    <string name="download_channel_name">视频下载</string>
+    <string name="download_notification_title">下载视频</string>
 </resources>

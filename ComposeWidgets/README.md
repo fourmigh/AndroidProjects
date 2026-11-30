@@ -1,20 +1,44 @@
 # ComposeWidgets
 
-工作区级的 Compose 控件工程，一个控件一个模块，配色集中维护。
+工作区级的 Compose 控件库：**一个控件一个模块**，配色集中维护。
+所有 Compose 工程的通用控件都应放在这里复用，不要在业务工程里重复实现。
 
-## 模块
+## 控件清单
 
-| 模块 | 说明 |
-|---|---|
-| `theme/`（`:widgets-theme`） | 控件公共配色：`WidgetColors`、`LocalWidgetColors`、`WidgetTheme` |
-| `segmented/`（`:widgets-segmented`） | N 选一分段选择器 `SegmentedSelector` |
-| `bottom-nav/`（`:widgets-bottom-nav`） | 图标 + 文字的底部导航 `BottomNavBar` |
+| 模块（Gradle 路径） | 主要 API | 能力 | 使用方 |
+|---|---|---|---|
+| `theme/`（`:widgets-theme`） | `WidgetTheme`、`WidgetColors`、`LocalWidgetColors`、`widgetColorsFromMaterial()` | 控件公共配色；默认从宿主 `MaterialTheme` 推导，也可显式传入 | WebFilm、PlayerKit |
+| `segmented/`（`:widgets-segmented`） | `SegmentedSelector<T>`、`SegmentedOption<T>` | N 选一胶囊分段选择器，选中项主色填充、颜色过渡动画，宽度均分 | WebFilm、PlayerKit |
+| `bottom-nav/`（`:widgets-bottom-nav`） | `BottomNavBar<T>`、`BottomNavItem<T>`、`BottomNavDefaults.ContentHeight` | 图标 + 文字底部导航；选中胶囊指示器；自动处理系统导航栏 insets；背景可传半透明色；默认高 64dp | WebFilm |
 
-以后新增控件时，继续加同级模块并依赖 `:widgets-theme`。
+新增控件后请同步更新上表。
 
-## 配色
+## 在宿主工程中复用
 
-`WidgetTheme` 默认从宿主的 `MaterialTheme` 取色：
+只在宿主工程的构建脚本里引用，不需要把整个 `ComposeWidgets` 拉进来。
+
+`settings.gradle.kts`（按需 include，未用到的模块不要加）：
+
+```kotlin
+include(":widgets-theme")
+project(":widgets-theme").projectDir = file("../ComposeWidgets/theme")
+include(":widgets-segmented")
+project(":widgets-segmented").projectDir = file("../ComposeWidgets/segmented")
+include(":widgets-bottom-nav")
+project(":widgets-bottom-nav").projectDir = file("../ComposeWidgets/bottom-nav")
+```
+
+模块的 `build.gradle.kts`：
+
+```kotlin
+dependencies {
+    implementation(project(":widgets-theme"))
+    implementation(project(":widgets-segmented"))
+    implementation(project(":widgets-bottom-nav"))
+}
+```
+
+宿主根主题包一层 `WidgetTheme`，所有控件就共用同一套配色：
 
 ```kotlin
 MaterialTheme(colorScheme = appColors) {
@@ -24,7 +48,19 @@ MaterialTheme(colorScheme = appColors) {
 }
 ```
 
-也可以显式传入自定义 `WidgetColors`。控件只读 `LocalWidgetColors`，不单独写颜色。
+## 配色
+
+`WidgetTheme` 默认从宿主的 `MaterialTheme` 取色：
+
+| `WidgetColors` 字段 | 默认来源 |
+|---|---|
+| `accent` / `onAccent` | `primary` / `onPrimary` |
+| `container` / `onContainer` | `surfaceVariant` / `onSurfaceVariant` |
+| `muted` | `outline` |
+| `bar` | `surface`（82% 不透明） |
+| `barSelected` / `barUnselected` / `barIndicator` | `primary` / `onSurfaceVariant` / `surfaceVariant` |
+
+也可以显式传入自定义 `WidgetColors`。**控件只读 `LocalWidgetColors`，不单独写颜色。**
 
 ## SegmentedSelector
 
@@ -61,18 +97,38 @@ BottomNavBar(
 - 背景色可传半透明色；
 - 默认高度 `BottomNavDefaults.ContentHeight`（64dp）。
 
+## 新增控件
+
+1. 在 `ComposeWidgets/` 下新建同级目录（目录名即模块名，如 `switch/` ↔ `:widgets-switch`）。
+2. 包名统一为 `org.caojun.widgets.<模块名>`。
+3. 复制现有模块的 `build.gradle.kts` 作为模板，至少依赖 `:widgets-theme`：
+
+   ```kotlin
+   plugins {
+       alias(libs.plugins.android.library)
+       alias(libs.plugins.kotlin.compose)
+   }
+
+   android {
+       namespace = "org.caojun.widgets.switch"
+       // compileSdk / minSdk / javaVersion 均取自 libs.versions
+   }
+
+   dependencies {
+       implementation(project(":widgets-theme"))
+       implementation(platform(libs.compose.bom))
+       // 其余共用依赖参考 segmented 模块
+   }
+   ```
+
+4. 在 `ComposeWidgets/settings.gradle.kts` 注册模块。
+5. 颜色一律取自 `LocalWidgetColors`，尺寸/动画参数通过函数参数暴露，不要在控件里写死业务颜色。
+6. 更新本 README 的「控件清单」和对应的用法小节。
+7. 通知使用方（当前为 WebFilm、PlayerKit）：在宿主工程 `settings.gradle.kts` 里 include 新模块即可使用。
+
 ## 构建
 
 ```powershell
 cd ComposeWidgets
 .\gradlew.bat :widgets-segmented:assembleDebug
-```
-
-WebFilm 通过 `settings.gradle.kts` 的 `projectDir` 引用：
-
-```kotlin
-include(":widgets-theme")
-project(":widgets-theme").projectDir = file("../ComposeWidgets/theme")
-include(":widgets-segmented")
-project(":widgets-segmented").projectDir = file("../ComposeWidgets/segmented")
 ```

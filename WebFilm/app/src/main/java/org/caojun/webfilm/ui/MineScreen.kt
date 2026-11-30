@@ -38,7 +38,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -46,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -54,6 +58,8 @@ import org.caojun.webfilm.data.SettingsStore
 import org.caojun.webfilm.web.BrowserController
 import org.caojun.player.DefaultPlayerSetting
 import org.caojun.player.PlayerAccentSetting
+import org.caojun.player.PlayerDownloads
+import org.caojun.player.PlayerVideoCache
 import org.caojun.player.history.HistoryEntry
 import org.caojun.player.history.HistoryPanel
 import org.caojun.traffic.TrafficPanel
@@ -61,6 +67,10 @@ import org.caojun.widgets.segmented.SegmentedOption
 import org.caojun.widgets.segmented.SegmentedSelector
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
@@ -69,6 +79,7 @@ fun MineScreen(
     maxNavTabs: Int,
     onOpenHistory: (HistoryEntry) -> Unit,
     onLongPressHistory: (HistoryEntry) -> Unit,
+    onOpenEpisode: (HistoryEntry, String) -> Unit,
     onOpenPath: (String) -> Unit,
     onOpenWeb: () -> Unit,
 ) {
@@ -91,8 +102,50 @@ fun MineScreen(
                 entries = controller.history,
                 onOpen = onOpenHistory,
                 onLongPress = onLongPressHistory,
-                onRemove = { controller.removeHistory(it.key) },
-                onClear = { controller.clearHistory() },
+                onDownload = { entry ->
+                    if (entry.videoUrl.isNotBlank()) {
+                        val context = controller.webView.context
+                        PlayerDownloads.setReferer(context, controller.settings.baseUrl)
+                        PlayerDownloads.enqueue(
+                            context,
+                            url = entry.videoUrl,
+                            title = entry.title,
+                            episode = entry.episodeName,
+                        )
+                        controller.toast("已加入下载")
+                    }
+                },
+                onOpenEpisode = onOpenEpisode,
+                onDownloadEpisode = { entry, episode ->
+                    if (episode.videoUrl.isNotBlank()) {
+                        val context = controller.webView.context
+                        PlayerDownloads.setReferer(context, controller.settings.baseUrl)
+                        PlayerDownloads.enqueue(
+                            context,
+                            url = episode.videoUrl,
+                            title = entry.title,
+                            episode = episode.episodeName,
+                        )
+                        controller.toast("已加入下载")
+                    } else {
+                        controller.toast("这一集还没有视频地址，先播放一次")
+                    }
+                },
+                onRemove = { entry, removeDownload ->
+                    controller.removeHistory(entry.key)
+                    if (removeDownload && entry.videoUrl.isNotBlank()) {
+                        val context = controller.webView.context
+                        PlayerDownloads.remove(context, PlayerDownloads.idFor(entry.videoUrl))
+                    }
+                },
+                onClear = { clearDownloads ->
+                    controller.clearHistory()
+                    if (clearDownloads) {
+                        val context = controller.webView.context
+                        PlayerDownloads.clearAll(context)
+                        PlayerVideoCache.clear()
+                    }
+                },
             )
             1 -> NavPanel(
                 controller = controller,
@@ -231,6 +284,18 @@ private fun SettingsPanel(
 ) {
     var input by remember { mutableStateOf(controller.settings.baseUrl) }
     var adBlock by remember { mutableStateOf(controller.settings.adBlockEnabled) }
+    var cacheSize by remember { mutableStateOf<Long?>(null) }
+    var cacheRefresh by remember { mutableIntStateOf(0) }
+    var videoCacheSize by remember { mutableLongStateOf(0L) }
+    var videoCacheMax by remember { mutableLongStateOf(0L) }
+    val context = LocalContext.current
+
+    LaunchedEffect(cacheRefresh) {
+        if (cacheRefresh > 0) delay(300)
+        cacheSize = withContext(Dispatchers.IO) { controller.webCacheSize() }
+        videoCacheSize = PlayerVideoCache.size()
+        videoCacheMax = PlayerVideoCache.maxBytes(context)
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -327,6 +392,76 @@ private fun SettingsPanel(
         }
 
         item {
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                ),
+            ) {
+                Row(
+                    modifier = Modifier.padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("网页缓存", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "页面和图片缓存在本地，点右上角刷新才会重新下载。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = cacheSize?.let { "已用 ${formatCacheSize(it)}" } ?: "正在计算…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(
+                        onClick = {
+                            controller.clearWebCache()
+                            cacheRefresh++
+                        },
+                    ) {
+                        Text("清除")
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                ),
+            ) {
+                Row(
+                    modifier = Modifier.padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("视频缓存", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "播放和下载的视频缓存，按可用空间自动调整上限。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            "已用 ${formatCacheSize(videoCacheSize)} / 上限 ${formatCacheSize(videoCacheMax)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(
+                        onClick = {
+                            PlayerVideoCache.clear()
+                            cacheRefresh++
+                        },
+                    ) {
+                        Text("清除")
+                    }
+                }
+            }
+        }
+
+        item {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("关于", style = MaterialTheme.typography.titleMedium)
                 Text(
@@ -340,5 +475,15 @@ private fun SettingsPanel(
                 )
             }
         }
+    }
+}
+
+private fun formatCacheSize(bytes: Long): String {
+    if (bytes <= 0L) return "暂无缓存"
+    val kb = bytes / 1024.0
+    return if (kb >= 1024) {
+        String.format(Locale.getDefault(), "%.1f MB", kb / 1024)
+    } else {
+        String.format(Locale.getDefault(), "%.0f KB", kb)
     }
 }

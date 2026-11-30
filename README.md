@@ -39,13 +39,14 @@ OnDeviceOcr / OnDeviceTranslate / OnDeviceLlm（provider，模型与推理，独
 | `HowManyHanzi/` | 独立 App | 汉字识字量自测（Kotlin + Compose，完全离线；内置 8105 字资料、6866 字笔顺字模，含写字动画与写信彩蛋）；详见其 [README.md](HowManyHanzi/README.md) |
 | `QuotaMonitor/` | 独立 App | 套餐限额监控（Kotlin + Compose；内置 WebView 复用登录态，配置驱动 + 自动识别向导，无需改代码即可新增 AI 套餐额度查询；原生仪表盘展示）；详见其 [README.md](QuotaMonitor/README.md) |
 | `WebFilm/` | 独立 App | 影视浏览器：茶杯狐影视站网页壳（Kotlin + Compose；底部栏目从网页导航读取，可勾选 / 排序 / 调透明度；播放器全屏、观看历史、流量月历、Media3 播放 / 投屏）；详见其 [README.md](WebFilm/README.md) |
-| `ComposeWidgets/` | 控件库 | 独立 Compose 控件工程，一个控件一个模块；`theme` 统一配色，`segmented` 提供 N 选一分段选择器，`bottom-nav` 提供图标 + 文字的底部导航；被 WebFilm 的播放器模块引用 |
+| `ComposeWidgets/` | 控件库 | 工作区级 Compose 控件：`theme`（统一配色）、`segmented`（N 选一分段选择器）、`bottom-nav`（图标 + 文字底部导航）。新项目应优先复用，缺的通用控件在这里新增 |
 | `PlayerKit/` | 播放器库 | 独立播放器工程；`:player` 模块提供 Media3 播放、默认播放器设置、播放方式菜单、观看历史（存储 / 每集进度 / 列表 UI） |
 | `keystore/` | 签名资产 | `shared.p12` + `keystore.properties`，各 App 共用同一证书（便于 debug / release 互相覆盖升级）；已 gitignore，不要提交 |
 | `install.bat` | 脚本 | 对工作区里的工程执行 gradle 安装到设备，支持 `release` / `clean` 参数 |
 | `download-models.bat` | 脚本 | `download-models <工程名>`：按工程内 `.url` 文件下载模型到对应位置，已存在则跳过，支持断点续传；`HF_MIRROR` 可指定 HuggingFace 镜像 |
 | `start-backend.bat` | 脚本 | `start-backend <工程名> [port:xxx]`：启动工程内的后端服务（现在用于 WalletLoginDemo） |
 | `ON_DEVICE_AI.md` | 文档 | 拆分架构的详细说明：签名、权限、API 契约、运行时行为、构建与测试 |
+| `ON_DEVICE_TRANSLATE_HUB.md` | 文档 | OnDeviceTranslateHub 的实施文档：模型按需下载、多语种翻译 provider |
 
 每个 provider 工程结构固定：
 
@@ -56,6 +57,31 @@ OnDeviceXxx/
 ├── api/      # AIDL 契约 + 客户端封装 + USE_SERVICE 权限声明
 └── gradle/   # 独立的 libs.versions.toml
 ```
+
+> `OnDeviceTranslateHub` 是例外：它按 `api / engine-core / engine-llama / app / tools` 组织，
+> 模型不入 APK，由用户在 App 内按需下载；与 `OnDeviceTranslate` 实现同一翻译契约，由客户端 Router 选择。
+
+## 共享 Compose 控件（ComposeWidgets）
+
+新项目、新页面优先从这里复用控件，**不要在业务工程里复制粘贴控件代码**。当前已有：
+
+| 模块 | 控件 / API | 用途 |
+|---|---|---|
+| `:widgets-theme`（`ComposeWidgets/theme`） | `WidgetTheme`、`WidgetColors`、`LocalWidgetColors` | 统一配色，默认跟随宿主 `MaterialTheme`，可显式覆盖 |
+| `:widgets-segmented`（`ComposeWidgets/segmented`） | `SegmentedSelector<T>`、`SegmentedOption<T>` | N 选一胶囊分段选择器（WebFilm、PlayerKit 在用） |
+| `:widgets-bottom-nav`（`ComposeWidgets/bottom-nav`） | `BottomNavBar<T>`、`BottomNavItem<T>` | 图标 + 文字底部导航，含选中指示器与导航栏 insets 处理（WebFilm 在用） |
+
+接入方式（宿主 `settings.gradle.kts` 用 `projectDir` 引用，只 include 用到的模块）：
+
+```kotlin
+include(":widgets-theme")
+project(":widgets-theme").projectDir = file("../ComposeWidgets/theme")
+include(":widgets-segmented")
+project(":widgets-segmented").projectDir = file("../ComposeWidgets/segmented")
+```
+
+缺少通用控件时，在 `ComposeWidgets/` 下**新增模块**（依赖 `:widgets-theme`，颜色只取 `LocalWidgetColors`），
+并同步更新 `ComposeWidgets/README.md` 的控件清单。详见 [ComposeWidgets/README.md](ComposeWidgets/README.md)。
 
 ## 快速开始
 
@@ -105,6 +131,10 @@ OnDeviceXxx/
   不要把模型文件提交到 git，也不要在代码里写死模型缓存路径之外的模型期望。
 - **各工程独立构建**：跨工程改动时，每个工程的 `gradle/libs.versions.toml` 是独立的，
   依赖与版本号不会自动同步，需要单独检查。
+- **共用控件走 ComposeWidgets**：新项目/新页面的通用控件优先复用 `ComposeWidgets` 现有模块；
+  缺少的控件在 `ComposeWidgets/` 新增模块（依赖 `:widgets-theme`，颜色只取 `LocalWidgetColors`），
+  不要复制控件代码或硬编码颜色。修改公共控件 API 时检查使用方（WebFilm、PlayerKit），
+  并同步更新 `ComposeWidgets/README.md` 的控件清单。
 - **离线数据是生成物**：`HowManyHanzi` 的 `app/src/main/assets/strokes/`、`assets/data/`
   由 `tools/` 下的 Node 脚本从小程序源码和 `hanzi-writer-data` 生成，不进 git；
   改字库或笔顺逻辑时重跑脚本，不要手改生成文件。
@@ -113,6 +143,7 @@ OnDeviceXxx/
 ## 相关文档
 
 - [ON_DEVICE_AI.md](ON_DEVICE_AI.md) — 拆分架构详细说明（签名、权限、API 契约、运行时行为、构建与测试）
+- [ON_DEVICE_TRANSLATE_HUB.md](ON_DEVICE_TRANSLATE_HUB.md) — 多语种翻译 provider：模型按需下载与实施细节
 - [WalletLoginDemo/README.md](WalletLoginDemo/README.md) — Wallet / NFC 登录 Demo 的架构与运行方式
 - [HowManyHanzi/README.md](HowManyHanzi/README.md) — 汉字识字量自测 App 的功能、离线数据管线与构建方式
 - [WebFilm/README.md](WebFilm/README.md) — 茶杯狐网页壳的功能、站点适配与构建方式

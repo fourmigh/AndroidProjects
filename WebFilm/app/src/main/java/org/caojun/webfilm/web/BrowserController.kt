@@ -47,11 +47,13 @@ import org.caojun.player.PlayerPreferences
 import org.caojun.player.PlayerProgressBus
 import org.caojun.player.PlayerProgressListener
 import org.caojun.player.PlayerType
+import org.caojun.player.history.EpisodeSeed
 import org.caojun.player.history.HistoryEntry
 import org.caojun.player.history.HistoryStore
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
+import java.io.File
 import java.net.URL
 
 /**
@@ -157,9 +159,13 @@ class BrowserController(private val activity: ComponentActivity) {
             webView.postDelayed(navTimeoutTask, NAV_TIMEOUT_MS)
         }
         val startPath = orderedNavItems().firstOrNull { navSelected.contains(it.path) }?.path
-            ?: navItems.firstOrNull()?.path
-            ?: "/index.html"
-        loadTab(startPath)
+        when {
+            startPath != null -> loadTab(startPath)
+            // 没有导航缓存时仍需加载一次首页来读取栏目
+            navItems.size < 3 -> loadTab("/index.html")
+            // 一个栏目都没勾选：不请求站点，主界面显示搜索页
+            else -> webView.loadUrl("about:blank")
+        }
     }
 
     // ---------------------------------------------------------------- 公开操作
@@ -192,6 +198,37 @@ class BrowserController(private val activity: ComponentActivity) {
                 openHistoryInWeb(latest, rememberPlayer = false)
             }
             else -> openHistoryInWeb(latest)
+        }
+    }
+
+    /** 从历史里直接打开某一集：优先 Media3，没有地址时回网页。 */
+    fun openEpisode(entry: HistoryEntry, episodeKey: String) {
+        val latest = historyStore.load().firstOrNull { it.key == entry.key } ?: entry
+        val episode = latest.episodes[episodeKey] ?: return
+        if (episode.videoUrl.isNotBlank()) {
+            val startMs = if (episode.durationMs > 0L &&
+                episode.positionMs > episode.durationMs - 30_000L
+            ) {
+                0L
+            } else {
+                episode.positionMs
+            }
+            historyStore.setLastPlayer(latest.key, "media3")
+            history = historyStore.load()
+            PlayerLauncher.launchMedia3(
+                context = activity,
+                url = episode.videoUrl,
+                title = latest.title,
+                episodeName = episode.episodeName,
+                historyKey = latest.key,
+                episodeKey = episodeKey,
+                referer = settings.baseUrl,
+                startMs = startMs,
+            )
+        } else if (episode.url.isNotBlank()) {
+            historyStore.setLastPlayer(latest.key, "web")
+            history = historyStore.load()
+            load(episode.url)
         }
     }
 
@@ -259,8 +296,37 @@ class BrowserController(private val activity: ComponentActivity) {
         toast("视频链接已复制")
     }
 
+    /** 手动刷新：绕过缓存重新请求当前页面。 */
     fun reload() {
-        webView.reload()
+        val url = webView.url ?: return
+        webView.loadUrl(
+            url,
+            mapOf(
+                "Cache-Control" to "no-cache",
+                "Pragma" to "no-cache",
+            ),
+        )
+    }
+
+    /** 清除 WebView 的页面和图片缓存。 */
+    fun clearWebCache() {
+        webView.clearCache(true)
+        toast("网页缓存已清除")
+    }
+
+    /** 估算 WebView 的 HTTP 缓存占用（字节）。 */
+    fun webCacheSize(): Long {
+        val dataDir = activity.dataDir
+        val dirs = listOf(
+            File(activity.cacheDir, "WebView/Default/HTTP Cache"),
+            File(dataDir, "app_webview/Default/HTTP Cache"),
+            File(dataDir, "app_webview/Default/Code Cache"),
+        )
+        return dirs.filter { it.exists() }.sumOf { dir ->
+            dir.walkTopDown()
+                .filter { it.isFile }
+                .sumOf { it.length() }
+        }
     }
 
     fun goBack(): Boolean {
@@ -353,7 +419,7 @@ class BrowserController(private val activity: ComponentActivity) {
                 episodeName = episodeName,
             )
             historyStore.setLastPlayer(key, player)
-            historyStore.setVideoUrl(key, videoUrl)
+            historyStore.setVideoUrl(key, videoUrl, episodeKey(pageUrl))
         } else {
             historyStore.record(
                 HistoryEntry(
@@ -459,7 +525,7 @@ class BrowserController(private val activity: ComponentActivity) {
             javaScriptCanOpenWindowsAutomatically = false
             allowFileAccess = false
             allowContentAccess = false
-            cacheMode = WebSettings.LOAD_DEFAULT
+            cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
         }
 
         wv.setDownloadListener { url, _, _, mimetype, _ ->
@@ -756,7 +822,9 @@ class BrowserController(private val activity: ComponentActivity) {
                 lines = parseLines(json)
                 val url = webView.url
                 if (url != null && url.contains("/p/")) {
-                    historyStore.setVideoUrl(historyKey(url), currentVideoUrl())
+                    val key = historyKey(url)
+                    historyStore.setVideoUrl(key, currentVideoUrl())
+                    seedEpisodes(key, url, lines)
                     history = historyStore.load()
                 }
                 autoPlayIfReady()
@@ -789,6 +857,7 @@ class BrowserController(private val activity: ComponentActivity) {
                     positionMs = positionMs,
                     durationMs = durationMs,
                     videoUrl = currentVideoUrl(),
+                    url = url,
                 )
                 history = historyStore.load()
             }
@@ -961,8 +1030,27 @@ class BrowserController(private val activity: ComponentActivity) {
         else -> "default"
     }
 
-    private fun parseLines(json: String): List<VideoLine> {
-        return runCatching {
+    private fun seedEpisodes(key: String, pageUrl: String, lines: List<VideoLine>) {
+        val sid = Regex("/p/\\d+/(\\d+)")
+            .find(pageUrl)
+            ?.groupValues
+            ?.getOrNull(1)
+            .orEmpty()
+        val seeds = lines.mapNotNull { line ->
+            if (line.id.isBlank() || line.url.isBlank()) return@mapNotNull null
+            EpisodeSeed(id = line.id, name = line.name, videoUrl = line.url)
+        }
+        if (seeds.isEmpty()) return
+        historyStore.seedEpisodes(
+            key = key,
+            title = pageTitle,
+            pageUrl = pageUrl,
+            sid = sid,
+            seeds = seeds,
+        )
+    }
+
+    private fun parseLines(json: String): List<VideoLine> {        return runCatching {
             val array = JSONArray(json)
             val result = LinkedHashMap<String, VideoLine>()
             for (i in 0 until array.length()) {
@@ -972,6 +1060,7 @@ class BrowserController(private val activity: ComponentActivity) {
                 val line = VideoLine(
                     name = item.optString("name").ifBlank { "第 ${i + 1} 集" },
                     url = url,
+                    id = item.optString("id"),
                     current = item.optBoolean("current"),
                 )
                 result.putIfAbsent(url, line)

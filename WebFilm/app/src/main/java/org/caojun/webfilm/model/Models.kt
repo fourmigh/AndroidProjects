@@ -4,6 +4,7 @@ package org.caojun.webfilm.model
 data class VideoLine(
     val name: String,
     val url: String,
+    val id: String = "",
     val current: Boolean = false,
 )
 

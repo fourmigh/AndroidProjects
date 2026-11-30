@@ -233,6 +233,7 @@ object PageInjector {
                 var url = decodeAddress(item.file);
                 if (url && /^https?:\/\//i.test(url)) {
                   result.push({
+                    id: String(item.id),
                     name: item.name || item.subTitle || ('第' + (i + 1) + '集'),
                     url: url,
                     current: item.id === currentId

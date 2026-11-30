@@ -30,6 +30,7 @@ android {
 
 dependencies {
     implementation(project(":widgets-segmented"))
+    implementation(project(":widgets-multi-progress"))
 
     implementation(platform(libs.compose.bom))
 
@@ -42,4 +43,5 @@ dependencies {
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.exoplayer.hls)
     implementation(libs.media3.ui)
+    implementation(libs.media3.database)
 }
