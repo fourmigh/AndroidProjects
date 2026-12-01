@@ -2,16 +2,20 @@ package org.caojun.player
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -66,6 +70,39 @@ fun DefaultPlayerSetting(modifier: Modifier = Modifier) {
                     preferences.defaultPlayer = it
                 },
             )
+            if (selected != PlayerType.WEB) {
+                AutoDownloadSetting(preferences)
+            }
         }
+    }
+}
+
+@Composable
+private fun AutoDownloadSetting(preferences: PlayerPreferences) {
+    var autoDownload by remember {
+        mutableStateOf(preferences.autoDownloadOnWifi)
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                stringResource(R.string.player_auto_download_title),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            Text(
+                stringResource(R.string.player_auto_download_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(
+            checked = autoDownload,
+            onCheckedChange = {
+                autoDownload = it
+                preferences.autoDownloadOnWifi = it
+            },
+        )
     }
 }

@@ -10,6 +10,8 @@ import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Message
 import android.util.Log
@@ -43,10 +45,12 @@ import org.caojun.webfilm.data.SettingsStore
 import org.caojun.webfilm.model.NavItem
 import org.caojun.webfilm.model.VideoLine
 import org.caojun.player.PlayerLauncher
+import org.caojun.player.PlayerDownloads
 import org.caojun.player.PlayerPreferences
 import org.caojun.player.PlayerProgressBus
 import org.caojun.player.PlayerProgressListener
 import org.caojun.player.PlayerType
+import org.caojun.player.history.EpisodeProgress
 import org.caojun.player.history.EpisodeSeed
 import org.caojun.player.history.HistoryEntry
 import org.caojun.player.history.HistoryStore
@@ -55,6 +59,9 @@ import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.net.URL
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 /**
  * 单 WebView 浏览器控制器。
@@ -105,6 +112,7 @@ class BrowserController(private val activity: ComponentActivity) {
     private var autoPlayUrl: String? = null
     /** 因为打开了 App 播放器而暂停网页，返回时不要自动恢复网页播放。 */
     private var suspendWebMedia = false
+    private var lastAutoDownloadAt = 0L
 
     private val navTimeoutTask = Runnable {
         if (!navReady) {
@@ -456,6 +464,66 @@ class BrowserController(private val activity: ComponentActivity) {
     fun removeHistory(key: String) {
         historyStore.remove(key)
         history = historyStore.load()
+    }
+
+    /** WiFi 下自动下载所有剧的当前集和下一集。 */
+    fun autoDownloadOnWifi() {
+        if (!playerPreferences.autoDownloadOnWifi) return
+        if (playerPreferences.defaultPlayer == PlayerType.WEB) return
+        if (!isWifiConnected()) return
+        val now = System.currentTimeMillis()
+        if (now - lastAutoDownloadAt < 5_000L) return
+        lastAutoDownloadAt = now
+        val entries = historyStore.load()
+        if (entries.isEmpty()) return
+        PlayerDownloads.setReferer(activity, settings.baseUrl)
+        CoroutineScope(Dispatchers.IO).launch {
+            val existing = runCatching { PlayerDownloads.ids(activity) }
+                .getOrDefault(emptySet())
+            for (entry in entries) {
+                val episodes = entry.episodes.entries.sortedBy {
+                    episodeOrder(it.key, it.value)
+                }
+                val currentIndex = episodes.indexOfFirst {
+                    it.key == entry.episodeKey
+                }
+                if (currentIndex < 0) continue
+                val targets = buildList {
+                    add(episodes[currentIndex])
+                    episodes.getOrNull(currentIndex + 1)?.let { add(it) }
+                }
+                for ((_, episode) in targets) {
+                    if (episode.videoUrl.isBlank()) continue
+                    val id = PlayerDownloads.idFor(episode.videoUrl)
+                    if (id in existing) continue
+                    PlayerDownloads.enqueue(
+                        activity,
+                        url = episode.videoUrl,
+                        title = entry.title,
+                        episode = episode.episodeName,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun isWifiConnected(): Boolean {
+        val manager = activity.getSystemService(Context.CONNECTIVITY_SERVICE)
+            as? ConnectivityManager ?: return false
+        val network = manager.activeNetwork ?: return false
+        val capabilities = manager.getNetworkCapabilities(network) ?: return false
+        return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+    }
+
+    private fun episodeOrder(
+        episodeKey: String,
+        episode: EpisodeProgress,
+    ): Long {
+        val nameNumber = Regex("\\d+")
+            .find(episode.episodeName)
+            ?.value
+            ?.toLongOrNull()
+        return nameNumber ?: episodeKey.toLongOrNull() ?: Long.MAX_VALUE
     }
 
     fun removeEpisode(key: String, episodeKey: String) {

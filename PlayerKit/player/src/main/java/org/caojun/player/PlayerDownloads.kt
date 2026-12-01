@@ -125,6 +125,18 @@ object PlayerDownloads {
         }
     }
 
+    /** 已有下载任务的 ID 集合，供宿主过滤重复入队。 */
+    fun ids(context: Context): Set<String> {
+        val cursor = get(context).downloadIndex.getDownloads()
+        return buildSet {
+            try {
+                while (cursor.moveToNext()) add(cursor.download.request.id)
+            } finally {
+                cursor.close()
+            }
+        }
+    }
+
     /** 用视频地址生成稳定的下载 ID，并带上标题和集名。 */
     fun request(
         url: String,

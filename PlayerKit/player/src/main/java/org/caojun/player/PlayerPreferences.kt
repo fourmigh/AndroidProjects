@@ -20,10 +20,18 @@ class PlayerPreferences(context: Context) {
             prefs.edit().putInt(KEY_ACCENT, value).apply()
         }
 
+    /** WiFi 下自动下载历史里所有剧的当前集和下一集。 */
+    var autoDownloadOnWifi: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_DOWNLOAD, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_AUTO_DOWNLOAD, value).apply()
+        }
+
     companion object {
         const val PREFS_NAME = "player_settings"
         const val KEY_DEFAULT = "default_player"
         const val KEY_ACCENT = "accent_color"
+        const val KEY_AUTO_DOWNLOAD = "auto_download_wifi"
 
         /** 默认橙色 #FF7A45。 */
         val DEFAULT_ACCENT = 0xFFFF7A45.toInt()

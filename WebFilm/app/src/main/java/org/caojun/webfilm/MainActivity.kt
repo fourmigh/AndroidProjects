@@ -63,6 +63,7 @@ class MainActivity : ComponentActivity() {
         if (::controller.isInitialized) {
             controller.onResume()
             controller.refreshHistory()
+            controller.autoDownloadOnWifi()
         }
     }
 
