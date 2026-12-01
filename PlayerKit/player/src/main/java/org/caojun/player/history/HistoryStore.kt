@@ -317,6 +317,36 @@ class HistoryStore(context: Context) {
         save(load().filterNot { it.key == key })
     }
 
+    /** 删除某一集；删到最后一集时整部剧一起删除。 */
+    fun removeEpisode(key: String, episodeKey: String) {
+        val list = load().toMutableList()
+        val index = list.indexOfFirst { it.key == key }
+        if (index < 0) return
+        val current = list[index]
+        val episodes = current.episodes - episodeKey
+        if (episodes.isEmpty()) {
+            list.removeAt(index)
+            save(list)
+            return
+        }
+        val nextCurrentKey = if (current.episodeKey == episodeKey) {
+            episodes.maxByOrNull { it.value.updatedAt }?.key.orEmpty()
+        } else {
+            current.episodeKey
+        }
+        val next = episodes[nextCurrentKey]
+        list[index] = current.copy(
+            episodes = episodes,
+            episodeKey = nextCurrentKey,
+            episodeName = next?.episodeName.orEmpty(),
+            positionMs = next?.positionMs ?: 0L,
+            durationMs = next?.durationMs ?: 0L,
+            videoUrl = next?.videoUrl.orEmpty(),
+            updatedAt = next?.updatedAt ?: current.updatedAt,
+        )
+        save(list)
+    }
+
     fun clear() {
         prefs.edit().remove(KEY_ENTRIES).apply()
     }

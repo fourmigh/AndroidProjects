@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -39,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -55,6 +57,7 @@ import java.util.Date
 import java.util.Locale
 
 /** 观看历史列表：剧名、集数、进度条、下载状态、长按切换播放器。 */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HistoryPanel(
     entries: List<HistoryEntry>,
@@ -63,13 +66,19 @@ fun HistoryPanel(
     onDownload: (HistoryEntry) -> Unit,
     onOpenEpisode: (HistoryEntry, String) -> Unit,
     onDownloadEpisode: (HistoryEntry, EpisodeProgress) -> Unit,
+    onPauseDownload: (HistoryEntry, EpisodeProgress) -> Unit,
+    onResumeDownload: (HistoryEntry, EpisodeProgress) -> Unit,
+    onRemoveDownload: (HistoryEntry, EpisodeProgress) -> Unit,
     onRemove: (HistoryEntry, Boolean) -> Unit,
     onClear: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var confirmClear by remember { mutableStateOf(false) }
     var pendingRemove by remember { mutableStateOf<HistoryEntry?>(null) }
-    var expandedKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var pendingDeleteDownload by remember {
+        mutableStateOf<Pair<HistoryEntry, EpisodeProgress>?>(null)
+    }
+    var expandedKey by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     var downloads by remember { mutableStateOf<Map<String, Download>>(emptyMap()) }
 
@@ -127,56 +136,107 @@ fun HistoryPanel(
                 Text(stringResource(R.string.history_clear))
             }
         }
-        LazyColumn(modifier = Modifier.fillMaxSize()) {
-            items(entries, key = { it.key }) { entry ->
+        val listState = rememberLazyListState()
+        var headerHeightPx by remember { mutableStateOf(0) }
+        var pendingScrollKey by remember { mutableStateOf<String?>(null) }
+
+        LaunchedEffect(pendingScrollKey) {
+            val target = pendingScrollKey ?: return@LaunchedEffect
+            pendingScrollKey = null
+            val targetEntry = entries.firstOrNull { it.key == target }
+                ?: return@LaunchedEffect
+            var index = 0
+            var targetIndex = -1
+            for (item in entries) {
+                index++ // header
+                if (item.key == target) {
+                    val sorted = item.episodes.entries.sortedBy {
+                        episodeOrderKey(it.key, it.value)
+                    }
+                    val episodeIndex = sorted.indexOfFirst {
+                        it.key == targetEntry.episodeKey
+                    }
+                    if (episodeIndex >= 0) targetIndex = index + episodeIndex
+                    break
+                }
+                if (item.key == expandedKey) index += item.episodes.size
+                index++ // divider
+            }
+            if (targetIndex >= 0) {
+                listState.animateScrollToItem(
+                    index = targetIndex,
+                    scrollOffset = headerHeightPx,
+                )
+            }
+        }
+
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            entries.forEach { entry ->
                 val download = if (entry.videoUrl.isBlank()) {
                     null
                 } else {
                     downloads[PlayerDownloads.idFor(entry.videoUrl)]
                 }
-                Column {
-                    HistoryRow(
-                        entry = entry,
-                        download = download,
-                        expanded = entry.key in expandedKeys,
-                        onClick = { onOpen(entry) },
-                        onLongClick = { onLongPress(entry) },
-                        onDownload = { onDownload(entry) },
-                        onToggleExpand = {
-                            expandedKeys = if (entry.key in expandedKeys) {
-                                expandedKeys - entry.key
-                            } else {
-                                expandedKeys + entry.key
-                            }
-                        },
-                        onDelete = {
-                            if (download != null) {
-                                pendingRemove = entry
-                            } else {
-                                onRemove(entry, false)
-                            }
-                        },
-                    )
-                    if (entry.key in expandedKeys) {
-                        entry.episodes.entries
-                            .sortedByDescending { it.value.updatedAt }
-                            .forEach { (episodeKey, episode) ->
-                                EpisodeRow(
-                                    episodeKey = episodeKey,
-                                    episode = episode,
-                                    current = episodeKey == entry.episodeKey ||
-                                        (entry.episodeKey == "0" &&
-                                            episode.episodeName == entry.episodeName),
-                                    download = if (episode.videoUrl.isBlank()) {
-                                        null
-                                    } else {
-                                        downloads[PlayerDownloads.idFor(episode.videoUrl)]
-                                    },
-                                    onClick = { onOpenEpisode(entry, episodeKey) },
-                                    onDownload = { onDownloadEpisode(entry, episode) },
-                                )
-                            }
+                stickyHeader(key = "header:${entry.key}") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.background)
+                            .onGloballyPositioned {
+                                headerHeightPx = it.size.height
+                            },
+                    ) {
+                        HistoryRow(
+                            entry = entry,
+                            download = download,
+                            expanded = entry.key == expandedKey,
+                            onClick = { onOpen(entry) },
+                            onLongClick = { onLongPress(entry) },
+                            onDownload = { onDownload(entry) },
+                            onToggleExpand = {
+                                if (expandedKey == entry.key) {
+                                    expandedKey = null
+                                } else {
+                                    expandedKey = entry.key
+                                    pendingScrollKey = entry.key
+                                }
+                            },
+                            onDelete = { pendingRemove = entry },
+                        )
                     }
+                }
+                if (entry.key == expandedKey) {
+                    val sorted = entry.episodes.entries.sortedBy {
+                        episodeOrderKey(it.key, it.value)
+                    }
+                    items(
+                        items = sorted,
+                        key = { "episode:${entry.key}:${it.key}" },
+                    ) { (episodeKey, episode) ->
+                        val episodeDownload = if (episode.videoUrl.isBlank()) {
+                            null
+                        } else {
+                            downloads[PlayerDownloads.idFor(episode.videoUrl)]
+                        }
+                        EpisodeRow(
+                            episodeKey = episodeKey,
+                            episode = episode,
+                            current = episodeKey == entry.episodeKey ||
+                                (entry.episodeKey == "0" &&
+                                    episode.episodeName == entry.episodeName),
+                            download = episodeDownload,
+                            onClick = { onOpenEpisode(entry, episodeKey) },
+                            onDownload = { onDownloadEpisode(entry, episode) },
+                            onPause = { onPauseDownload(entry, episode) },
+                            onResume = { onResumeDownload(entry, episode) },
+                            onDelete = { pendingDeleteDownload = entry to episode },
+                        )
+                    }
+                }
+                item(key = "divider:${entry.key}") {
                     HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
                 }
             }
@@ -184,33 +244,74 @@ fun HistoryPanel(
     }
 
     pendingRemove?.let { entry ->
+        val hasDownloads = entry.videoUrl.isNotBlank() ||
+            entry.episodes.values.any { it.videoUrl.isNotBlank() }
         AlertDialog(
             onDismissRequest = { pendingRemove = null },
             title = { Text(stringResource(R.string.history_remove_title)) },
-            text = { Text(stringResource(R.string.history_remove_downloads_hint)) },
+            text = {
+                Text(
+                    if (hasDownloads) {
+                        stringResource(R.string.history_remove_downloads_hint)
+                    } else {
+                        stringResource(R.string.history_remove_message)
+                    }
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        onRemove(entry, true)
+                        onRemove(entry, hasDownloads)
                         pendingRemove = null
                     },
                 ) {
-                    Text(stringResource(R.string.history_remove_with_downloads))
+                    Text(
+                        if (hasDownloads) {
+                            stringResource(R.string.history_remove_with_downloads)
+                        } else {
+                            stringResource(R.string.history_remove_confirm)
+                        }
+                    )
                 }
             },
             dismissButton = {
                 Row {
-                    TextButton(
-                        onClick = {
-                            onRemove(entry, false)
-                            pendingRemove = null
-                        },
-                    ) {
-                        Text(stringResource(R.string.history_remove_only))
+                    if (hasDownloads) {
+                        TextButton(
+                            onClick = {
+                                onRemove(entry, false)
+                                pendingRemove = null
+                            },
+                        ) {
+                            Text(stringResource(R.string.history_remove_only))
+                        }
                     }
                     TextButton(onClick = { pendingRemove = null }) {
                         Text(stringResource(R.string.history_cancel))
                     }
+                }
+            },
+        )
+    }
+
+    pendingDeleteDownload?.let { (entry, episode) ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteDownload = null },
+            title = { Text(stringResource(R.string.download_delete_title)) },
+            text = { Text(stringResource(R.string.download_delete_message)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onRemoveDownload(entry, episode)
+                        pendingDeleteDownload = null
+                    },
+                ) {
+                    Text(stringResource(R.string.download_delete_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteDownload = null }) {
+                    Text(stringResource(R.string.history_cancel))
                 }
             },
         )
@@ -440,6 +541,9 @@ private fun EpisodeRow(
     download: Download?,
     onClick: () -> Unit,
     onDownload: () -> Unit,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onDelete: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -478,32 +582,7 @@ private fun EpisodeRow(
             }
         }
         when {
-            download?.state == Download.STATE_COMPLETED -> {
-                Icon(
-                    painter = painterResource(R.drawable.ic_download_done),
-                    contentDescription = "已下载",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .padding(horizontal = 8.dp)
-                        .size(20.dp),
-                )
-            }
-            download != null && (
-                download.state == Download.STATE_DOWNLOADING ||
-                    download.state == Download.STATE_QUEUED
-                ) -> {
-                Text(
-                    text = if (download.percentDownloaded >= 0f) {
-                        "${download.percentDownloaded.toInt()}%"
-                    } else {
-                        "等待"
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(horizontal = 8.dp),
-                )
-            }
-            else -> {
+            download == null -> {
                 IconButton(onClick = onDownload) {
                     Icon(
                         painter = painterResource(R.drawable.ic_download),
@@ -512,8 +591,66 @@ private fun EpisodeRow(
                     )
                 }
             }
+            download.state == Download.STATE_COMPLETED -> {
+                IconButton(onClick = onDelete) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_delete),
+                        contentDescription = "删除下载",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            download.state == Download.STATE_DOWNLOADING ||
+                download.state == Download.STATE_QUEUED -> {
+                IconButton(onClick = onPause) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_pause),
+                        contentDescription = "暂停",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            download.state == Download.STATE_STOPPED -> {
+                val paused = PlayerDownloads.isPaused(download)
+                IconButton(onClick = onResume) {
+                    Icon(
+                        painter = painterResource(
+                            if (paused) R.drawable.ic_play else R.drawable.ic_retry
+                        ),
+                        contentDescription = if (paused) "继续" else "重试",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            download.state == Download.STATE_FAILED -> {
+                IconButton(onClick = onResume) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_retry),
+                        contentDescription = "重试",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            else -> {
+                IconButton(onClick = onPause) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_pause),
+                        contentDescription = "暂停",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
     }
+}
+
+/** 按集名里的数字排序；没有数字时回退到集 ID。 */
+private fun episodeOrderKey(episodeKey: String, episode: EpisodeProgress): Long {
+    val nameNumber = Regex("\\d+")
+        .find(episode.episodeName)
+        ?.value
+        ?.toLongOrNull()
+    return nameNumber ?: episodeKey.toLongOrNull() ?: Long.MAX_VALUE
 }
 
 /** 供宿主显示日志/进度文本使用。 */

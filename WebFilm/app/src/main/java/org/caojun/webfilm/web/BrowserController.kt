@@ -458,6 +458,11 @@ class BrowserController(private val activity: ComponentActivity) {
         history = historyStore.load()
     }
 
+    fun removeEpisode(key: String, episodeKey: String) {
+        historyStore.removeEpisode(key, episodeKey)
+        history = historyStore.load()
+    }
+
     fun refreshHistory() {
         history = historyStore.load()
     }
@@ -610,6 +615,9 @@ class BrowserController(private val activity: ComponentActivity) {
             super.onPageCommitVisible(view, url)
             if (!url.isNullOrBlank()) {
                 view.evaluateJavascript(PageInjector.INJECT_CSS_JS, null)
+                if (playerPreferences.defaultPlayer != PlayerType.WEB) {
+                    view.evaluateJavascript(PageInjector.DISABLE_WEB_PLAYER_JS, null)
+                }
             }
         }
 
@@ -618,6 +626,9 @@ class BrowserController(private val activity: ComponentActivity) {
             if (url.isNullOrBlank()) return
 
             view.evaluateJavascript(PageInjector.INJECT_JS, null)
+            if (playerPreferences.defaultPlayer != PlayerType.WEB) {
+                view.evaluateJavascript(PageInjector.DISABLE_WEB_PLAYER_JS, null)
+            }
             view.evaluateJavascript(PageInjector.HOOK_PLAY_JS, null)
             applyContentBottomInset(view)
 

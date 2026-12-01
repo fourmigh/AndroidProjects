@@ -20,6 +20,9 @@ object PlayerDownloads {
     private const val DEFAULT_UA =
         "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
 
+    /** 自定义暂停原因，与 Media3 的 STOP_REASON_NONE 区分。 */
+    private const val STOP_REASON_PAUSED = 1
+
     private var manager: DownloadManager? = null
     private var httpFactory: DefaultHttpDataSource.Factory? = null
 
@@ -78,6 +81,30 @@ object PlayerDownloads {
             false,
         )
     }
+
+    fun pause(context: Context, id: String) {
+        DownloadService.sendSetStopReason(
+            context,
+            PlayerDownloadService::class.java,
+            id,
+            STOP_REASON_PAUSED,
+            false,
+        )
+    }
+
+    fun resume(context: Context, id: String) {
+        DownloadService.sendSetStopReason(
+            context,
+            PlayerDownloadService::class.java,
+            id,
+            Download.STOP_REASON_NONE,
+            false,
+        )
+    }
+
+    fun isPaused(download: Download): Boolean =
+        download.state == Download.STATE_STOPPED &&
+            download.stopReason == STOP_REASON_PAUSED
 
     fun clearAll(context: Context) {
         DownloadService.sendRemoveAllDownloads(

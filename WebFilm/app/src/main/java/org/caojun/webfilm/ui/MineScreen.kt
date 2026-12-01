@@ -131,11 +131,42 @@ fun MineScreen(
                         controller.toast("这一集还没有视频地址，先播放一次")
                     }
                 },
+                onPauseDownload = { _, episode ->
+                    if (episode.videoUrl.isNotBlank()) {
+                        val context = controller.webView.context
+                        PlayerDownloads.pause(
+                            context,
+                            PlayerDownloads.idFor(episode.videoUrl),
+                        )
+                    }
+                },
+                onResumeDownload = { _, episode ->
+                    if (episode.videoUrl.isNotBlank()) {
+                        val context = controller.webView.context
+                        PlayerDownloads.resume(
+                            context,
+                            PlayerDownloads.idFor(episode.videoUrl),
+                        )
+                    }
+                },
+                onRemoveDownload = { _, episode ->
+                    if (episode.videoUrl.isNotBlank()) {
+                        val context = controller.webView.context
+                        PlayerDownloads.remove(
+                            context,
+                            PlayerDownloads.idFor(episode.videoUrl),
+                        )
+                    }
+                },
                 onRemove = { entry, removeDownload ->
                     controller.removeHistory(entry.key)
-                    if (removeDownload && entry.videoUrl.isNotBlank()) {
+                    if (removeDownload) {
                         val context = controller.webView.context
-                        PlayerDownloads.remove(context, PlayerDownloads.idFor(entry.videoUrl))
+                        (entry.episodes.values.map { it.videoUrl } + entry.videoUrl)
+                            .filter { it.isNotBlank() }
+                            .map { PlayerDownloads.idFor(it) }
+                            .distinct()
+                            .forEach { PlayerDownloads.remove(context, it) }
                     }
                 },
                 onClear = { clearDownloads ->
@@ -288,6 +319,8 @@ private fun SettingsPanel(
     var cacheRefresh by remember { mutableIntStateOf(0) }
     var videoCacheSize by remember { mutableLongStateOf(0L) }
     var videoCacheMax by remember { mutableLongStateOf(0L) }
+    var confirmClearWeb by remember { mutableStateOf(false) }
+    var confirmClearVideo by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
     LaunchedEffect(cacheRefresh) {
@@ -415,10 +448,7 @@ private fun SettingsPanel(
                         )
                     }
                     TextButton(
-                        onClick = {
-                            controller.clearWebCache()
-                            cacheRefresh++
-                        },
+                        onClick = { confirmClearWeb = true },
                     ) {
                         Text("清除")
                     }
@@ -450,10 +480,7 @@ private fun SettingsPanel(
                         )
                     }
                     TextButton(
-                        onClick = {
-                            PlayerVideoCache.clear()
-                            cacheRefresh++
-                        },
+                        onClick = { confirmClearVideo = true },
                     ) {
                         Text("清除")
                     }
@@ -475,6 +502,55 @@ private fun SettingsPanel(
                 )
             }
         }
+    }
+
+    if (confirmClearWeb) {
+        AlertDialog(
+            onDismissRequest = { confirmClearWeb = false },
+            title = { Text("清除网页缓存") },
+            text = { Text("删除页面和图片缓存？删除后需要重新下载。") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        controller.clearWebCache()
+                        cacheRefresh++
+                        confirmClearWeb = false
+                    },
+                ) {
+                    Text("清除")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClearWeb = false }) {
+                    Text("取消")
+                }
+            },
+        )
+    }
+
+    if (confirmClearVideo) {
+        AlertDialog(
+            onDismissRequest = { confirmClearVideo = false },
+            title = { Text("清除视频缓存") },
+            text = { Text("删除所有视频缓存和下载任务？") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        PlayerDownloads.clearAll(context)
+                        PlayerVideoCache.clear()
+                        cacheRefresh++
+                        confirmClearVideo = false
+                    },
+                ) {
+                    Text("清除")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClearVideo = false }) {
+                    Text("取消")
+                }
+            },
+        )
     }
 }
 

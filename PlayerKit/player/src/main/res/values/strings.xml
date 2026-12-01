@@ -39,10 +39,15 @@
     <string name="history_remove_only">只删历史</string>
     <string name="history_remove_with_downloads">历史和下载一起删</string>
     <string name="history_remove_downloads_hint">是否同时删除已下载的视频？</string>
+    <string name="history_remove_message">删除这条观看记录？</string>
+    <string name="history_remove_confirm">删除</string>
     <string name="history_cancel">取消</string>
     <string name="history_delete">删除</string>
     <string name="history_unknown">未命名</string>
 
     <string name="download_channel_name">视频下载</string>
     <string name="download_notification_title">下载视频</string>
+    <string name="download_delete_title">删除下载</string>
+    <string name="download_delete_message">删除这一集的下载缓存？</string>
+    <string name="download_delete_confirm">删除</string>
 </resources>

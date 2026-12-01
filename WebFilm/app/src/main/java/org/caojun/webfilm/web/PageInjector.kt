@@ -201,6 +201,47 @@ object PageInjector {
     """.trimIndent()
 
     /**
+     * 默认播放器不是「App 内」时，禁用网页播放器：
+     * 停掉播放器 iframe、隐藏播放器区域、阻止自动播放，
+     * 但保留线路数据和集数列表。
+     */
+    val DISABLE_WEB_PLAYER_JS: String = """
+        (function () {
+          if (window.__webfilmNoPlayer) return;
+          window.__webfilmNoPlayer = true;
+
+          function disable() {
+            var iframes = document.querySelectorAll(
+              'iframe[src*="dxfbk"], iframe[src*="player"], .custom_player_box iframe, #custom_player_box iframe'
+            );
+            for (var i = 0; i < iframes.length; i++) {
+              try { iframes[i].src = 'about:blank'; } catch (e) {}
+              try { iframes[i].remove(); } catch (e) {}
+            }
+            var boxes = document.querySelectorAll(
+              '.myci-player, .aliplayer-box, #custom_player_box'
+            );
+            for (var j = 0; j < boxes.length; j++) {
+              boxes[j].style.setProperty('display', 'none', 'important');
+            }
+          }
+
+          disable();
+          try {
+            HTMLMediaElement.prototype.play = function () {
+              return Promise.resolve();
+            };
+          } catch (e) {}
+
+          var timer = 0;
+          new MutationObserver(function () {
+            if (timer) return;
+            timer = setTimeout(function () { timer = 0; disable(); }, 300);
+          }).observe(document.documentElement, { childList: true, subtree: true });
+        })();
+    """.trimIndent()
+
+    /**
      * 从播放页提取真实 m3u8。
      *
      * 模板把线路放在全局 `temLineList` 中，`file` 字段形如
