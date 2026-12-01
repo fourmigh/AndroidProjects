@@ -10,6 +10,7 @@
 | `theme/`（`:widgets-theme`） | `WidgetTheme`、`WidgetColors`、`LocalWidgetColors`、`widgetColorsFromMaterial()` | 控件公共配色；默认从宿主 `MaterialTheme` 推导，也可显式传入 | WebFilm、PlayerKit |
 | `segmented/`（`:widgets-segmented`） | `SegmentedSelector<T>`、`SegmentedOption<T>` | N 选一胶囊分段选择器，选中项主色填充、颜色过渡动画，宽度均分 | WebFilm、PlayerKit |
 | `bottom-nav/`（`:widgets-bottom-nav`） | `BottomNavBar<T>`、`BottomNavItem<T>`、`BottomNavDefaults.ContentHeight` | 图标 + 文字底部导航；选中胶囊指示器；自动处理系统导航栏 insets；背景可传半透明色；默认高 64dp | WebFilm |
+| `multi-progress/`（`:widgets-multi-progress`） | `MultiProgressBar`、`ProgressLayer` | 任意层数叠加的进度条；底层轨道 + N 层进度，颜色由调用方传入 | PlayerKit |
 
 新增控件后请同步更新上表。
 
@@ -26,6 +27,8 @@ include(":widgets-segmented")
 project(":widgets-segmented").projectDir = file("../ComposeWidgets/segmented")
 include(":widgets-bottom-nav")
 project(":widgets-bottom-nav").projectDir = file("../ComposeWidgets/bottom-nav")
+include(":widgets-multi-progress")
+project(":widgets-multi-progress").projectDir = file("../ComposeWidgets/multi-progress")
 ```
 
 模块的 `build.gradle.kts`：
@@ -35,6 +38,7 @@ dependencies {
     implementation(project(":widgets-theme"))
     implementation(project(":widgets-segmented"))
     implementation(project(":widgets-bottom-nav"))
+    implementation(project(":widgets-multi-progress"))
 }
 ```
 
@@ -96,6 +100,27 @@ BottomNavBar(
 - 自动处理系统导航栏 insets；
 - 背景色可传半透明色；
 - 默认高度 `BottomNavDefaults.ContentHeight`（64dp）。
+
+## MultiProgressBar
+
+```kotlin
+MultiProgressBar(
+    layers = listOf(
+        ProgressLayer(downloadFraction, downloadColor),
+        ProgressLayer(watchFraction, MaterialTheme.colorScheme.primary),
+    ),
+    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+    height = 3.dp,
+)
+```
+
+- 底层固定是 `trackColor`，表示总长度；
+- `layers` 按顺序叠加，后面的层画在上面；
+- 支持任意层数，不只是两种进度；
+- 每层 `fraction` 自动限制在 `0f..1f`；
+- 颜色全部由调用方传入，控件本身不硬编码。
+
+观看历史里的用法：浅色层是下载进度，实色层是观看进度。
 
 ## 新增控件
 

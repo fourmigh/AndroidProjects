@@ -22,7 +22,7 @@ class PlayerPreferences(context: Context) {
 
     /** WiFi 下自动下载历史里所有剧的当前集和下一集。 */
     var autoDownloadOnWifi: Boolean
-        get() = prefs.getBoolean(KEY_AUTO_DOWNLOAD, false)
+        get() = prefs.getBoolean(KEY_AUTO_DOWNLOAD, true)
         set(value) {
             prefs.edit().putBoolean(KEY_AUTO_DOWNLOAD, value).apply()
         }

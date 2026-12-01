@@ -6,27 +6,33 @@
 
 | 模块 | 说明 |
 |---|---|
-| `player/`（`:player`） | Media3 播放页、默认播放器设置、播放方式菜单、观看历史 |
+| `player/`（`:player`） | Media3 播放页、默认播放器设置、播放方式菜单、观看历史、视频缓存与下载 |
 
 依赖同级的 `../ComposeWidgets/`：
 
 - `:widgets-theme`：控件配色；
-- `:widgets-segmented`：默认播放器设置用的 `SegmentedSelector`。
+- `:widgets-segmented`：默认播放器设置用的 `SegmentedSelector`；
+- `:widgets-multi-progress`：观看历史的双进度条。
 
 ## 包结构
 
 ```
 org.caojun.player
-├── Media3PlayerActivity.kt     # ExoPlayer 播放页（进度、倍速、全屏）
+├── Media3PlayerActivity.kt     # ExoPlayer 播放页（进度、倍速、全屏、缓存）
 ├── PlayerLauncher.kt           # 打开 Media3 / 外部播放器
-├── PlayerPreferences.kt        # 默认播放器（player_settings / default_player）
-├── DefaultPlayerSetting.kt     # 默认播放器设置 UI
+├── PlayerPreferences.kt        # 默认播放器、主题色、WiFi 自动下载
+├── DefaultPlayerSetting.kt     # 默认播放器 + 自动下载设置 UI
+├── PlayerAccentSetting.kt      # 主题颜色设置 UI
 ├── PlaybackMethodDialog.kt     # 播放方式菜单
 ├── PlayerProgressBus.kt        # 播放进度回传宿主
+├── PlayerVideoCache.kt         # 播放/下载共用缓存（自适应上限）
+├── PlayerDownloads.kt          # 下载任务、暂停/继续、列表、ID 查询
+├── PlayerDownloadService.kt    # 前台下载服务 + 通知
+├── DownloadPanel.kt            # 下载列表 UI（可复用）
 └── history/
-    ├── HistoryEntry.kt         # 历史条目 + 单集进度
-    ├── HistoryStore.kt         # SharedPreferences 读写
-    └── HistoryPanel.kt         # 历史列表 UI + 进度条
+    ├── HistoryEntry.kt         # 历史条目、每集进度、可用线路
+    ├── HistoryStore.kt         # SharedPreferences 读写、预填集、进度合并
+    └── HistoryPanel.kt         # 历史列表 UI、展开集、下载状态、双进度条
 ```
 
 ## 观看历史
@@ -38,10 +44,30 @@ HistoryPanel(
     entries = controller.history,
     onOpen = { entry -> /* 按 entry.lastPlayer 续播 */ },
     onLongPress = { entry -> /* 弹播放方式菜单 */ },
-    onRemove = { entry -> store.remove(entry.key) },
-    onClear = { store.clear() },
+    onDownload = { entry -> /* 下载最近一集 */ },
+    onOpenEpisode = { entry, episodeKey -> /* 打开指定集 */ },
+    onDownloadEpisode = { entry, episode -> /* 下载指定集 */ },
+    onPauseDownload = { _, episode -> /* 暂停下载 */ },
+    onResumeDownload = { _, episode -> /* 继续下载 */ },
+    onRemoveDownload = { _, episode -> /* 删除下载 */ },
+    onRemove = { entry, withDownloads -> /* 删除整部剧 */ },
+    onClear = { withDownloads -> /* 清空历史 */ },
 )
 ```
+
+- 每部剧一条记录，展开后按集名数字顺序显示所有集；
+- 当前集有时钟标记；
+- 同一进度条上用浅色显示下载进度、实色显示观看进度；
+- 每集的下载图标随状态变化：下载 / 暂停 / 继续 / 重试 / 删除；
+- 删除、清空、删除下载都会二次确认。
+
+## 视频缓存与下载
+
+- `PlayerVideoCache`：`SimpleCache` + LRU，目录 `cacheDir/media3`，上限按可用空间自适应（10%，256 MB ～ 4 GB）；
+- `PlayerDownloads`：Media3 `DownloadManager` 封装，提供入队、暂停、继续、删除、ID 查询；
+- `PlayerDownloadService`：前台下载服务，带通知渠道；
+- `Media3PlayerActivity` 使用 `CacheDataSource`，已下载内容优先本地播放；
+- `PlayerPreferences.autoDownloadOnWifi` 控制 WiFi 下自动下载历史里所有剧的当前集和下一集。
 
 进度通过 `PlayerProgressBus` 从播放器回传；`PlayerLauncher` 负责按
 `lastPlayer` 打开 Web / Media3 / 外部播放器。

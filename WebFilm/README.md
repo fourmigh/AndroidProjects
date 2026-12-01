@@ -3,7 +3,7 @@
 一个只用来浏览 **茶杯狐（1cbh.cc）** 的 Android 网页壳：原生底部导航（栏目从网页读取）+ WebView，
 隐藏原站顶部导航、公告、广告、页脚和下载推广，只保留影片列表与播放器。
 
-> 仅建议自用安装，不建议上架应用商店。App 不存储、不下载、不修改任何视频资源，
+> 仅建议自用安装，不建议上架应用商店。App 只做网页封装和本地临时缓存/下载，
 > 视频内容由站点提供，版权归其合法持有人所有。
 
 ## 功能
@@ -11,23 +11,31 @@
 - **底部栏目动态读取**：从原站导航解析「首页 / 电影 / 电视剧 / 综艺 / 动漫 / 短剧…」，
   按栏目名自动匹配图标
 - **可配置底部栏**：在「我的 → 栏目」勾选要显示的栏目、拖动右侧手柄调整顺序、拖动透明度；
-  显示数量按屏幕宽度自动计算（每个栏目至少 50dp），默认只勾选能放下的数量；
-  启动和返回都会使用排序后的第一个勾选栏目
+  显示数量按屏幕宽度自动计算（每个栏目至少 50dp）；默认一个都不勾选，
+  一个栏目都没选时主界面显示搜索页
+- **搜索首页**：没有勾选栏目时，主界面显示居中的搜索框，底部只有「搜索 / 我的」；
+  搜索后加载站点搜索结果页，返回可回到搜索首页
 - **精简页面**：隐藏原站 header、公告条、页脚、广告位、下载 App 推广
 - **半透明底部栏**：页面延伸到导航栏后面，底部自动留出等高空间，滚到底时内容不被遮挡、可点击
 - **广告拦截**：隐藏广告位、拦截 `ads.min.css` 广告样式（不拦 `/iyads/js` 等播放器依赖脚本）
 - **全屏横屏**：站内播放器全屏时自动转横屏，退出恢复竖屏
-- **观看历史**：每部剧一条记录，内部保存每一集的进度；历史里显示最后看到的集数和
-  `00:30 / 02:00` 进度条；记录会记住上次使用的播放器，点击直接用它续播，长按可切换播放器；
-  同一集换线路不会丢进度
+- **观看历史**：每部剧一条记录，展开后按集号显示所有集；当前集有时钟标记；
+  记录会记住上次使用的播放器，点击直接续播，长按可切换播放器；
+  第一次打开播放页时自动预填当前线路的所有集，之后可以直接从历史打开或下载
+- **视频下载**：使用 Media3 `DownloadManager`；每集可下载、暂停、继续、删除；
+  同一条进度条上用浅色显示下载进度、实色显示观看进度
+- **WiFi 自动下载**：默认开启，每次回到前台时自动下载历史里所有剧的当前集和下一集
+- **主题颜色**：设置里可选强调色，App 主色和播放器进度条、控制按钮同步
+- **缓存管理**：设置里显示网页缓存、视频缓存占用，清除前二次确认
+- **网页播放器禁用**：默认播放器不是「App 内」时，隐藏网页播放器，避免返回后自动播放
 - **流量统计**：在「我的 → 流量」查看今日 / 本周 / 本月 WiFi 与移动数据用量；
   系统提供本 App 的每日 bucket 时额外显示月历，否则只显示汇总；当前网络显示 WiFi / 4G / 5G
   （需要系统「使用情况访问」和电话权限，4G/5G 历史用量仍合并统计）
 - **站外拦截**：非当前站点的主框架跳转、弹窗、APK 下载全部拦截
 - **外部播放器 / 投屏**：从播放页解析真实 m3u8，可交给 MX Player、VLC 等外部应用
 - **播放方式菜单**：点线路里的某一集，可选「App 内播放（WebView）/ Media3 / 外部播放器 / 复制链接」
-- **Media3 播放器**：内置 ExoPlayer，支持进度条、快退/快进 10 秒、倍速、全屏
-- **默认播放器接管**：默认播放器为 Media3 / 外部播放器时，网页里点线路、集数、立即播放会直接交给对应播放器；
+- **Media3 播放器**：内置 ExoPlayer，支持进度条、倍速、全屏，使用 Media3 自带控制栏
+- **默认播放器接管**：默认播放器默认是 Media3；网页里点线路、集数、立即播放会直接交给对应播放器；
   选「App 内」时仍用网页播放器
 - **可改域名**：站点换域名时在「我的 → 设置」里修改，无需重新打包
 
@@ -35,7 +43,7 @@
 
 ```
 WebFilm/
-├── app/        # 主 App：WebView、底部栏目、设置
+├── app/        # 主 App：WebView、搜索首页、底部栏目、历史、设置
 ├── traffic/    # 可复用流量统计模块：查询、月历 UI、权限、文案
 └── gradle/     # 版本目录
 ```
@@ -44,14 +52,15 @@ WebFilm/
 
 ```
 PlayerKit/
-└── player/     # Media3、默认播放器、播放方式菜单、观看历史
+└── player/     # Media3、默认播放器、播放方式菜单、观看历史、视频缓存与下载
 ```
 
 控件来自同级的独立工程 `../ComposeWidgets/`，通过 `projectDir` 引用：
 
 - `widgets-theme`：集中维护控件配色，`WidgetTheme` / `LocalWidgetColors`；
 - `widgets-segmented`：N 选一控件 `SegmentedSelector`；
-- `widgets-bottom-nav`：图标 + 文字的底部导航 `BottomNavBar`。
+- `widgets-bottom-nav`：图标 + 文字的底部导航 `BottomNavBar`；
+- `widgets-multi-progress`：多段进度条 `MultiProgressBar`。
 
 `traffic/` 对外提供两层：
 
@@ -60,16 +69,19 @@ PlayerKit/
 
 `player/` 对外提供：
 
-- `Media3PlayerActivity` / `PlayerLauncher`：内置 ExoPlayer 播放；
-- `PlayerPreferences` + `DefaultPlayerSetting()`：默认播放器设置；
+- `Media3PlayerActivity` / `PlayerLauncher`：内置 ExoPlayer 播放，使用 Media3 控制栏；
+- `PlayerPreferences` + `DefaultPlayerSetting()`：默认播放器、WiFi 自动下载设置；
+- `PlayerAccentSetting()`：主题颜色设置；
 - `PlaybackMethodDialog()`：播放方式菜单；
 - `PlayerProgressBus`：把播放进度回传给宿主的观看历史；
-- `history/`：`HistoryEntry` / `HistoryStore` / `HistoryPanel`，历史存储、每集进度和列表 UI。
+- `PlayerVideoCache` / `PlayerDownloads` / `PlayerDownloadService`：视频缓存与离线下载；
+- `history/`：`HistoryEntry` / `HistoryStore` / `HistoryPanel`，历史存储、每集进度、展开列表和下载状态。
 
 模块的 `AndroidManifest.xml` 声明了 `ACCESS_NETWORK_STATE`、`READ_PHONE_STATE`、
-`PACKAGE_USAGE_STATS`，构建时自动合并到主 App；主 App 只保留 `INTERNET`。
-播放器模块本身不需要额外权限（网络播放共用 `INTERNET`，外部播放器走 Intent）。
-界面文案都在各模块的 `res/values/strings.xml`。
+`PACKAGE_USAGE_STATS`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_DATA_SYNC`、`POST_NOTIFICATIONS`，
+构建时自动合并到主 App；主 App 只保留 `INTERNET`。
+播放器模块的网络播放共用 `INTERNET`，外部播放器走 Intent；下载使用前台服务，
+Android 13+ 首次下载时请求通知权限。界面文案都在各模块的 `res/values/strings.xml`。
 
 ## 构建与安装
 
@@ -122,6 +134,18 @@ cd WebFilm
 脚本也支持从 `temPlayRenderCode` 的 iframe `url=` 参数兜底。
 站点若更换播放器模板，需要同步调整这段解析逻辑。
 
+### 4. 网页播放器禁用：`PageInjector.DISABLE_WEB_PLAYER_JS`
+
+默认播放器不是「App 内」时，在页面开始可见 / 加载完成时注入：
+
+- 移除或停用播放器 iframe（`dxfbk`、`player` 等）；
+- 隐藏 `.myci-player`、`.aliplayer-box`、`#custom_player_box`；
+- 重写 `HTMLMediaElement.prototype.play`，阻止页面自动播放；
+- 用 `MutationObserver` 清理后插入的播放器元素；
+- 保留 `temLineList` 和集数列表，不影响线路解析。
+
+站点改播放器结构时，调整这里的 iframe 和容器选择器。
+
 ## 已知限制
 
 - **外部播放器可能 403**：部分 CDN 校验 `Referer`，外部播放器不带站点 Referer 时无法播放；
@@ -139,6 +163,9 @@ cd WebFilm
   当前网络制式通过 `READ_PHONE_STATE` 读取，双卡、VPN、部分厂商 ROM 的统计可能偏差，页面标注「仅供参考」。
 - **没有每日数据时只显示汇总**：部分 ROM 只保留当天或按大桶聚合，App 会隐藏月历，
   只显示今日 / 本周 / 本月，避免展示错误的每日数据。
+- **视频缓存可能被系统清理**：下载和播放缓存放在 `cacheDir/media3`，系统空间紧张时可能被回收，
+  需要长期保留时请改用其他目录。
+- **自动下载任务可能较多**：WiFi 自动下载会覆盖所有历史剧的当前集和下一集，历史多时会占用较多空间。
 - **站点改版会失效**：所有适配都集中在 `PageInjector.kt`，便于快速修复。
 
 ## 技术要点

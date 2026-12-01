@@ -1032,12 +1032,7 @@ class BrowserController(private val activity: ComponentActivity) {
 
     /** 用户没手动调整过时，按屏幕能放下的数量自动截断勾选。 */
     fun limitNavSelection(maxTabs: Int) {
-        if (navSelectionTouched) return
-        val limited = orderedNavItems().map { it.path }.take(maxTabs).toSet()
-        if (limited != navSelected) {
-            navSelected = limited
-            settings.saveNavConfig(navOrder, navSelected)
-        }
+        // 默认不自动勾选任何栏目，由用户手动选择
     }
 
     private fun loadNavOrder(): List<String> =
@@ -1046,19 +1041,14 @@ class BrowserController(private val activity: ComponentActivity) {
     private fun loadNavSelected(): Set<String> =
         settings.navSelected.split('\n').filter { it.isNotBlank() }.toSet()
 
-    /** 网页栏目更新后，保留用户的顺序和勾选；首次读取时默认全选。 */
+    /** 网页栏目更新后，保留用户的顺序和勾选；首次读取时不自动勾选。 */
     private fun normalizeNavConfig() {
         val paths = navItems.map { it.path }
         val pathSet = paths.toSet()
-        val configured = settings.navOrder.isNotBlank()
 
         val order = (navOrder.filter { it in pathSet } + paths.filter { it !in navOrder })
             .distinct()
-        val selected = if (!configured) {
-            pathSet
-        } else {
-            navSelected.filter { it in pathSet }.toSet()
-        }
+        val selected = navSelected.filter { it in pathSet }.toSet()
 
         if (order != navOrder) navOrder = order
         if (selected != navSelected) navSelected = selected

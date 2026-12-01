@@ -8,6 +8,6 @@ enum class PlayerType(val storedName: String) {
 
     companion object {
         fun fromStored(value: String?): PlayerType =
-            entries.firstOrNull { it.storedName == value } ?: WEB
+            entries.firstOrNull { it.storedName == value } ?: MEDIA3
     }
 }
