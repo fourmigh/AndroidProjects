@@ -64,8 +64,11 @@ class Media3PlayerActivity : ComponentActivity() {
     private lateinit var player: ExoPlayer
     private var historyKey: String = ""
     private var episodeKey: String = ""
-    private var episodeName: String = ""
+    private var episodeName by mutableStateOf("")
     private var lastSavedPosition: Long = -1L
+    private val episodeKeys = ArrayList<String>()
+    private val episodeNames = ArrayList<String>()
+    private val episodeUrls = ArrayList<String>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -82,6 +85,15 @@ class Media3PlayerActivity : ComponentActivity() {
         episodeKey = intent.getStringExtra(EXTRA_EPISODE_KEY).orEmpty()
         val referer = intent.getStringExtra(EXTRA_REFERER).orEmpty()
         val startMs = intent.getLongExtra(EXTRA_START_MS, 0L)
+        episodeKeys.addAll(
+            intent.getStringArrayListExtra(EXTRA_EPISODE_KEYS) ?: emptyList()
+        )
+        episodeNames.addAll(
+            intent.getStringArrayListExtra(EXTRA_EPISODE_NAMES) ?: emptyList()
+        )
+        episodeUrls.addAll(
+            intent.getStringArrayListExtra(EXTRA_EPISODE_URLS) ?: emptyList()
+        )
 
         if (historyKey.isNotBlank()) {
             PlayerProgressBus.listener?.onLastPlayerChanged(historyKey, PlayerType.MEDIA3)
@@ -103,9 +115,42 @@ class Media3PlayerActivity : ComponentActivity() {
             .setMediaSourceFactory(DefaultMediaSourceFactory(cacheFactory))
             .build()
             .apply {
-                setMediaItem(MediaItem.fromUri(url))
+                addListener(
+                    object : Player.Listener {
+                        override fun onMediaItemTransition(
+                            mediaItem: MediaItem?,
+                            reason: Int,
+                        ) {
+                            val index = currentMediaItemIndex
+                            if (index in episodeKeys.indices) {
+                                lastSavedPosition = -1L
+                                episodeKey = episodeKeys[index]
+                                episodeName = episodeNames[index]
+                                PlayerProgressBus.listener?.onVideoUrl(
+                                    historyKey,
+                                    episodeUrls[index],
+                                )
+                            }
+                        }
+                    }
+                )
+                if (episodeUrls.isNotEmpty()) {
+                    val items = episodeUrls.map { MediaItem.fromUri(it) }
+                    val startIndex = episodeKeys.indexOfFirst { it == episodeKey }
+                        .coerceAtLeast(0)
+                    if (startIndex in episodeNames.indices) {
+                        episodeName = episodeNames[startIndex]
+                    }
+                    setMediaItems(
+                        items,
+                        startIndex,
+                        if (startMs > 10_000L) startMs else 0L,
+                    )
+                } else {
+                    setMediaItem(MediaItem.fromUri(url))
+                    if (startMs > 10_000L) seekTo(startMs)
+                }
                 prepare()
-                if (startMs > 10_000L) seekTo(startMs)
                 playWhenReady = true
             }
 
@@ -113,7 +158,8 @@ class Media3PlayerActivity : ComponentActivity() {
             PlayerTheme {
                 PlayerScreen(
                     player = player,
-                    title = title.ifBlank { episodeName },
+                    title = title,
+                    episodeName = episodeName,
                     accent = PlayerPreferences(this).accentColor,
                     onSaveProgress = { saveProgress() },
                     onFullscreenChange = { fullscreen -> applyFullscreen(fullscreen) },
@@ -178,6 +224,9 @@ class Media3PlayerActivity : ComponentActivity() {
         const val EXTRA_EPISODE_KEY = "episode_key"
         const val EXTRA_REFERER = "referer"
         const val EXTRA_START_MS = "start_ms"
+        const val EXTRA_EPISODE_KEYS = "episode_keys"
+        const val EXTRA_EPISODE_NAMES = "episode_names"
+        const val EXTRA_EPISODE_URLS = "episode_urls"
 
         private const val DEFAULT_UA =
             "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
@@ -188,6 +237,7 @@ class Media3PlayerActivity : ComponentActivity() {
 private fun PlayerScreen(
     player: ExoPlayer,
     title: String,
+    episodeName: String,
     accent: Int,
     onSaveProgress: () -> Unit,
     onFullscreenChange: (Boolean) -> Unit,
@@ -310,7 +360,11 @@ private fun PlayerScreen(
                     Text(stringResource(R.string.player_back), color = ComposeColor(accent))
                 }
                 Text(
-                    text = title,
+                    text = when {
+                        title.isBlank() -> episodeName
+                        episodeName.isBlank() -> title
+                        else -> "$title · $episodeName"
+                    },
                     color = ComposeColor.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

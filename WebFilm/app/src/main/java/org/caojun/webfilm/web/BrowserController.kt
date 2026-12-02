@@ -46,6 +46,7 @@ import org.caojun.webfilm.model.NavItem
 import org.caojun.webfilm.model.VideoLine
 import org.caojun.player.PlayerLauncher
 import org.caojun.player.PlayerDownloads
+import org.caojun.player.PlayerEpisode
 import org.caojun.player.PlayerPreferences
 import org.caojun.player.PlayerProgressBus
 import org.caojun.player.PlayerProgressListener
@@ -194,6 +195,7 @@ class BrowserController(private val activity: ComponentActivity) {
 
     fun openHistory(entry: HistoryEntry) {
         val latest = historyStore.load().firstOrNull { it.key == entry.key } ?: entry
+        autoDownloadOnWifi(force = true)
         when (latest.lastPlayer) {
             "media3" -> if (latest.videoUrl.isNotBlank()) {
                 openHistoryWithMedia3(latest)
@@ -213,6 +215,14 @@ class BrowserController(private val activity: ComponentActivity) {
     fun openEpisode(entry: HistoryEntry, episodeKey: String) {
         val latest = historyStore.load().firstOrNull { it.key == entry.key } ?: entry
         val episode = latest.episodes[episodeKey] ?: return
+        historyStore.updatePage(
+            latest.key,
+            episode.url,
+            episodeKey,
+            episode.episodeName,
+        )
+        history = historyStore.load()
+        autoDownloadOnWifi(force = true)
         if (episode.videoUrl.isNotBlank()) {
             val startMs = if (episode.durationMs > 0L &&
                 episode.positionMs > episode.durationMs - 30_000L
@@ -232,6 +242,7 @@ class BrowserController(private val activity: ComponentActivity) {
                 episodeKey = episodeKey,
                 referer = settings.baseUrl,
                 startMs = startMs,
+                episodes = episodeList(latest),
             )
         } else if (episode.url.isNotBlank()) {
             historyStore.setLastPlayer(latest.key, "web")
@@ -241,6 +252,7 @@ class BrowserController(private val activity: ComponentActivity) {
     }
 
     fun openHistoryInWeb(entry: HistoryEntry, rememberPlayer: Boolean = true) {
+        autoDownloadOnWifi(force = true)
         if (rememberPlayer) {
             historyStore.setLastPlayer(entry.key, "web")
             history = historyStore.load()
@@ -264,6 +276,7 @@ class BrowserController(private val activity: ComponentActivity) {
         historyStore.setLastPlayer(entry.key, "media3")
         historyStore.setVideoUrl(entry.key, entry.videoUrl)
         history = historyStore.load()
+        autoDownloadOnWifi(force = true)
         val startMs = if (entry.durationMs > 0L &&
             entry.positionMs > entry.durationMs - 30_000L
         ) {
@@ -280,6 +293,7 @@ class BrowserController(private val activity: ComponentActivity) {
             episodeKey = entry.episodeKey,
             referer = settings.baseUrl,
             startMs = startMs,
+            episodes = episodeList(entry),
         )
         suspendWebMedia = true
         pauseWebVideos()
@@ -292,6 +306,7 @@ class BrowserController(private val activity: ComponentActivity) {
         }
         historyStore.setLastPlayer(entry.key, "external")
         history = historyStore.load()
+        autoDownloadOnWifi(force = true)
         openExternally(VideoLine(name = entry.episodeName, url = entry.videoUrl))
     }
 
@@ -405,9 +420,13 @@ class BrowserController(private val activity: ComponentActivity) {
             episodeKey = epKey,
             referer = settings.baseUrl,
             startMs = startMs,
+            episodes = history.firstOrNull { it.key == key }
+                ?.let { episodeList(it) }
+                ?: emptyList(),
         )
         suspendWebMedia = true
         pauseWebVideos()
+        autoDownloadOnWifi(force = true)
     }
 
     /** 记住某部剧的播放器选择和视频地址；条目不存在时补一条。 */
@@ -467,12 +486,12 @@ class BrowserController(private val activity: ComponentActivity) {
     }
 
     /** WiFi 下自动下载所有剧的当前集和下一集。 */
-    fun autoDownloadOnWifi() {
+    fun autoDownloadOnWifi(force: Boolean = false) {
         if (!playerPreferences.autoDownloadOnWifi) return
         if (playerPreferences.defaultPlayer == PlayerType.WEB) return
         if (!isWifiConnected()) return
         val now = System.currentTimeMillis()
-        if (now - lastAutoDownloadAt < 5_000L) return
+        if (!force && now - lastAutoDownloadAt < 5_000L) return
         lastAutoDownloadAt = now
         val entries = historyStore.load()
         if (entries.isEmpty()) return
@@ -525,6 +544,17 @@ class BrowserController(private val activity: ComponentActivity) {
             ?.toLongOrNull()
         return nameNumber ?: episodeKey.toLongOrNull() ?: Long.MAX_VALUE
     }
+
+    private fun episodeList(entry: HistoryEntry): List<PlayerEpisode> =
+        entry.episodes.entries
+            .sortedBy { episodeOrder(it.key, it.value) }
+            .mapNotNull { (key, episode) ->
+                if (episode.videoUrl.isBlank()) {
+                    null
+                } else {
+                    PlayerEpisode(key, episode.episodeName, episode.videoUrl)
+                }
+            }
 
     fun removeEpisode(key: String, episodeKey: String) {
         historyStore.removeEpisode(key, episodeKey)
@@ -1238,6 +1268,7 @@ class BrowserController(private val activity: ComponentActivity) {
             }
             PlayerType.WEB -> Unit
         }
+        autoDownloadOnWifi(force = true)
     }
 
     /** 每部剧一条历史。 */

@@ -6,6 +6,13 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 
+/** 播放列表里的一集。 */
+data class PlayerEpisode(
+    val key: String,
+    val name: String,
+    val url: String,
+)
+
 /** 启动内置 Media3 播放器或系统外部播放器。 */
 object PlayerLauncher {
 
@@ -18,6 +25,7 @@ object PlayerLauncher {
         episodeKey: String,
         referer: String,
         startMs: Long,
+        episodes: List<PlayerEpisode> = emptyList(),
     ) {
         val intent = Intent(context, Media3PlayerActivity::class.java).apply {
             putExtra(Media3PlayerActivity.EXTRA_URL, url)
@@ -27,6 +35,20 @@ object PlayerLauncher {
             putExtra(Media3PlayerActivity.EXTRA_EPISODE_KEY, episodeKey)
             putExtra(Media3PlayerActivity.EXTRA_REFERER, referer)
             putExtra(Media3PlayerActivity.EXTRA_START_MS, startMs)
+            if (episodes.isNotEmpty()) {
+                putStringArrayListExtra(
+                    Media3PlayerActivity.EXTRA_EPISODE_KEYS,
+                    ArrayList(episodes.map { it.key }),
+                )
+                putStringArrayListExtra(
+                    Media3PlayerActivity.EXTRA_EPISODE_NAMES,
+                    ArrayList(episodes.map { it.name }),
+                )
+                putStringArrayListExtra(
+                    Media3PlayerActivity.EXTRA_EPISODE_URLS,
+                    ArrayList(episodes.map { it.url }),
+                )
+            }
         }
         if (context !is Activity) {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
