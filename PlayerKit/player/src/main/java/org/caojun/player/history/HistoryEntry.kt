@@ -16,6 +16,8 @@ data class EpisodeProgress(
     val videoUrl: String = "",
     val lastPlayer: String = "web",
     val sources: List<EpisodeSource> = emptyList(),
+    /** 系列电影内的上映顺序；普通剧集为 0。 */
+    val order: Int = 0,
 )
 
 /** 观看历史条目。key 用于同一影片去重，url 用于继续观看。 */
@@ -31,4 +33,8 @@ data class HistoryEntry(
     val episodes: Map<String, EpisodeProgress> = emptyMap(),
     val videoUrl: String = "",
     val lastPlayer: String = "web",
+    val seriesId: Int = 0,
+    val seriesName: String = "",
+    /** 系列内顺序（按上映顺序），普通条目为 0。 */
+    val seriesOrder: Int = 0,
 )

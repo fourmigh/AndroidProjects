@@ -56,6 +56,9 @@ HistoryPanel(
 ```
 
 - 每部剧一条记录，展开后按集名数字顺序显示所有集；
+  系列电影也存成一条记录，`episodes` 的 key 是每部电影的 `videoId`，
+  按 `EpisodeProgress.order`（上映顺序）显示；
+- `HistoryStore.fillVideoUrl()` 只补空视频地址，用于系列预取，不覆盖正在看的线路；
 - 当前集有时钟标记；
 - 同一进度条上用浅色显示下载进度、实色显示观看进度；
 - 每集的下载图标随状态变化：下载 / 暂停 / 继续 / 重试 / 删除；
@@ -67,10 +70,18 @@ HistoryPanel(
 - `PlayerDownloads`：Media3 `DownloadManager` 封装，提供入队、暂停、继续、删除、ID 查询；
 - `PlayerDownloadService`：前台下载服务，带通知渠道；
 - `Media3PlayerActivity` 使用 `CacheDataSource`，已下载内容优先本地播放；
-- `PlayerPreferences.autoDownloadOnWifi` 控制 WiFi 下自动下载历史里所有剧的当前集和下一集。
+- `PlayerPreferences.autoDownloadOnWifi` 控制 WiFi 下自动下载：点击播放、回到前台、
+  Media3 切集时都会检查；普通剧集下载当前集和下一集，系列电影按上映顺序下载当前部和下一部。
 
 进度通过 `PlayerProgressBus` 从播放器回传；`PlayerLauncher` 负责按
 `lastPlayer` 打开 Web / Media3 / 外部播放器。
+
+`PlayerLauncher.launchMedia3` 支持传 `episodes: List<PlayerEpisode>` 作为播放列表；
+`PlayerEpisode.historyKey` 用于跨历史条目切集。系列电影现在存成同一条历史，
+播放列表里的每一部共用这条历史的 key，切集时只更新 `episodeKey`。
+
+Media3 切集时通过 `PlayerProgressListener.onEpisodeChanged(key, episodeKey, episodeName)`
+通知宿主，宿主可据此更新「当前集」并触发下一集自动下载。
 
 ## 构建
 

@@ -11,6 +11,15 @@ data class EpisodeSeed(
     val videoUrl: String,
 )
 
+/** 系列电影里的一部，写入历史时当作一集。 */
+data class SeriesMemberSeed(
+    val videoId: String,
+    val sid: String,
+    val title: String,
+    val order: Int,
+    val pageUrl: String,
+)
+
 /** 观看历史，JSON 存在 SharedPreferences 中，最多 [MAX_ENTRIES] 条。 */
 class HistoryStore(context: Context) {
 
@@ -51,6 +60,9 @@ class HistoryStore(context: Context) {
                             episodes = episodes,
                             videoUrl = item.optString("videoUrl", ""),
                             lastPlayer = item.optString("lastPlayer", "web"),
+                            seriesId = item.optInt("seriesId", 0),
+                            seriesName = item.optString("seriesName", ""),
+                            seriesOrder = item.optInt("seriesOrder", 0),
                         )
                     )
                 }
@@ -83,10 +95,17 @@ class HistoryStore(context: Context) {
         val targetKey = resolveEpisodeKey(current, episodeKey, episodeName)
         val existing = current.episodes[targetKey]
             ?: current.episodes[episodeKey]
-        val nextEpisode = episodeName.ifBlank {
-            existing?.episodeName?.ifBlank {
-                if (current.episodeKey == targetKey) current.episodeName else ""
-            }.orEmpty()
+        // 系列电影用电影名作集名，不能被网页的「HD中字」等线路名覆盖。
+        val nextEpisode = if (current.key.startsWith("series:") &&
+            existing?.episodeName?.isNotBlank() == true
+        ) {
+            existing.episodeName
+        } else {
+            episodeName.ifBlank {
+                existing?.episodeName?.ifBlank {
+                    if (current.episodeKey == targetKey) current.episodeName else ""
+                }.orEmpty()
+            }
         }
         if (current.episodeKey == targetKey &&
             current.positionMs == positionMs &&
@@ -107,6 +126,7 @@ class HistoryStore(context: Context) {
             videoUrl = videoUrl.ifBlank { existing?.videoUrl.orEmpty() },
             lastPlayer = current.lastPlayer,
             sources = existing?.sources.orEmpty(),
+            order = existing?.order ?: 0,
         )
         val episodes = current.episodes.toMutableMap()
         if (targetKey != episodeKey) episodes.remove(episodeKey)
@@ -231,6 +251,49 @@ class HistoryStore(context: Context) {
     fun progressOf(key: String, episodeKey: String): EpisodeProgress? =
         load().firstOrNull { it.key == key }?.episodes?.get(episodeKey)
 
+    /** Media3 播放列表切集：只更新当前集指针和顺序，不改已有进度。 */
+    fun setCurrentEpisode(key: String, episodeKey: String, episodeName: String) {
+        val list = load().toMutableList()
+        val index = list.indexOfFirst { it.key == key }
+        if (index < 0) return
+        val current = list[index]
+        val targetKey = resolveEpisodeKey(current, episodeKey, episodeName)
+        val existing = current.episodes[targetKey] ?: current.episodes[episodeKey]
+        val episodes = current.episodes.toMutableMap()
+        if (existing == null) {
+            episodes[targetKey] = EpisodeProgress(
+                positionMs = 0L,
+                durationMs = 0L,
+                updatedAt = System.currentTimeMillis(),
+                episodeName = episodeName,
+                url = current.url,
+                videoUrl = current.videoUrl,
+                lastPlayer = current.lastPlayer,
+            )
+        } else if (episodeName.isNotBlank() && existing.episodeName != episodeName) {
+            episodes[targetKey] = existing.copy(episodeName = episodeName)
+        }
+        val target = episodes[targetKey] ?: return
+        if (current.episodeKey == targetKey &&
+            current.episodeName == target.episodeName &&
+            current.videoUrl == target.videoUrl &&
+            current.url == target.url
+        ) {
+            return
+        }
+        list[index] = current.copy(
+            episodeKey = targetKey,
+            episodeName = target.episodeName.ifBlank { episodeName },
+            url = target.url.ifBlank { current.url },
+            updatedAt = System.currentTimeMillis(),
+            positionMs = target.positionMs,
+            durationMs = target.durationMs,
+            videoUrl = target.videoUrl.ifBlank { current.videoUrl },
+            episodes = episodes,
+        )
+        save(list)
+    }
+
     /** 更新上次播放页地址、集名和集标识，保留已有进度。 */
     fun updatePage(key: String, url: String, episodeKey: String, episodeName: String) {
         val list = load().toMutableList()
@@ -313,8 +376,183 @@ class HistoryStore(context: Context) {
         save(list)
     }
 
+    /** 系列预填 m3u8：只在还没有视频地址时写入，避免覆盖正在看的线路和已下载内容。 */
+    fun fillVideoUrl(key: String, videoUrl: String, episodeKey: String = "") {
+        if (videoUrl.isBlank()) return
+        val list = load().toMutableList()
+        val index = list.indexOfFirst { it.key == key }
+        if (index < 0) return
+        val current = list[index]
+        val targetKey = if (episodeKey.isBlank()) {
+            resolveEpisodeKey(current, current.episodeKey, current.episodeName)
+        } else {
+            resolveEpisodeKey(current, episodeKey, "")
+        }
+        val episode = current.episodes[targetKey]
+        if (episode?.videoUrl?.isNotBlank() == true) return
+        if (episode == null && current.videoUrl.isNotBlank()) return
+        val updated = (episode ?: EpisodeProgress(0L, 0L, 0L)).copy(
+            videoUrl = videoUrl,
+            url = episode?.url.orEmpty().ifBlank { current.url },
+            episodeName = episode?.episodeName.orEmpty().ifBlank { current.title },
+        )
+        list[index] = current.copy(
+            videoUrl = current.videoUrl.ifBlank { videoUrl },
+            episodes = current.episodes + (targetKey to updated),
+        )
+        save(list)
+    }
+
     fun remove(key: String) {
         save(load().filterNot { it.key == key })
+    }
+
+    /** 标记这部电影所属的系列。 */
+    fun setSeries(
+        key: String,
+        seriesId: Int,
+        seriesName: String,
+        seriesOrder: Int = 0,
+    ) {
+        if (seriesId <= 0) return
+        val list = load().toMutableList()
+        val index = list.indexOfFirst { it.key == key }
+        if (index < 0) return
+        if (list[index].seriesId == seriesId &&
+            list[index].seriesName == seriesName &&
+            list[index].seriesOrder == seriesOrder
+        ) {
+            return
+        }
+        list[index] = list[index].copy(
+            seriesId = seriesId,
+            seriesName = seriesName,
+            seriesOrder = seriesOrder,
+        )
+        save(list)
+    }
+
+    /**
+     * 把一个系列合并成一条历史，结构和电视剧一致：
+     * 每部电影是 `episodes` 里的一集，key 用 videoId。
+     * 会吸收当前这部电影原来的普通历史（key = `p:{videoId}`）。
+     * 返回系列历史的 key。
+     */
+    fun upsertSeriesEntry(
+        seriesId: Int,
+        seriesName: String,
+        members: List<SeriesMemberSeed>,
+        watchedKey: String = "",
+    ): String {
+        val seriesKey = "series:$seriesId"
+        val list = load().toMutableList()
+        val memberIds = members.map { it.videoId }.toSet()
+
+        val legacy = list.filter {
+            it.key != seriesKey && (
+                it.seriesId == seriesId ||
+                    (it.key.startsWith("p:") && it.key.removePrefix("p:") in memberIds) ||
+                    (watchedKey.isNotBlank() && it.key == watchedKey)
+                )
+        }
+        val existingSeries = list.firstOrNull { it.key == seriesKey }
+
+        val absorbed = LinkedHashMap<String, EpisodeProgress>()
+        existingSeries?.episodes?.forEach { (key, value) -> absorbed[key] = value }
+        legacy.forEach { entry ->
+            val videoId = entry.key.removePrefix("p:")
+            if (videoId.isBlank() || videoId == entry.key) return@forEach
+            val episode = entry.episodes[entry.episodeKey]
+                ?: entry.episodes.values.maxByOrNull { it.updatedAt }
+                ?: EpisodeProgress(
+                    positionMs = entry.positionMs,
+                    durationMs = entry.durationMs,
+                    updatedAt = entry.updatedAt,
+                )
+            val mapped = episode.copy(
+                episodeName = entry.title.ifBlank { episode.episodeName },
+                url = episode.url.ifBlank { entry.url },
+                videoUrl = episode.videoUrl.ifBlank { entry.videoUrl },
+                lastPlayer = entry.lastPlayer,
+            )
+            absorbed[videoId] = mergeEpisode(absorbed[videoId], mapped)
+        }
+
+        val episodes = LinkedHashMap<String, EpisodeProgress>()
+        members.forEachIndexed { index, member ->
+            val existing = absorbed.remove(member.videoId)
+            episodes[member.videoId] = (existing ?: EpisodeProgress(0L, 0L, 0L)).copy(
+                episodeName = existing?.episodeName?.ifBlank { member.title } ?: member.title,
+                url = existing?.url?.ifBlank { member.pageUrl } ?: member.pageUrl,
+                videoUrl = existing?.videoUrl.orEmpty(),
+                lastPlayer = existing?.lastPlayer ?: "web",
+                order = index,
+            )
+        }
+        // 站点没搜到、但已经看过的电影放到最后，避免丢失。
+        absorbed.entries.forEachIndexed { index, (videoId, episode) ->
+            episodes[videoId] = episode.copy(order = members.size + index)
+        }
+
+        val watchedVideoId = watchedKey.removePrefix("p:")
+            .takeIf { watchedKey.startsWith("p:") && episodes.containsKey(it) }
+        val watchedEntry = legacy.firstOrNull { it.key == watchedKey }
+            ?: legacy.maxByOrNull { it.updatedAt }
+        val currentId = watchedVideoId
+            ?: watchedEntry?.key?.removePrefix("p:")?.takeIf { episodes.containsKey(it) }
+            ?: existingSeries?.episodeKey?.takeIf { episodes.containsKey(it) }
+            ?: episodes.keys.firstOrNull().orEmpty()
+        val currentEpisode = episodes[currentId]
+        val updatedAt = maxOf(
+            existingSeries?.updatedAt ?: 0L,
+            legacy.maxOfOrNull { it.updatedAt } ?: 0L,
+        )
+        val entry = HistoryEntry(
+            key = seriesKey,
+            title = seriesName.ifBlank {
+                existingSeries?.title ?: watchedEntry?.title.orEmpty()
+            },
+            url = currentEpisode?.url.orEmpty(),
+            updatedAt = updatedAt,
+            episodeName = currentEpisode?.episodeName.orEmpty(),
+            positionMs = currentEpisode?.positionMs ?: 0L,
+            durationMs = currentEpisode?.durationMs ?: 0L,
+            episodeKey = currentId,
+            episodes = episodes,
+            videoUrl = currentEpisode?.videoUrl.orEmpty(),
+            lastPlayer = watchedEntry?.lastPlayer ?: existingSeries?.lastPlayer ?: "web",
+            seriesId = seriesId,
+            seriesName = seriesName.ifBlank { existingSeries?.seriesName.orEmpty() },
+        )
+
+        val legacyKeys = legacy.map { it.key }.toSet()
+        val rest = list.filterNot { it.key == seriesKey || it.key in legacyKeys }
+        val insertIndex = if (existingSeries != null) {
+            list.indexOfFirst { it.key == seriesKey }.coerceIn(0, rest.size)
+        } else {
+            0
+        }
+        val result = rest.toMutableList()
+        result.add(insertIndex, entry)
+        save(result.take(MAX_ENTRIES))
+        return seriesKey
+    }
+
+    private fun mergeEpisode(
+        old: EpisodeProgress?,
+        new: EpisodeProgress,
+    ): EpisodeProgress {
+        if (old == null) return new
+        val newer = if (new.updatedAt >= old.updatedAt) new else old
+        val older = if (new.updatedAt >= old.updatedAt) old else new
+        return newer.copy(
+            episodeName = newer.episodeName.ifBlank { older.episodeName },
+            url = newer.url.ifBlank { older.url },
+            videoUrl = newer.videoUrl.ifBlank { older.videoUrl },
+            lastPlayer = newer.lastPlayer.ifBlank { older.lastPlayer },
+            sources = (newer.sources + older.sources).distinctBy { it.sid },
+            order = maxOf(old.order, new.order),
+        )
     }
 
     /** 删除某一集；删到最后一集时整部剧一起删除。 */
@@ -373,6 +611,7 @@ class HistoryStore(context: Context) {
                 videoUrl = item.optString("video", ""),
                 lastPlayer = item.optString("player", "web"),
                 sources = parseSources(item.optJSONArray("sources")),
+                order = item.optInt("o", 0),
             )
         }
         return result
@@ -408,6 +647,7 @@ class HistoryStore(context: Context) {
                     put("url", progress.url)
                     put("video", progress.videoUrl)
                     put("player", progress.lastPlayer)
+                    put("o", progress.order)
                     if (progress.sources.isNotEmpty()) {
                         put(
                             "sources",
@@ -445,6 +685,9 @@ class HistoryStore(context: Context) {
                     put("episodes", episodesToJson(entry.episodes))
                     put("videoUrl", entry.videoUrl)
                     put("lastPlayer", entry.lastPlayer)
+                    put("seriesId", entry.seriesId)
+                    put("seriesName", entry.seriesName)
+                    put("seriesOrder", entry.seriesOrder)
                 }
             )
         }

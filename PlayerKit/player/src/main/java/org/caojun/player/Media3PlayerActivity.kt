@@ -69,6 +69,7 @@ class Media3PlayerActivity : ComponentActivity() {
     private val episodeKeys = ArrayList<String>()
     private val episodeNames = ArrayList<String>()
     private val episodeUrls = ArrayList<String>()
+    private val episodeHistoryKeys = ArrayList<String>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -94,10 +95,13 @@ class Media3PlayerActivity : ComponentActivity() {
         episodeUrls.addAll(
             intent.getStringArrayListExtra(EXTRA_EPISODE_URLS) ?: emptyList()
         )
+        episodeHistoryKeys.addAll(
+            intent.getStringArrayListExtra(EXTRA_EPISODE_HISTORY_KEYS) ?: emptyList()
+        )
 
         if (historyKey.isNotBlank()) {
             PlayerProgressBus.listener?.onLastPlayerChanged(historyKey, PlayerType.MEDIA3)
-            PlayerProgressBus.listener?.onVideoUrl(historyKey, url)
+            PlayerProgressBus.listener?.onVideoUrl(historyKey, url, episodeKey)
         }
 
         val upstream = DefaultHttpDataSource.Factory()
@@ -126,9 +130,25 @@ class Media3PlayerActivity : ComponentActivity() {
                                 lastSavedPosition = -1L
                                 episodeKey = episodeKeys[index]
                                 episodeName = episodeNames[index]
+                                val nextHistoryKey = episodeHistoryKeys
+                                    .getOrNull(index)
+                                    ?.takeIf { it.isNotBlank() }
+                                if (nextHistoryKey != null && nextHistoryKey != historyKey) {
+                                    historyKey = nextHistoryKey
+                                    PlayerProgressBus.listener?.onLastPlayerChanged(
+                                        historyKey,
+                                        PlayerType.MEDIA3,
+                                    )
+                                }
                                 PlayerProgressBus.listener?.onVideoUrl(
                                     historyKey,
                                     episodeUrls[index],
+                                    episodeKey,
+                                )
+                                PlayerProgressBus.listener?.onEpisodeChanged(
+                                    historyKey,
+                                    episodeKey,
+                                    episodeName,
                                 )
                             }
                         }
@@ -136,8 +156,11 @@ class Media3PlayerActivity : ComponentActivity() {
                 )
                 if (episodeUrls.isNotEmpty()) {
                     val items = episodeUrls.map { MediaItem.fromUri(it) }
-                    val startIndex = episodeKeys.indexOfFirst { it == episodeKey }
-                        .coerceAtLeast(0)
+                    val startIndex = episodeKeys.indices.firstOrNull { i ->
+                        episodeKeys[i] == episodeKey &&
+                            (episodeHistoryKeys.getOrNull(i).isNullOrBlank() ||
+                                episodeHistoryKeys[i] == historyKey)
+                    } ?: episodeKeys.indexOfFirst { it == episodeKey }.coerceAtLeast(0)
                     if (startIndex in episodeNames.indices) {
                         episodeName = episodeNames[startIndex]
                     }
@@ -227,6 +250,7 @@ class Media3PlayerActivity : ComponentActivity() {
         const val EXTRA_EPISODE_KEYS = "episode_keys"
         const val EXTRA_EPISODE_NAMES = "episode_names"
         const val EXTRA_EPISODE_URLS = "episode_urls"
+        const val EXTRA_EPISODE_HISTORY_KEYS = "episode_history_keys"
 
         private const val DEFAULT_UA =
             "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"

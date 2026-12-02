@@ -22,9 +22,13 @@
 - **观看历史**：每部剧一条记录，展开后按集号显示所有集；当前集有时钟标记；
   记录会记住上次使用的播放器，点击直接续播，长按可切换播放器；
   第一次打开播放页时自动预填当前线路的所有集，之后可以直接从历史打开或下载
+- **系列电影自动整合**：看了一部系列电影后，后台用 TMDb 查出整个系列，
+  再去站点搜索每部电影的地址，像电视剧一样合并成一条历史，展开就是各部电影；
+  同时后台抓取每部电影的播放页、解析出 m3u8 预填进历史，未看过的电影也能直接播放和下载
 - **视频下载**：使用 Media3 `DownloadManager`；每集可下载、暂停、继续、删除；
   同一条进度条上用浅色显示下载进度、实色显示观看进度
-- **WiFi 自动下载**：默认开启，每次回到前台时自动下载历史里所有剧的当前集和下一集
+- **WiFi 自动下载**：默认开启；点击播放、回到前台、Media3 切集时都会检查一次，
+  下载历史里每部剧的当前集和下一集；系列电影按上映顺序只下载当前部和下一部
 - **主题颜色**：设置里可选强调色，App 主色和播放器进度条、控制按钮同步
 - **缓存管理**：设置里显示网页缓存、视频缓存占用，清除前二次确认
 - **网页播放器禁用**：默认播放器不是「App 内」时，隐藏网页播放器，避免返回后自动播放
@@ -54,6 +58,21 @@ WebFilm/
 PlayerKit/
 └── player/     # Media3、默认播放器、播放方式菜单、观看历史、视频缓存与下载
 ```
+
+系列电影数据来自同级的独立工程 `../MovieDb/series`：
+
+```
+MovieDb/
+└── series/     # TMDb 系列查询、标题清洗、本地缓存
+```
+
+TMDb 的 API key 放在 `WebFilm/local.properties`（已 gitignore），不要写进代码：
+
+```properties
+tmdb.apiKey=你的API密钥
+```
+
+Gradle 读取后注入 `BuildConfig.TMDB_API_KEY`。
 
 控件来自同级的独立工程 `../ComposeWidgets/`，通过 `projectDir` 引用：
 
@@ -146,6 +165,25 @@ cd WebFilm
 
 站点改播放器结构时，调整这里的 iframe 和容器选择器。
 
+### 5. 系列电影整合：`BrowserController` + `MovieDb` + `SiteMovieSearcher`
+
+电影播放入口（默认选集 `0`）会触发一次后台识别：
+
+1. `SeriesResolver` 用标题查 TMDb，拿到 `belongs_to_collection` 和合集下所有电影；
+2. `SiteMovieSearcher` 请求站点的 `/public/auto/search1.html?keyword=片名`，
+   解析 `/v/{videoId}/{sid}`，过滤「解说 / 预告 / 花絮」和「HD / 4K / 完结」等角标；
+3. 整个系列写成**一条**历史，结构和电视剧一致：每部电影是 `episodes` 里的一集，
+   key 用 `videoId`，`order` 记录上映顺序；
+4. `PlayPageResolver` 逐个请求 `/p/{videoId}/{sid}/0`，从页面源码的 `temLineList`
+   解出 m3u8（去随机前缀 → Base64 → URL 解码），预填进对应电影的 `videoUrl`；
+5. 历史展开后每部电影是一集，复用电视剧的展开、进度、下载、删除 UI。
+
+- 识别结果缓存在 `SharedPreferences`（按清洗后的标题）；
+- m3u8 预填只写入还没有视频地址的条目，不覆盖正在看的线路或已下载内容；
+- 播放页解析失败时保留播放页地址，点开时仍可回退到 WebView 解析。
+
+站点改搜索接口时，只需要改 `SiteMovieSearcher`。
+
 ## 已知限制
 
 - **外部播放器可能 403**：部分 CDN 校验 `Referer`，外部播放器不带站点 Referer 时无法播放；
@@ -166,6 +204,11 @@ cd WebFilm
 - **视频缓存可能被系统清理**：下载和播放缓存放在 `cacheDir/media3`，系统空间紧张时可能被回收，
   需要长期保留时请改用其他目录。
 - **自动下载任务可能较多**：WiFi 自动下载会覆盖所有历史剧的当前集和下一集，历史多时会占用较多空间。
+- **系列电影依赖 TMDb**：需要能访问 `api.tmdb.org`；查不到合集的电影按普通电影显示。
+- **系列匹配可能不准**：站点标题与 TMDb 片名不一致时可能匹配失败或匹配到同名影片，
+  失败的电影不会进入系列，仍按普通历史显示。
+- **m3u8 预取可能失败**：个别线路的播放页结构或防盗链不同，解析不到时保留播放页地址，
+  点开后再由 WebView/播放器接管；失效线路仍可能需要手动换线路。
 - **站点改版会失效**：所有适配都集中在 `PageInjector.kt`，便于快速修复。
 
 ## 技术要点
@@ -182,6 +225,9 @@ cd WebFilm
   都写入同一份历史；同一集不同线路共用进度
 - 每条历史记录 `lastPlayer`（web / media3 / external）和当前线路 m3u8：
   点击历史直接用上次的播放器；长按历史弹出播放方式菜单
+- 电影识别到系列后，整个系列存成一条历史，`episodes` 的 key 是每部电影的 `videoId`，
+  `EpisodeProgress.order` 决定「第几部」的顺序，和电视剧完全同构；
+  Media3 播放列表共用同一条历史的 key，切到下一部时只更新当前 `episodeKey` 和进度
 - 播放器模块 `:player` 自带 Media3 依赖，主 App 只依赖模块；播放进度通过 `PlayerProgressBus` 回传
 - 控件配色集中在 `ComposeWidgets/theme` 的 `WidgetTheme`，默认跟随宿主 `MaterialTheme`；
   `ComposeWidgets/segmented` 的 `SegmentedSelector` 用于「我的」顶部页签和默认播放器，

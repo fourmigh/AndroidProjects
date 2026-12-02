@@ -11,6 +11,8 @@ data class PlayerEpisode(
     val key: String,
     val name: String,
     val url: String,
+    /** 该集对应的历史条目 key，系列电影里每部电影各有一条历史。 */
+    val historyKey: String = "",
 )
 
 /** 启动内置 Media3 播放器或系统外部播放器。 */
@@ -47,6 +49,10 @@ object PlayerLauncher {
                 putStringArrayListExtra(
                     Media3PlayerActivity.EXTRA_EPISODE_URLS,
                     ArrayList(episodes.map { it.url }),
+                )
+                putStringArrayListExtra(
+                    Media3PlayerActivity.EXTRA_EPISODE_HISTORY_KEYS,
+                    ArrayList(episodes.map { it.historyKey }),
                 )
             }
         }

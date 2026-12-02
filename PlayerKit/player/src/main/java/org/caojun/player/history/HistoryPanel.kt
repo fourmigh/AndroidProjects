@@ -150,9 +150,7 @@ fun HistoryPanel(
             for (item in entries) {
                 index++ // header
                 if (item.key == target) {
-                    val sorted = item.episodes.entries.sortedBy {
-                        episodeOrderKey(it.key, it.value)
-                    }
+                    val sorted = episodesOf(item)
                     val episodeIndex = sorted.indexOfFirst {
                         it.key == targetEntry.episodeKey
                     }
@@ -209,9 +207,7 @@ fun HistoryPanel(
                     }
                 }
                 if (entry.key == expandedKey) {
-                    val sorted = entry.episodes.entries.sortedBy {
-                        episodeOrderKey(it.key, it.value)
-                    }
+                    val sorted = episodesOf(entry)
                     items(
                         items = sorted,
                         key = { "episode:${entry.key}:${it.key}" },
@@ -644,7 +640,14 @@ private fun EpisodeRow(
     }
 }
 
-/** 按集名里的数字排序；没有数字时回退到集 ID。 */
+/** 按集名里的数字排序；没有数字时回退到集 ID。系列电影保持写在历史里的顺序。 */
+private fun episodesOf(entry: HistoryEntry): List<Map.Entry<String, EpisodeProgress>> =
+    if (entry.seriesId > 0) {
+        entry.episodes.entries.sortedBy { it.value.order }
+    } else {
+        entry.episodes.entries.sortedBy { episodeOrderKey(it.key, it.value) }
+    }
+
 private fun episodeOrderKey(episodeKey: String, episode: EpisodeProgress): Long {
     val nameNumber = Regex("\\d+")
         .find(episode.episodeName)

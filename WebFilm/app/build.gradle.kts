@@ -10,6 +10,12 @@ val keystoreProperties = Properties().apply {
     if (file.exists()) file.inputStream().use { load(it) }
 }
 
+val localProperties = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+val tmdbApiKey = localProperties.getProperty("tmdb.apiKey", "")
+
 android {
     namespace = "org.caojun.webfilm"
     compileSdk = libs.versions.compileSdk.get().toInt()
@@ -20,6 +26,7 @@ android {
         targetSdk = libs.versions.targetSdk.get().toInt()
         versionCode = 1
         versionName = "1.0"
+        buildConfigField("String", "TMDB_API_KEY", "\"$tmdbApiKey\"")
     }
 
     signingConfigs {
@@ -54,6 +61,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     packaging {
@@ -66,9 +74,11 @@ android {
 dependencies {
     implementation(project(":traffic"))
     implementation(project(":player"))
+    implementation(project(":series"))
     implementation(project(":widgets-theme"))
     implementation(project(":widgets-segmented"))
     implementation(project(":widgets-bottom-nav"))
+    implementation(project(":widgets-multi-progress"))
 
     implementation(platform(libs.compose.bom))
 
