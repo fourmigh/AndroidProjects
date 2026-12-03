@@ -10,6 +10,12 @@ import org.caojun.quotamonitor.model.Source
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.MonthDay
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import java.util.Locale
 
 /**
  * 配置驱动的通用规则引擎：按 [PlatformConfig] 里声明的指标规则从 DOM 文本中提取额度。
@@ -78,14 +84,67 @@ object QuotaRules {
             lines.firstOrNull { it.startsWith(key) && it.length <= 60 }
         }
 
+        // 续费日期（如 OpenCode 的 "Renews Dec 25"）→ “剩余 N天 · 结束于 YYYY-MM-DD”
+        val renewDate = config.renewRegex?.takeIf { it.isNotBlank() }
+            ?.let { pattern -> runCatching { Regex(pattern) }.getOrNull()?.find(joined) }
+            ?.groupValues?.getOrNull(1)?.trim()
+            ?.let { parseRenewDate(it) }
+
         return QuotaSnapshot(
             planName = planName,
             items = items.values.toList(),
             lines = infoLines,
-            remainText = infoValue(lines, config.remainKey),
-            endText = infoValue(lines, config.endKey),
+            remainText = infoValue(lines, config.remainKey) ?: renewDate?.first,
+            endText = infoValue(lines, config.endKey) ?: renewDate?.second,
             source = Source.DOM,
         )
+    }
+
+    /**
+     * 解析续费/到期日期文本（如 "Dec 25"、"Dec 25, 2026"、"2026-12-25 23:59"）。
+     * 无年份时取当年，若已过则顺延到下一年。
+     *
+     * @return (剩余天数文本如 "22天", 结束日期 ISO 文本如 "2026-12-25")
+     */
+    fun parseRenewDate(text: String, today: LocalDate = LocalDate.now()): Pair<String, String>? {
+        val cleaned = text.trim().replace(Regex("\\s+"), " ")
+        if (cleaned.isEmpty()) return null
+
+        val monthDayFormats = listOf("MMM d", "M月d日")
+        for (pattern in monthDayFormats) {
+            val formatter = DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH)
+            val monthDay = runCatching { MonthDay.parse(cleaned, formatter) }.getOrNull() ?: continue
+            var date = monthDay.atYear(today.year)
+            if (date.isBefore(today)) date = monthDay.atYear(today.year + 1)
+            return daysUntil(today, date)
+        }
+
+        val fullDateFormats = listOf(
+            "MMM d, yyyy",
+            "MMM d yyyy",
+            "yyyy-MM-dd",
+            "yyyy/MM/dd",
+            "yyyy年M月d日",
+        )
+        for (pattern in fullDateFormats) {
+            val formatter = DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH)
+            val date = runCatching { LocalDate.parse(cleaned, formatter) }.getOrNull() ?: continue
+            return daysUntil(today, date)
+        }
+
+        val dateTimeFormats = listOf("yyyy-MM-dd HH:mm", "yyyy/MM/dd HH:mm")
+        for (pattern in dateTimeFormats) {
+            val formatter = DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH)
+            val date = runCatching { LocalDateTime.parse(cleaned, formatter).toLocalDate() }.getOrNull()
+                ?: continue
+            return daysUntil(today, date)
+        }
+        return null
+    }
+
+    private fun daysUntil(today: LocalDate, date: LocalDate): Pair<String, String> {
+        val days = ChronoUnit.DAYS.between(today, date)
+        return "${days}天" to date.toString()
     }
 
     private fun extractMetric(config: PlatformConfig, rule: MetricRule, lines: List<String>): QuotaItem? =
@@ -284,13 +343,18 @@ object QuotaRules {
     }
 
     private fun detectPlanName(config: PlatformConfig, joined: String, lines: List<String>): String? {
-        config.planNameRegex?.takeIf { it.isNotBlank() }?.let { pattern ->
-            val re = runCatching { Regex(pattern) }.getOrNull() ?: return@let
-            val m = re.find(joined) ?: return@let
-            m.groupValues.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        // planNameRegex 支持用 || 分隔多个模式，按顺序尝试
+        config.planNameRegex?.takeIf { it.isNotBlank() }?.split("||")?.forEach { pattern ->
+            val re = runCatching { Regex(pattern.trim()) }.getOrNull() ?: return@forEach
+            val m = re.find(joined) ?: return@forEach
+            m.groupValues.drop(1)
+                .firstOrNull { it.isNotBlank() }
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { return it }
         }
-        config.planLineRegex?.takeIf { it.isNotBlank() }?.let { pattern ->
-            val re = runCatching { Regex(pattern) }.getOrNull() ?: return@let
+        config.planLineRegex?.takeIf { it.isNotBlank() }?.split("||")?.forEach { pattern ->
+            val re = runCatching { Regex(pattern.trim()) }.getOrNull() ?: return@forEach
             lines.firstOrNull { re.containsMatchIn(it) }?.let { return it }
         }
         return null

@@ -15,6 +15,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
 
 class QuotaRuleEngineTest {
 
@@ -459,6 +460,57 @@ class QuotaRuleEngineTest {
         val snap = QuotaRules.parseDom(cfg, scan)
         assertNotNull(snap)
         assertEquals(39.0, snap!!.items.first { it.label == "5-hour window" }.percent!!, 0.01)
+    }
+
+    @Test
+    fun `opencode go plus plan name and renew date`() {
+        val scan = """
+            {"url":"https://opencode.ai/console","title":"Activity | OpenCode Console",
+             "hasPassword":false,"loginLike":false,"bars":[],
+             "lines":["Go Plus 51% used",
+                      "Monthly 31% used",
+                      "Go Plus usage · Renews Dec 25",
+                      "On pace to hit the limit Dec 21",
+                      "Limits","When your Go usage resets",
+                      "5-hour window","Resets in 2h 15m","39% used",
+                      "Weekly","Resets in 5d 8h","59% used",
+                      "Monthly","Renews Dec 25","31% used"]}
+        """.trimIndent()
+        val snap = QuotaRules.parseDom(config("opencode"), scan)
+        assertNotNull(snap)
+        val s = snap!!
+        // 套餐名优先取 "Go Plus usage ·" 中的 Go Plus，而不是 "When your Go usage"
+        assertEquals("Go Plus", s.planName)
+        // 续费日期解析为 剩余 N天 · 结束于 YYYY-MM-DD
+        val expected = QuotaRules.parseRenewDate("Dec 25")
+        assertNotNull(expected)
+        assertEquals(expected!!.first, s.remainText)
+        assertEquals(expected.second, s.endText)
+    }
+
+    @Test
+    fun `plan name falls back to usage resets sentence`() {
+        val scan = """
+            {"url":"https://opencode.ai/console","title":"","hasPassword":false,"loginLike":false,"bars":[],
+             "lines":["Limits","When your Go usage resets",
+                      "5-hour window","29% used","Weekly","11% used","Monthly","65% used"]}
+        """.trimIndent()
+        val snap = QuotaRules.parseDom(config("opencode"), scan)
+        assertEquals("Go", snap!!.planName)
+    }
+
+    @Test
+    fun `renew date parsing handles month day and full date`() {
+        val today = LocalDate.of(2026, 12, 3)
+        assertEquals("22天" to "2026-12-25", QuotaRules.parseRenewDate("Dec 25", today))
+        assertEquals("17天" to "2026-12-20", QuotaRules.parseRenewDate("2026-12-20 23:59", today))
+        assertEquals("13天" to "2026-12-16", QuotaRules.parseRenewDate("Dec 16, 2026", today))
+        // 无年份且已过 → 顺延到明年
+        assertEquals(
+            "360天" to "2027-12-25",
+            QuotaRules.parseRenewDate("Dec 25", LocalDate.of(2026, 12, 30)),
+        )
+        assertNull(QuotaRules.parseRenewDate("not a date", today))
     }
 
     @Test

@@ -318,7 +318,6 @@ private fun SettingsPanel(
     var cacheSize by remember { mutableStateOf<Long?>(null) }
     var cacheRefresh by remember { mutableIntStateOf(0) }
     var videoCacheSize by remember { mutableLongStateOf(0L) }
-    var videoCacheMax by remember { mutableLongStateOf(0L) }
     var confirmClearWeb by remember { mutableStateOf(false) }
     var confirmClearVideo by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -327,7 +326,6 @@ private fun SettingsPanel(
         if (cacheRefresh > 0) delay(300)
         cacheSize = withContext(Dispatchers.IO) { controller.webCacheSize() }
         videoCacheSize = PlayerVideoCache.size()
-        videoCacheMax = PlayerVideoCache.maxBytes(context)
     }
 
     LazyColumn(
@@ -469,12 +467,12 @@ private fun SettingsPanel(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("视频缓存", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "播放和下载的视频缓存，按可用空间自动调整上限。",
+                            "播放和下载共用的视频缓存，不会自动清理，需要时手动清除。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Text(
-                            "已用 ${formatCacheSize(videoCacheSize)} / 上限 ${formatCacheSize(videoCacheMax)}",
+                            "已用 ${formatCacheSize(videoCacheSize)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

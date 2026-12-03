@@ -582,6 +582,7 @@ private fun configToJson(config: PlatformConfig): JSONObject = JSONObject().appl
     put("planLineRegex", config.planLineRegex ?: JSONObject.NULL)
     put("remainKey", config.remainKey ?: JSONObject.NULL)
     put("endKey", config.endKey ?: JSONObject.NULL)
+    put("renewRegex", config.renewRegex ?: JSONObject.NULL)
     put("metrics", JSONArray().apply {
         config.metrics.forEach { m ->
             put(JSONObject().apply {

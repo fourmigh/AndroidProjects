@@ -14,6 +14,9 @@
     <string name="player_auto_download_title">WiFi 下自动下载</string>
     <string name="player_auto_download_desc">自动下载历史里所有剧的当前集和下一集。</string>
 
+    <string name="player_mobile_download_title">移动网络下载</string>
+    <string name="player_mobile_download_desc">允许在移动网络下下载，默认关闭以节省流量。</string>
+
     <string name="player_choose_title">选择播放方式</string>
     <string name="player_web">App 内播放（WebView）</string>
     <string name="player_media3">Media3 / ExoPlayer</string>

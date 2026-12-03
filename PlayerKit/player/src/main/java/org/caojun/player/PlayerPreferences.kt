@@ -27,11 +27,19 @@ class PlayerPreferences(context: Context) {
             prefs.edit().putBoolean(KEY_AUTO_DOWNLOAD, value).apply()
         }
 
+    /** 是否允许在移动网络下下载，默认关闭。 */
+    var downloadOnMobileData: Boolean
+        get() = prefs.getBoolean(KEY_DOWNLOAD_MOBILE, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_DOWNLOAD_MOBILE, value).apply()
+        }
+
     companion object {
         const val PREFS_NAME = "player_settings"
         const val KEY_DEFAULT = "default_player"
         const val KEY_ACCENT = "accent_color"
         const val KEY_AUTO_DOWNLOAD = "auto_download_wifi"
+        const val KEY_DOWNLOAD_MOBILE = "download_mobile_data"
 
         /** 默认橙色 #FF7A45。 */
         val DEFAULT_ACCENT = 0xFFFF7A45.toInt()

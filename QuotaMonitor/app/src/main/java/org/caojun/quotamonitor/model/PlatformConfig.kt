@@ -48,7 +48,10 @@ data class PlatformConfig(
     val marketingKeywords: List<String> = emptyList(),
     /** 必须命中的“额度页”特征正则；为空时以“至少识别出一个指标”判定 */
     val pageMarkerRegex: String? = null,
-    /** 套餐名正则（第 1 组为套餐名） */
+    /**
+     * 套餐名正则（第 1 组为套餐名）。支持用 `||` 分隔多个模式，按顺序尝试，
+     * 便于优先匹配更精确的来源（如 `Go Plus usage ·`）再兜底旧规则。
+     */
     val planNameRegex: String? = null,
     /** 包含套餐名的整行正则 */
     val planLineRegex: String? = null,
@@ -56,6 +59,8 @@ data class PlatformConfig(
     val remainKey: String? = null,
     /** “结束时间”字段名 */
     val endKey: String? = null,
+    /** 续费/到期日期正则（第 1 组为日期文本，如 `Renews Dec 25`），解析后展示“剩余 N天 · 结束于 …” */
+    val renewRegex: String? = null,
     val metrics: List<MetricRule> = emptyList(),
 )
 

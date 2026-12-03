@@ -174,6 +174,9 @@ class BrowserController(private val activity: ComponentActivity) {
                 autoDownloadOnWifi(force = true)
             }
         }
+        CoroutineScope(Dispatchers.IO).launch {
+            runCatching { PlayerDownloads.reconcile(activity.applicationContext) }
+        }
         webView = createWebView()
         CookieManager.getInstance().apply {
             setAcceptCookie(true)
@@ -249,6 +252,11 @@ class BrowserController(private val activity: ComponentActivity) {
             }
             historyStore.setLastPlayer(latest.key, "media3")
             history = historyStore.load()
+            ensureDownload(
+                url = episode.videoUrl,
+                title = latest.title,
+                episode = episode.episodeName,
+            )
             PlayerLauncher.launchMedia3(
                 context = activity,
                 url = episode.videoUrl,
@@ -292,6 +300,11 @@ class BrowserController(private val activity: ComponentActivity) {
         historyStore.setLastPlayer(entry.key, "media3")
         historyStore.setVideoUrl(entry.key, entry.videoUrl, entry.episodeKey)
         history = historyStore.load()
+        ensureDownload(
+            url = entry.videoUrl,
+            title = entry.title,
+            episode = entry.episodeName,
+        )
         autoDownloadOnWifi(force = true)
         val startMs = if (entry.durationMs > 0L &&
             entry.positionMs > entry.durationMs - 30_000L
@@ -440,6 +453,12 @@ class BrowserController(private val activity: ComponentActivity) {
             }
         } ?: 0L
 
+        ensureDownload(
+            url = line.url,
+            title = historyStore.load().firstOrNull { it.key == key }?.title
+                ?: pageTitle.ifBlank { displayName },
+            episode = displayName,
+        )
         PlayerLauncher.launchMedia3(
             context = activity,
             url = line.url,
@@ -522,6 +541,28 @@ class BrowserController(private val activity: ComponentActivity) {
     fun removeEpisode(key: String, episodeKey: String) {
         historyStore.removeEpisode(key, episodeKey)
         history = historyStore.load()
+    }
+
+    /**
+     * 当前播放集必须先有下载任务，并设为最高优先级。
+     * 没任务时创建；暂停/失败的任务保留状态，交给播放器等待页处理。
+     */
+    private fun ensureDownload(url: String, title: String, episode: String) {
+        if (url.isBlank()) return
+        runCatching { PlayerDownloads.setReferer(activity, settings.baseUrl) }
+        val existingId = runCatching {
+            PlayerDownloads.findId(activity, url, title, episode)
+        }.getOrNull()
+        val id = existingId ?: run {
+            PlayerDownloads.enqueue(activity, url, title, episode)
+            PlayerDownloads.idFor(url)
+        }
+        runCatching { PlayerDownloads.focus(activity, id) }
+        // DownloadService 是异步的，稍后再提升一次，保证新任务能插队。
+        CoroutineScope(Dispatchers.IO).launch {
+            kotlinx.coroutines.delay(500)
+            runCatching { PlayerDownloads.focus(activity, id) }
+        }
     }
 
     /** WiFi 下自动下载所有剧的当前集和下一集。 */

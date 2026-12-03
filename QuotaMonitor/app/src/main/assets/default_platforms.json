@@ -9,10 +9,11 @@
       "loginKeywords": ["sign in", "log in"],
       "marketingKeywords": ["get started", "cheapest inference", "monthly subscription packages"],
       "pageMarkerRegex": "(\\d+(?:\\.\\d+)?)\\s*%\\s*used",
-      "planNameRegex": "(?i)when\\s+your\\s+(.+?)\\s+usage\\s+resets",
+      "planNameRegex": "(?i)([A-Za-z][A-Za-z0-9 .+-]{1,24}?)\\s+usage\\s*[·•]||(?i)when\\s+your\\s+(.+?)\\s+usage\\s+resets",
       "planLineRegex": null,
       "remainKey": null,
       "endKey": null,
+      "renewRegex": "(?i)renews?\\s+([A-Za-z]{3,9}\\.?\\s+\\d{1,2}(?:,\\s*\\d{4})?)",
       "metrics": [
         {
           "label": "5-hour window",
@@ -49,6 +50,7 @@
       "planLineRegex": "Coding\\s*Plan\\s*\\S*\\s*套餐",
       "remainKey": "剩余时间",
       "endKey": "结束时间",
+      "renewRegex": null,
       "metrics": [
         {
           "label": "近5小时用量",

@@ -72,6 +72,7 @@ fun DefaultPlayerSetting(modifier: Modifier = Modifier) {
             )
             if (selected != PlayerType.WEB) {
                 AutoDownloadSetting(preferences)
+                MobileDownloadSetting(preferences, context)
             }
         }
     }
@@ -102,6 +103,40 @@ private fun AutoDownloadSetting(preferences: PlayerPreferences) {
             onCheckedChange = {
                 autoDownload = it
                 preferences.autoDownloadOnWifi = it
+            },
+        )
+    }
+}
+
+@Composable
+private fun MobileDownloadSetting(
+    preferences: PlayerPreferences,
+    context: android.content.Context,
+) {
+    var allowMobile by remember {
+        mutableStateOf(preferences.downloadOnMobileData)
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                stringResource(R.string.player_mobile_download_title),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            Text(
+                stringResource(R.string.player_mobile_download_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(
+            checked = allowMobile,
+            onCheckedChange = {
+                allowMobile = it
+                preferences.downloadOnMobileData = it
+                PlayerDownloads.applyRequirements(context)
             },
         )
     }

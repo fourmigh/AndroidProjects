@@ -4,7 +4,9 @@ package org.caojun.player
 
 import android.content.pm.ActivityInfo
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import android.widget.ImageView
@@ -21,10 +23,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -34,11 +40,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -49,14 +58,20 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.BaseDataSource
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.ui.DefaultTimeBar
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.io.FileNotFoundException
 
 /** Media3 / ExoPlayer 播放页，供宿主通过 [PlayerLauncher] 启动。 */
 class Media3PlayerActivity : ComponentActivity() {
@@ -111,12 +126,33 @@ class Media3PlayerActivity : ComponentActivity() {
                     "User-Agent" to DEFAULT_UA,
                 )
             )
-        val cacheFactory = CacheDataSource.Factory()
-            .setCache(PlayerVideoCache.get(this))
+        val cache = PlayerVideoCache.get(this)
+        val onlineCacheFactory = CacheDataSource.Factory()
+            .setCache(cache)
             .setUpstreamDataSourceFactory(upstream)
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        // 已下载的集只用本地缓存：缓存未命中时直接抛错，绝不回退到网络。
+        val localCacheFactory = CacheDataSource.Factory()
+            .setCache(cache)
+            .setUpstreamDataSourceFactory(offlineOnlyDataSourceFactory)
+            .setFlags(CacheDataSource.FLAG_BLOCK_ON_CACHE)
+        fun sourceFor(entry: MediaEntry): MediaSource {
+            val dataSourceFactory: DataSource.Factory =
+                if (entry.localOnly && entry.downloadUrl.isNotBlank()) {
+                    LocalCacheDataSourceFactory(
+                        context = applicationContext,
+                        cache = cache,
+                        cacheDataSourceFactory = localCacheFactory,
+                        episodeUrl = entry.downloadUrl,
+                    )
+                } else {
+                    onlineCacheFactory
+                }
+            return DefaultMediaSourceFactory(dataSourceFactory)
+                .createMediaSource(entry.item)
+        }
         player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(cacheFactory))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(onlineCacheFactory))
             .build()
             .apply {
                 addListener(
@@ -140,9 +176,15 @@ class Media3PlayerActivity : ComponentActivity() {
                                         PlayerType.MEDIA3,
                                     )
                                 }
+                                val playedUrl = mediaItem
+                                    ?.localConfiguration
+                                    ?.uri
+                                    ?.toString()
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?: episodeUrls.getOrNull(index).orEmpty()
                                 PlayerProgressBus.listener?.onVideoUrl(
                                     historyKey,
-                                    episodeUrls[index],
+                                    playedUrl,
                                     episodeKey,
                                 )
                                 PlayerProgressBus.listener?.onEpisodeChanged(
@@ -155,7 +197,14 @@ class Media3PlayerActivity : ComponentActivity() {
                     }
                 )
                 if (episodeUrls.isNotEmpty()) {
-                    val items = episodeUrls.map { MediaItem.fromUri(it) }
+                    val entries = episodeUrls.mapIndexed { index, episodeUrl ->
+                        mediaEntryFor(
+                            url = episodeUrl,
+                            title = title,
+                            episodeName = episodeNames.getOrNull(index).orEmpty(),
+                        )
+                    }
+                    val sources = entries.map { sourceFor(it) }
                     val startIndex = episodeKeys.indices.firstOrNull { i ->
                         episodeKeys[i] == episodeKey &&
                             (episodeHistoryKeys.getOrNull(i).isNullOrBlank() ||
@@ -164,14 +213,17 @@ class Media3PlayerActivity : ComponentActivity() {
                     if (startIndex in episodeNames.indices) {
                         episodeName = episodeNames[startIndex]
                     }
-                    setMediaItems(
-                        items,
+                    setMediaSources(
+                        sources,
                         startIndex,
                         if (startMs > 10_000L) startMs else 0L,
                     )
                 } else {
-                    setMediaItem(MediaItem.fromUri(url))
-                    if (startMs > 10_000L) seekTo(startMs)
+                    val entry = mediaEntryFor(url, title, episodeName)
+                    setMediaSource(
+                        sourceFor(entry),
+                        if (startMs > 10_000L) startMs else 0L,
+                    )
                 }
                 prepare()
                 playWhenReady = true
@@ -191,6 +243,39 @@ class Media3PlayerActivity : ComponentActivity() {
             }
         }
     }
+
+    /**
+     * 所有播放都只用本地缓存；有下载任务时使用下载任务的 URI。
+     * 没有任务时用原始 URL，数据源会等待 ensureDownload 创建任务。
+     */
+    private fun mediaEntryFor(
+        url: String,
+        title: String,
+        episodeName: String,
+    ): MediaEntry {
+        val download = runCatching {
+            PlayerDownloads.find(this, url, title, episodeName)
+        }.getOrNull()
+        return if (download != null) {
+            MediaEntry(
+                item = download.request.toMediaItem(),
+                localOnly = true,
+                downloadUrl = download.request.uri.toString(),
+            )
+        } else {
+            MediaEntry(
+                item = MediaItem.fromUri(url),
+                localOnly = true,
+                downloadUrl = url,
+            )
+        }
+    }
+
+    private data class MediaEntry(
+        val item: MediaItem,
+        val localOnly: Boolean,
+        val downloadUrl: String = "",
+    )
 
     private fun applyFullscreen(fullscreen: Boolean) {
         requestedOrientation = if (fullscreen) {
@@ -267,15 +352,32 @@ private fun PlayerScreen(
     onFullscreenChange: (Boolean) -> Unit,
     onBack: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     var error by remember { mutableStateOf<String?>(null) }
     var isFullscreen by remember { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
     var playerView by remember { mutableStateOf<PlayerView?>(null) }
+    var downloadStatus by remember {
+        mutableStateOf<PlayerDownloads.DownloadStatus?>(null)
+    }
+    var downloadStalled by remember { mutableStateOf(false) }
+    var downloadNoTask by remember { mutableStateOf(false) }
 
     LaunchedEffect(player) {
         val listener = object : Player.Listener {
             override fun onPlayerError(e: PlaybackException) {
-                error = e.message ?: "playback error"
+                val problem = e.downloadProblem()
+                if (problem != null) {
+                    error = null
+                    downloadStalled = problem is DownloadStalledException
+                    downloadNoTask = problem is DownloadNoTaskException
+                } else {
+                    error = e.message ?: "playback error"
+                    downloadStalled = false
+                    downloadNoTask = false
+                }
             }
         }
         player.addListener(listener)
@@ -283,6 +385,21 @@ private fun PlayerScreen(
             awaitCancellation()
         } finally {
             player.removeListener(listener)
+        }
+    }
+
+    LaunchedEffect(player) {
+        while (true) {
+            val url = player.currentMediaItem
+                ?.localConfiguration
+                ?.uri
+                ?.toString()
+            downloadStatus = if (url.isNullOrBlank()) {
+                null
+            } else {
+                runCatching { PlayerDownloads.status(context, url) }.getOrNull()
+            }
+            delay(500)
         }
     }
 
@@ -369,6 +486,7 @@ private fun PlayerScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .statusBarsPadding()
                     .background(
                         Brush.verticalGradient(
                             listOf(
@@ -380,7 +498,13 @@ private fun PlayerScreen(
                     .padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = onBack) {
+                TextButton(
+                    onClick = onBack,
+                    modifier = Modifier.defaultMinSize(
+                        minWidth = 72.dp,
+                        minHeight = 48.dp,
+                    ),
+                ) {
                     Text(stringResource(R.string.player_back), color = ComposeColor(accent))
                 }
                 Text(
@@ -394,7 +518,146 @@ private fun PlayerScreen(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
+                if (isLandscape) {
+                    val status = downloadStatus
+                    if (status is PlayerDownloads.DownloadStatus.Downloading ||
+                        status is PlayerDownloads.DownloadStatus.Preparing
+                    ) {
+                        Text(
+                            text = if (status is PlayerDownloads.DownloadStatus.Downloading) {
+                                "下载中 ${status.percent.toInt()}%"
+                            } else {
+                                "准备下载…"
+                            },
+                            color = ComposeColor.White.copy(alpha = 0.8f),
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            modifier = Modifier.padding(start = 12.dp),
+                        )
+                    }
+                }
             }
+        }
+
+        val currentUrl = player.currentMediaItem
+            ?.localConfiguration
+            ?.uri
+            ?.toString()
+            .orEmpty()
+        val currentId = if (currentUrl.isBlank()) {
+            ""
+        } else {
+            PlayerDownloads.idFor(currentUrl)
+        }
+        val scope = rememberCoroutineScope()
+        val status = downloadStatus
+
+        if (!isLandscape &&
+            (status is PlayerDownloads.DownloadStatus.Downloading ||
+                status is PlayerDownloads.DownloadStatus.Preparing)
+        ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 120.dp)
+                    .background(
+                        ComposeColor.Black.copy(alpha = 0.65f),
+                        RoundedCornerShape(8.dp),
+                    )
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    text = if (status is PlayerDownloads.DownloadStatus.Downloading) {
+                        "下载中 ${status.percent.toInt()}%"
+                    } else {
+                        "准备下载…"
+                    },
+                    color = ComposeColor.White,
+                )
+            }
+        }
+
+        val retryPlayback: () -> Unit = {
+            scope.launch {
+                delay(500)
+                player.prepare()
+            }
+            Unit
+        }
+        val redownload: () -> Unit = {
+            PlayerDownloads.remove(context, currentId)
+            scope.launch {
+                delay(700)
+                PlayerDownloads.enqueue(context, currentUrl, title, episodeName)
+                PlayerDownloads.focus(context, currentId)
+                delay(500)
+                player.prepare()
+            }
+            Unit
+        }
+
+        when {
+            downloadStalled -> DownloadProblemDialog(
+                title = "下载没有进度",
+                message = "网络或源站长时间没有返回数据，任务可能已卡住。",
+                confirm = "重试",
+                onConfirm = {
+                    downloadStalled = false
+                    player.prepare()
+                },
+                onDismiss = onBack,
+            )
+
+            downloadNoTask -> DownloadProblemDialog(
+                title = "没有下载任务",
+                message = "无法创建这一集的下载任务，请重试。",
+                confirm = "重试",
+                onConfirm = {
+                    downloadNoTask = false
+                    redownload()
+                },
+                onDismiss = onBack,
+            )
+
+            status is PlayerDownloads.DownloadStatus.Paused -> DownloadProblemDialog(
+                title = "下载已暂停",
+                message = "这一集下载已暂停，是否继续下载？",
+                confirm = "继续下载",
+                onConfirm = {
+                    PlayerDownloads.resume(context, currentId)
+                    retryPlayback()
+                },
+                onDismiss = onBack,
+            )
+
+            status is PlayerDownloads.DownloadStatus.WaitingForNetwork ->
+                DownloadProblemDialog(
+                    title = "移动网络下载已关闭",
+                    message = "是否仅本次使用移动网络下载这一集？",
+                    confirm = "仅本次下载",
+                    onConfirm = {
+                        PlayerDownloads.allowMobileOnceFor(context, currentId)
+                        PlayerDownloads.focus(context, currentId)
+                        retryPlayback()
+                    },
+                    onDismiss = onBack,
+                )
+
+            status is PlayerDownloads.DownloadStatus.Failed -> DownloadProblemDialog(
+                title = "下载失败",
+                message = status.reason,
+                confirm = "重新下载",
+                onConfirm = redownload,
+                onDismiss = onBack,
+            )
+
+            status is PlayerDownloads.DownloadStatus.Invalid -> DownloadProblemDialog(
+                title = "下载内容已失效",
+                message = "本地缓存内容不完整，需要重新下载。",
+                confirm = "重新下载",
+                onConfirm = redownload,
+                onDismiss = onBack,
+            )
         }
 
         error?.let { message ->
@@ -421,6 +684,62 @@ private fun PlayerScreen(
             }
         }
     }
+}
+
+/**
+ * 只允许读本地缓存的数据源：一旦被调用，说明缓存未命中，直接抛错。
+ * 已下载的集使用它，播放时不会回退到网络。
+ */
+private val offlineOnlyDataSourceFactory = object : DataSource.Factory {
+    override fun createDataSource(): DataSource = object : BaseDataSource(true) {
+        override fun open(dataSpec: DataSpec): Long =
+            throw FileNotFoundException("OFFLINE_CACHE_MISS")
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+            throw FileNotFoundException("OFFLINE_CACHE_MISS")
+
+        override fun getUri(): Uri? = null
+
+        override fun close() = Unit
+    }
+}
+
+@Composable
+private fun DownloadProblemDialog(
+    title: String,
+    message: String,
+    confirm: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(message) },
+        confirmButton = {
+            TextButton(onClick = onConfirm) { Text(confirm) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("退出") }
+        },
+    )
+}
+
+/** 取出下载等待/失败相关的异常，用于显示专门的提示。 */
+private fun Throwable.downloadProblem(): Throwable? {
+    var current: Throwable? = this
+    while (current != null) {
+        when (current) {
+            is DownloadPausedException,
+            is MobileDownloadDisabledException,
+            is DownloadFailedException,
+            is DownloadInvalidException,
+            is DownloadNoTaskException,
+            is DownloadStalledException -> return current
+        }
+        current = current.cause
+    }
+    return null
 }
 
 

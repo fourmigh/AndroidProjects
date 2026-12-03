@@ -20,14 +20,31 @@ class PlatformStore(context: Context) {
 
     /** 读取全部配置；首次运行以默认配置初始化。 */
     fun loadAll(): List<PlatformConfig> {
+        val defaults = readDefaults()
         val raw = prefs.getString(KEY_PLATFORMS, null)
         if (raw.isNullOrBlank()) {
-            val defaults = readDefaults()
             saveAll(defaults)
             return defaults
         }
-        return runCatching { parseConfigs(JSONObject(raw).getJSONArray("platforms")) }
+        val parsed = runCatching { parseConfigs(JSONObject(raw).getJSONArray("platforms")) }
             .getOrElse { emptyList() }
+        // 内置平台的结构规则随版本升级（保留用户选择的指标、名称、启用状态）
+        val upgraded = parsed.map { upgradeWithTemplate(it, matchTemplate(defaults, it.url)) }
+        if (upgraded != parsed) saveAll(upgraded)
+        return upgraded
+    }
+
+    /** 用内置模板覆盖“解析结构”字段；用户自定义的指标不受影响。 */
+    private fun upgradeWithTemplate(config: PlatformConfig, template: PlatformConfig?): PlatformConfig {
+        if (template == null) return config
+        return config.copy(
+            planNameRegex = template.planNameRegex ?: config.planNameRegex,
+            planLineRegex = template.planLineRegex ?: config.planLineRegex,
+            pageMarkerRegex = template.pageMarkerRegex ?: config.pageMarkerRegex,
+            remainKey = template.remainKey ?: config.remainKey,
+            endKey = template.endKey ?: config.endKey,
+            renewRegex = template.renewRegex ?: config.renewRegex,
+        )
     }
 
     fun saveAll(configs: List<PlatformConfig>) {
@@ -91,6 +108,7 @@ class PlatformStore(context: Context) {
                         planLineRegex = o.optStringOrNull("planLineRegex"),
                         remainKey = o.optStringOrNull("remainKey"),
                         endKey = o.optStringOrNull("endKey"),
+                        renewRegex = o.optStringOrNull("renewRegex"),
                         metrics = parseMetrics(o.optJSONArray("metrics") ?: JSONArray()),
                     )
                 )
@@ -127,6 +145,7 @@ class PlatformStore(context: Context) {
             put("planLineRegex", planLineRegex ?: JSONObject.NULL)
             put("remainKey", remainKey ?: JSONObject.NULL)
             put("endKey", endKey ?: JSONObject.NULL)
+            put("renewRegex", renewRegex ?: JSONObject.NULL)
             put("metrics", JSONArray().apply {
                 metrics.forEach { m ->
                     put(JSONObject().apply {

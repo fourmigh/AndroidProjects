@@ -25,7 +25,7 @@ org.caojun.player
 ├── PlayerAccentSetting.kt      # 主题颜色设置 UI
 ├── PlaybackMethodDialog.kt     # 播放方式菜单
 ├── PlayerProgressBus.kt        # 播放进度回传宿主
-├── PlayerVideoCache.kt         # 播放/下载共用缓存（自适应上限）
+├── PlayerVideoCache.kt         # 播放/下载共用缓存（不自动淘汰）
 ├── PlayerDownloads.kt          # 下载任务、暂停/继续、列表、ID 查询
 ├── PlayerDownloadService.kt    # 前台下载服务 + 通知
 ├── DownloadPanel.kt            # 下载列表 UI（可复用）
@@ -66,7 +66,16 @@ HistoryPanel(
 
 ## 视频缓存与下载
 
-- `PlayerVideoCache`：`SimpleCache` + LRU，目录 `cacheDir/media3`，上限按可用空间自适应（10%，256 MB ～ 4 GB）；
+- `PlayerVideoCache`：`SimpleCache` + `NoOpCacheEvictor`，目录 `filesDir/media3`；
+  不再自动淘汰，也不会因为 APK 更新或系统存储紧张被清空，需要时由设置页手动清空；
+- 打开视频时 `BrowserController.ensureDownload()` 会创建当前集下载任务，
+  `PlayerDownloads.focus()` 暂停其他任务并把当前集提到最前；
+  当前集完成后自动恢复被插队暂停的任务；
+- 已下载/下载中的集由 `LocalCacheDataSource` 只读本地缓存：
+  缓存未命中时按下载状态等待或提示，不会回退到网络；
+- 移动网络默认只允许 WiFi 下载（`PlayerPreferences.downloadOnMobileData = false`），
+  播放等待页可临时选择「仅本次使用移动网络下载」；
+- 失败任务不会无限等待，播放器显示原因和「重新下载」；
 - `PlayerDownloads`：Media3 `DownloadManager` 封装，提供入队、暂停、继续、删除、ID 查询；
 - `PlayerDownloadService`：前台下载服务，带通知渠道；
 - `Media3PlayerActivity` 使用 `CacheDataSource`，已下载内容优先本地播放；
