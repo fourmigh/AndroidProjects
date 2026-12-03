@@ -223,6 +223,7 @@ fun HistoryPanel(
                             current = episodeKey == entry.episodeKey ||
                                 (entry.episodeKey == "0" &&
                                     episode.episodeName == entry.episodeName),
+                            invalid = episode.sourceInvalid,
                             download = episodeDownload,
                             onClick = { onOpenEpisode(entry, episodeKey) },
                             onDownload = { onDownloadEpisode(entry, episode) },
@@ -534,6 +535,7 @@ private fun EpisodeRow(
     episodeKey: String,
     episode: EpisodeProgress,
     current: Boolean,
+    invalid: Boolean,
     download: Download?,
     onClick: () -> Unit,
     onDownload: () -> Unit,
@@ -563,12 +565,22 @@ private fun EpisodeRow(
         }
         Spacer(Modifier.width(6.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = episode.episodeName.ifBlank { "第 $episodeKey 集" },
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = episode.episodeName.ifBlank { "第 $episodeKey 集" },
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (invalid) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "源失效",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
             if (episode.durationMs > 0L) {
                 Text(
                     text = "${formatDuration(episode.positionMs)} / ${formatDuration(episode.durationMs)}",

@@ -181,16 +181,20 @@ cd WebFilm
 
 1. `SeriesResolver` 用标题查 TMDb，拿到 `belongs_to_collection` 和合集下所有电影；
 2. `SiteMovieSearcher` 请求站点的 `/public/auto/search1.html?keyword=片名`，
-   解析 `/v/{videoId}/{sid}`，过滤「解说 / 预告 / 花絮」和「HD / 4K / 完结」等角标；
+   解析 `/v/{videoId}/{sid}` 的所有候选，过滤「解说 / 预告 / 花絮」，
+   按画质排序：`4K > 1080P/蓝光 > HD > 720P > 标清 > 未知`；
 3. 整个系列写成**一条**历史，结构和电视剧一致：每部电影是 `episodes` 里的一集，
    key 用 `videoId`，`order` 记录上映顺序；
 4. `PlayPageResolver` 逐个请求 `/p/{videoId}/{sid}/0`，从页面源码的 `temLineList`
-   解出 m3u8（去随机前缀 → Base64 → URL 解码），预填进对应电影的 `videoUrl`；
+   解出 m3u8，再用 `Range: bytes=0-31` 验证状态 200/206 且内容以 `#EXTM3U` 开头；
+   画质最高的候选不可用时自动换下一个；
 5. 历史展开后每部电影是一集，复用电视剧的展开、进度、下载、删除 UI。
 
 - 识别结果缓存在 `SharedPreferences`（按清洗后的标题）；
-- m3u8 预填只写入还没有视频地址的条目，不覆盖正在看的线路或已下载内容；
-- 播放页解析失败时保留播放页地址，点开时仍可回退到 WebView 解析。
+- 每部电影只写入一个最终选中的 `videoId`，不会把同一部电影的不同画质都塞进历史；
+- 全部候选都不可用时保留画质最高的候选，并标记「源失效」；
+- 下载失败或播放发现源失效时，`PlayerRepairBus` 会让宿主自动重新搜索、验证、
+  替换历史源并重新播放；
 
 站点改搜索接口时，只需要改 `SiteMovieSearcher`。
 

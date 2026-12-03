@@ -30,6 +30,29 @@ object PlayPageResolver {
         return parse(html)
     }
 
+    /** 快速验证 m3u8 是否可访问：状态 200/206，且内容是 HLS 清单。 */
+    fun isPlayable(url: String, referer: String): Boolean = runCatching {
+        if (url.isBlank()) return@runCatching false
+        val conn = URL(url).openConnection() as HttpURLConnection
+        conn.requestMethod = "GET"
+        conn.connectTimeout = 5000
+        conn.readTimeout = 5000
+        conn.setRequestProperty("User-Agent", UA)
+        if (referer.isNotBlank()) conn.setRequestProperty("Referer", referer)
+        conn.setRequestProperty("Range", "bytes=0-31")
+        try {
+            if (conn.responseCode !in 200..299) return@runCatching false
+            val buffer = ByteArray(32)
+            val read = conn.inputStream.use { it.read(buffer) }
+            if (read <= 0) return@runCatching false
+            String(buffer, 0, read, Charsets.UTF_8)
+                .trimStart('\uFEFF', ' ', '\r', '\n')
+                .startsWith("#EXTM3U")
+        } finally {
+            conn.disconnect()
+        }
+    }.getOrDefault(false)
+
     internal fun parse(html: String): String? {
         val start = html.indexOf("temLineList")
         if (start >= 0) {

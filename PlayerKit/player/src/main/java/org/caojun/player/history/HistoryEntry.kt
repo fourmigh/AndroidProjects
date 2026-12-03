@@ -18,6 +18,10 @@ data class EpisodeProgress(
     val sources: List<EpisodeSource> = emptyList(),
     /** 系列电影内的上映顺序；普通剧集为 0。 */
     val order: Int = 0,
+    /** 站点源已经验证失效。 */
+    val sourceInvalid: Boolean = false,
+    /** 站点画质排序，4K 最高；普通剧集为 0。 */
+    val qualityRank: Int = 0,
 )
 
 /** 观看历史条目。key 用于同一影片去重，url 用于继续观看。 */

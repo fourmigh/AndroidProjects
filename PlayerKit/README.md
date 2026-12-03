@@ -59,6 +59,10 @@ HistoryPanel(
   系列电影也存成一条记录，`episodes` 的 key 是每部电影的 `videoId`，
   按 `EpisodeProgress.order`（上映顺序）显示；
 - `HistoryStore.fillVideoUrl()` 只补空视频地址，用于系列预取，不覆盖正在看的线路；
+- `EpisodeProgress.sourceInvalid` 标记站点源失效，历史里显示「源失效」；
+  `qualityRank` 记录站点画质排序，4K 最高；
+- `HistoryStore.replaceEpisodeSource()` 可以在保留观看进度的前提下把一部电影换成新的站点源；
+- `PlayerRepairBus` 让宿主在源失效/下载失败时重新搜索并替换，PlayerKit 不直接依赖站点；
 - 当前集有时钟标记；
 - 同一进度条上用浅色显示下载进度、实色显示观看进度；
 - 每集的下载图标随状态变化：下载 / 暂停 / 继续 / 重试 / 删除；

@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.view.View
 import android.widget.ImageView
 import android.widget.ProgressBar
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -81,6 +82,7 @@ class Media3PlayerActivity : ComponentActivity() {
     private lateinit var player: ExoPlayer
     private var historyKey: String = ""
     private var episodeKey: String = ""
+    private var mediaTitle: String = ""
     private var episodeName by mutableStateOf("")
     private var lastSavedPosition: Long = -1L
     private val episodeKeys = ArrayList<String>()
@@ -101,6 +103,7 @@ class Media3PlayerActivity : ComponentActivity() {
             return
         }
         val title = intent.getStringExtra(EXTRA_TITLE).orEmpty()
+        mediaTitle = title
         episodeName = intent.getStringExtra(EXTRA_EPISODE).orEmpty()
         historyKey = intent.getStringExtra(EXTRA_HISTORY_KEY).orEmpty()
         episodeKey = intent.getStringExtra(EXTRA_EPISODE_KEY).orEmpty()
@@ -246,6 +249,7 @@ class Media3PlayerActivity : ComponentActivity() {
                     accent = PlayerPreferences(this).accentColor,
                     onSaveProgress = { saveProgress() },
                     onFullscreenChange = { fullscreen -> applyFullscreen(fullscreen) },
+                    onRepair = { repairCurrentEpisode() },
                     onBack = { finish() },
                 )
             }
@@ -284,6 +288,30 @@ class Media3PlayerActivity : ComponentActivity() {
         val localOnly: Boolean,
         val downloadUrl: String = "",
     )
+
+    private fun repairCurrentEpisode() {
+        val handler = PlayerRepairBus.repair
+        if (handler == null) {
+            Toast.makeText(this, "没有可用线路", Toast.LENGTH_SHORT).show()
+            return
+        }
+        handler(
+            PlayerRepairRequest(
+                historyKey = historyKey,
+                episodeKey = episodeKey,
+                title = mediaTitle,
+                episodeName = episodeName,
+            )
+        ) { success ->
+            runOnUiThread {
+                if (success) {
+                    finish()
+                } else {
+                    Toast.makeText(this, "没有可用线路", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
@@ -372,6 +400,7 @@ private fun PlayerScreen(
     accent: Int,
     onSaveProgress: () -> Unit,
     onFullscreenChange: (Boolean) -> Unit,
+    onRepair: () -> Unit,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -669,16 +698,16 @@ private fun PlayerScreen(
             status is PlayerDownloads.DownloadStatus.Failed -> DownloadProblemDialog(
                 title = "下载失败",
                 message = status.reason,
-                confirm = "重新下载",
-                onConfirm = redownload,
+                confirm = "自动修复",
+                onConfirm = onRepair,
                 onDismiss = onBack,
             )
 
             status is PlayerDownloads.DownloadStatus.Invalid -> DownloadProblemDialog(
                 title = "下载内容已失效",
                 message = "本地缓存内容不完整，需要重新下载。",
-                confirm = "重新下载",
-                onConfirm = redownload,
+                confirm = "自动修复",
+                onConfirm = onRepair,
                 onDismiss = onBack,
             )
         }

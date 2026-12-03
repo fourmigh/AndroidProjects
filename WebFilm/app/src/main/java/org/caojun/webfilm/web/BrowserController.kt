@@ -52,6 +52,8 @@ import org.caojun.player.PlayerOverlaySettings
 import org.caojun.player.PlayerPreferences
 import org.caojun.player.PlayerProgressBus
 import org.caojun.player.PlayerProgressListener
+import org.caojun.player.PlayerRepairBus
+import org.caojun.player.PlayerRepairRequest
 import org.caojun.player.PlayerType
 import org.caojun.player.history.EpisodeProgress
 import org.caojun.player.history.EpisodeSeed
@@ -138,6 +140,9 @@ class BrowserController(private val activity: ComponentActivity) {
     init {
         allowedRoots.add(SettingsStore.rootDomain(settings.baseUrl))
         PlayerOverlaySettings.update(settings.overlayAlpha)
+        PlayerRepairBus.repair = { request, callback ->
+            repairEpisode(request, callback)
+        }
         PlayerProgressBus.listener = object : PlayerProgressListener {
             override fun onProgress(
                 key: String,
@@ -236,6 +241,19 @@ class BrowserController(private val activity: ComponentActivity) {
     fun openEpisode(entry: HistoryEntry, episodeKey: String) {
         val latest = historyStore.load().firstOrNull { it.key == entry.key } ?: entry
         val episode = latest.episodes[episodeKey] ?: return
+        if (needsSourceRepair(latest, episodeKey, episode)) {
+            repairEpisode(
+                PlayerRepairRequest(
+                    historyKey = latest.key,
+                    episodeKey = episodeKey,
+                    title = latest.title,
+                    episodeName = episode.episodeName,
+                ),
+            ) { success ->
+                if (!success) toast("没有可用线路")
+            }
+            return
+        }
         historyStore.updatePage(
             latest.key,
             episode.url,
@@ -298,6 +316,20 @@ class BrowserController(private val activity: ComponentActivity) {
     fun openHistoryWithMedia3(entry: HistoryEntry) {
         if (entry.videoUrl.isBlank()) {
             toast("这条记录还没有视频地址，请先用 App 内播放一次")
+            return
+        }
+        val episode = entry.episodes[entry.episodeKey]
+        if (episode != null && needsSourceRepair(entry, entry.episodeKey, episode)) {
+            repairEpisode(
+                PlayerRepairRequest(
+                    historyKey = entry.key,
+                    episodeKey = entry.episodeKey,
+                    title = entry.title,
+                    episodeName = episode.episodeName,
+                ),
+            ) { success ->
+                if (!success) toast("没有可用线路")
+            }
             return
         }
         historyStore.setLastPlayer(entry.key, "media3")
@@ -570,6 +602,121 @@ class BrowserController(private val activity: ComponentActivity) {
         }
     }
 
+    /** 是否需要重新搜索站点源：系列电影的源已失效，或下载任务失败。 */
+    private fun needsSourceRepair(
+        entry: HistoryEntry,
+        episodeKey: String,
+        episode: EpisodeProgress,
+    ): Boolean {
+        if (entry.seriesId <= 0 || !entry.key.startsWith(SERIES_PREFIX)) return false
+        if (episode.sourceInvalid) return true
+        if (episode.videoUrl.isBlank()) return false
+        val status = runCatching {
+            PlayerDownloads.status(activity, episode.videoUrl)
+        }.getOrNull()
+        return status is PlayerDownloads.DownloadStatus.Failed
+    }
+
+    /** 重新搜索同一部电影的候选源，验证后替换历史并重新播放。 */
+    private fun repairEpisode(
+        request: PlayerRepairRequest,
+        callback: (Boolean) -> Unit,
+    ) {
+        CoroutineScope(Dispatchers.IO).launch {
+            val success = runCatching {
+                val entry = historyStore.load()
+                    .firstOrNull { it.key == request.historyKey }
+                    ?: return@runCatching false
+                if (entry.seriesId <= 0 || !entry.key.startsWith(SERIES_PREFIX)) {
+                    return@runCatching false
+                }
+                val episode = entry.episodes[request.episodeKey]
+                    ?: return@runCatching false
+                val query = episode.episodeName.ifBlank { request.episodeName }
+                if (query.isBlank()) return@runCatching false
+                val pick = SiteMovieSearcher.pick(settings.baseUrl, query, query)
+                    ?: return@runCatching false
+                val candidate = pick.candidate
+                val videoUrl = pick.videoUrl
+                if (!pick.playable || videoUrl == null) {
+                    historyStore.setEpisodeInvalid(
+                        key = entry.key,
+                        episodeKey = request.episodeKey,
+                        invalid = true,
+                    )
+                    activity.runOnUiThread { history = historyStore.load() }
+                    return@runCatching false
+                }
+                val oldUrl = episode.videoUrl
+                val sameSource = videoUrl == oldUrl &&
+                    candidate.videoId == request.episodeKey
+                if (!sameSource) {
+                    historyStore.replaceEpisodeSource(
+                        key = entry.key,
+                        oldEpisodeKey = request.episodeKey,
+                        newEpisodeKey = candidate.videoId,
+                        pageUrl = candidate.pageUrl,
+                        videoUrl = videoUrl,
+                        episodeName = episode.episodeName.ifBlank { candidate.title },
+                        order = episode.order,
+                        qualityRank = candidate.qualityRank,
+                        invalid = false,
+                    )
+                } else {
+                    historyStore.setEpisodeInvalid(
+                        key = entry.key,
+                        episodeKey = request.episodeKey,
+                        invalid = false,
+                    )
+                }
+                if (oldUrl.isNotBlank()) {
+                    runCatching {
+                        PlayerDownloads.remove(
+                            activity,
+                            PlayerDownloads.idFor(oldUrl),
+                        )
+                    }
+                    kotlinx.coroutines.delay(500)
+                }
+                runCatching {
+                    PlayerDownloads.setReferer(activity, settings.baseUrl)
+                    PlayerDownloads.enqueue(
+                        activity,
+                        videoUrl,
+                        entry.title,
+                        episode.episodeName.ifBlank { candidate.title },
+                    )
+                    PlayerDownloads.focus(
+                        activity,
+                        PlayerDownloads.idFor(videoUrl),
+                    )
+                }
+                activity.runOnUiThread {
+                    history = historyStore.load()
+                    val latest = historyStore.load()
+                        .firstOrNull { it.key == entry.key }
+                        ?: return@runOnUiThread
+                    val newEpisode = latest.episodes[candidate.videoId]
+                        ?: return@runOnUiThread
+                    PlayerLauncher.launchMedia3(
+                        context = activity,
+                        url = videoUrl,
+                        title = latest.title,
+                        episodeName = newEpisode.episodeName,
+                        historyKey = latest.key,
+                        episodeKey = candidate.videoId,
+                        referer = settings.baseUrl,
+                        startMs = newEpisode.positionMs,
+                        episodes = episodeList(latest),
+                        titleAlpha = settings.overlayAlpha,
+                    )
+                }
+                true
+            }.getOrDefault(false)
+            activity.runOnUiThread { callback(success) }
+        }
+    }
+
     /** WiFi 下自动下载所有剧的当前集和下一集。 */
     fun autoDownloadOnWifi(force: Boolean = false) {
         if (!playerPreferences.autoDownloadOnWifi) return
@@ -680,19 +827,33 @@ class BrowserController(private val activity: ComponentActivity) {
             if (series == null) return@launch
             val base = settings.baseUrl.trimEnd('/')
             val members = mutableListOf<SeriesMemberSeed>()
+            var watchedTargetVideoId = ""
+            val watchedTitle = normalizeSeriesTitle(title)
             series.movies.forEachIndexed { index, movie ->
-                val link = SiteMovieSearcher.search(base, movie.title)
-                    ?: SiteMovieSearcher.search(base, movie.originalTitle)
-                    ?: return@forEachIndexed
+                val pick = SiteMovieSearcher.pick(
+                    base,
+                    movie.title,
+                    movie.originalTitle,
+                ) ?: return@forEachIndexed
+                val candidate = pick.candidate
                 members.add(
                     SeriesMemberSeed(
-                        videoId = link.videoId,
-                        sid = link.sid,
-                        title = movie.title.ifBlank { link.title },
+                        videoId = candidate.videoId,
+                        sid = candidate.sid,
+                        title = movie.title.ifBlank { candidate.title },
                         order = index,
-                        pageUrl = "$base/p/${link.videoId}/${link.sid}/0",
+                        pageUrl = candidate.pageUrl,
+                        qualityRank = candidate.qualityRank,
+                        invalid = !pick.playable,
+                        videoUrl = pick.videoUrl.orEmpty(),
                     )
                 )
+                if (watchedTitle.isNotBlank() &&
+                    (normalizeSeriesTitle(movie.title) == watchedTitle ||
+                        normalizeSeriesTitle(movie.originalTitle) == watchedTitle)
+                ) {
+                    watchedTargetVideoId = candidate.videoId
+                }
             }
             if (members.isEmpty()) {
                 historyStore.setSeries(key, series.tmdbId, series.name)
@@ -704,12 +865,12 @@ class BrowserController(private val activity: ComponentActivity) {
                 seriesName = series.name,
                 members = members,
                 watchedKey = key,
+                watchedTargetVideoId = watchedTargetVideoId,
             )
             activity.runOnUiThread { history = historyStore.load() }
 
-            // 逐个抓播放页，把 m3u8 预填进历史：
-            // 未播放过的电影也能直接下载，Media3 播放列表也能覆盖整个系列。
-            members.forEach { member ->
+            // 个别候选解析不到直链时再补一次；已失效的源不预填。
+            members.filter { !it.invalid && it.videoUrl.isBlank() }.forEach { member ->
                 val videoUrl = PlayPageResolver.resolve(
                     baseUrl = base,
                     videoId = member.videoId,
@@ -722,6 +883,11 @@ class BrowserController(private val activity: ComponentActivity) {
             autoDownloadOnWifi(force = true)
         }
     }
+
+    private fun normalizeSeriesTitle(text: String): String =
+        text.lowercase()
+            .replace(Regex("""[\s:：·\-—_\[\]【】()（）]"""), "")
+            .trim()
 
     fun refreshHistory() {
         history = historyStore.load()
