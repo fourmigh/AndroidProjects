@@ -28,11 +28,14 @@ object PlayerLauncher {
         referer: String,
         startMs: Long,
         episodes: List<PlayerEpisode> = emptyList(),
+        titleAlpha: Float = 0.7f,
     ) {
+        PlayerOverlaySettings.update(titleAlpha)
         val intent = Intent(context, Media3PlayerActivity::class.java).apply {
             putExtra(Media3PlayerActivity.EXTRA_URL, url)
             putExtra(Media3PlayerActivity.EXTRA_TITLE, title)
             putExtra(Media3PlayerActivity.EXTRA_EPISODE, episodeName)
+            putExtra(Media3PlayerActivity.EXTRA_TITLE_ALPHA, titleAlpha)
             putExtra(Media3PlayerActivity.EXTRA_HISTORY_KEY, historyKey)
             putExtra(Media3PlayerActivity.EXTRA_EPISODE_KEY, episodeKey)
             putExtra(Media3PlayerActivity.EXTRA_REFERER, referer)

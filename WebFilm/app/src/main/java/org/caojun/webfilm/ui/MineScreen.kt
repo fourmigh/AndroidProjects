@@ -199,7 +199,7 @@ private fun NavPanel(
     onOpenPath: (String) -> Unit,
 ) {
     val selectedCount = controller.navSelected.size
-    val alpha = controller.navAlpha
+    val alpha = controller.overlayAlpha
     val lazyListState = rememberLazyListState()
     var ordered by remember(controller.navItems, controller.navOrder) {
         mutableStateOf(controller.orderedNavItems())
@@ -222,7 +222,7 @@ private fun NavPanel(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("导航栏透明度", style = MaterialTheme.typography.titleSmall)
+                Text("浮层透明度", style = MaterialTheme.typography.titleSmall)
                 Text(
                     "${(alpha * 100).roundToInt()}%",
                     style = MaterialTheme.typography.bodySmall,
@@ -231,9 +231,14 @@ private fun NavPanel(
             }
             Slider(
                 value = alpha,
-                onValueChange = { controller.updateNavAlpha(it) },
-                onValueChangeFinished = { controller.persistNavAlpha() },
+                onValueChange = { controller.updateOverlayAlpha(it) },
+                onValueChangeFinished = { controller.persistOverlayAlpha() },
                 valueRange = 0.3f..1f,
+            )
+            Text(
+                "控制底部导航栏、播放器标题栏等浮层的背景透明度。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
                 if (selectedCount > maxNavTabs) {

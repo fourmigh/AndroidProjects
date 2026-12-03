@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,6 +56,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -85,10 +87,13 @@ class Media3PlayerActivity : ComponentActivity() {
     private val episodeNames = ArrayList<String>()
     private val episodeUrls = ArrayList<String>()
     private val episodeHistoryKeys = ArrayList<String>()
+    private var lastOrientation = Configuration.ORIENTATION_UNDEFINED
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        lastOrientation = resources.configuration.orientation
+        applySystemBars(lastOrientation != Configuration.ORIENTATION_LANDSCAPE)
 
         val url = intent.getStringExtra(EXTRA_URL)
         if (url.isNullOrBlank()) {
@@ -101,6 +106,9 @@ class Media3PlayerActivity : ComponentActivity() {
         episodeKey = intent.getStringExtra(EXTRA_EPISODE_KEY).orEmpty()
         val referer = intent.getStringExtra(EXTRA_REFERER).orEmpty()
         val startMs = intent.getLongExtra(EXTRA_START_MS, 0L)
+        val titleAlpha = intent.getFloatExtra(EXTRA_TITLE_ALPHA, 0.7f)
+            .coerceIn(0.3f, 1f)
+        PlayerOverlaySettings.update(titleAlpha)
         episodeKeys.addAll(
             intent.getStringArrayListExtra(EXTRA_EPISODE_KEYS) ?: emptyList()
         )
@@ -277,17 +285,30 @@ class Media3PlayerActivity : ComponentActivity() {
         val downloadUrl: String = "",
     )
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (newConfig.orientation == lastOrientation) return
+        lastOrientation = newConfig.orientation
+        applySystemBars(newConfig.orientation != Configuration.ORIENTATION_LANDSCAPE)
+    }
+
     private fun applyFullscreen(fullscreen: Boolean) {
         requestedOrientation = if (fullscreen) {
             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         } else {
             ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
+        applySystemBars(!fullscreen)
+    }
+
+    private fun applySystemBars(show: Boolean) {
         val controller = WindowCompat.getInsetsController(window, window.decorView)
-        if (fullscreen) {
-            controller.hide(WindowInsetsCompat.Type.systemBars())
-        } else {
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (show) {
             controller.show(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller.hide(WindowInsetsCompat.Type.systemBars())
         }
     }
 
@@ -336,6 +357,7 @@ class Media3PlayerActivity : ComponentActivity() {
         const val EXTRA_EPISODE_NAMES = "episode_names"
         const val EXTRA_EPISODE_URLS = "episode_urls"
         const val EXTRA_EPISODE_HISTORY_KEYS = "episode_history_keys"
+        const val EXTRA_TITLE_ALPHA = "title_alpha"
 
         private const val DEFAULT_UA =
             "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
@@ -355,6 +377,7 @@ private fun PlayerScreen(
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val titleAlpha by PlayerOverlaySettings.alpha.collectAsState()
     var error by remember { mutableStateOf<String?>(null) }
     var isFullscreen by remember { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
@@ -486,15 +509,15 @@ private fun PlayerScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .statusBarsPadding()
                     .background(
                         Brush.verticalGradient(
                             listOf(
-                                ComposeColor.Black.copy(alpha = 0.7f),
-                                ComposeColor.Transparent,
+                                ComposeColor.Black.copy(alpha = titleAlpha),
+                                ComposeColor.Black.copy(alpha = titleAlpha * 0.8f),
                             )
                         )
                     )
+                    .statusBarsPadding()
                     .padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

@@ -36,8 +36,8 @@ class SettingsStore(context: Context) {
             prefs.edit().putString(KEY_NAV_BASE, value).apply()
         }
 
-    /** 底部导航栏透明度，0.3 ~ 1.0。 */
-    var navAlpha: Float
+    /** 浮层背景透明度，0.3 ~ 1.0；底部导航栏、播放器标题栏等共用。 */
+    var overlayAlpha: Float
         get() = prefs.getFloat(KEY_NAV_ALPHA, 0.82f)
         set(value) {
             prefs.edit().putFloat(KEY_NAV_ALPHA, value).apply()

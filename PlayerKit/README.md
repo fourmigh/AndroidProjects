@@ -89,6 +89,12 @@ HistoryPanel(
 `PlayerEpisode.historyKey` 用于跨历史条目切集。系列电影现在存成同一条历史，
 播放列表里的每一部共用这条历史的 key，切集时只更新 `episodeKey`。
 
+`titleAlpha` 参数控制播放器标题栏背景不透明度，宿主可传入自己的浮层透明度，
+让播放器标题栏和底部导航栏共用一个设置值；播放器通过 `PlayerOverlaySettings`
+实时观察，播放中调整也会立即生效。
+
+播放页横屏时会自动隐藏系统状态栏和导航栏，竖屏恢复；手动旋转和全屏按钮都生效。
+
 Media3 切集时通过 `PlayerProgressListener.onEpisodeChanged(key, episodeKey, episodeName)`
 通知宿主，宿主可据此更新「当前集」并触发下一集自动下载。
 

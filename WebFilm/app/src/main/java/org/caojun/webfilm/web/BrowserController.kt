@@ -1,4 +1,4 @@
-﻿package org.caojun.webfilm.web
+package org.caojun.webfilm.web
 
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
@@ -48,6 +48,7 @@ import org.caojun.webfilm.model.VideoLine
 import org.caojun.player.PlayerLauncher
 import org.caojun.player.PlayerDownloads
 import org.caojun.player.PlayerEpisode
+import org.caojun.player.PlayerOverlaySettings
 import org.caojun.player.PlayerPreferences
 import org.caojun.player.PlayerProgressBus
 import org.caojun.player.PlayerProgressListener
@@ -90,7 +91,7 @@ class BrowserController(private val activity: ComponentActivity) {
     /** 导航是否已就绪；无缓存时先隐藏底部栏，读到或超时后再显示。 */
     var navReady by mutableStateOf(hadNavCache)
         private set
-    var navAlpha by mutableStateOf(settings.navAlpha)
+    var overlayAlpha by mutableStateOf(settings.overlayAlpha)
         private set
     var navOrder by mutableStateOf(loadNavOrder())
         private set
@@ -136,6 +137,7 @@ class BrowserController(private val activity: ComponentActivity) {
 
     init {
         allowedRoots.add(SettingsStore.rootDomain(settings.baseUrl))
+        PlayerOverlaySettings.update(settings.overlayAlpha)
         PlayerProgressBus.listener = object : PlayerProgressListener {
             override fun onProgress(
                 key: String,
@@ -267,6 +269,7 @@ class BrowserController(private val activity: ComponentActivity) {
                 referer = settings.baseUrl,
                 startMs = startMs,
                 episodes = episodeList(latest),
+                titleAlpha = settings.overlayAlpha,
             )
         } else if (episode.url.isNotBlank()) {
             historyStore.setLastPlayer(latest.key, "web")
@@ -323,6 +326,7 @@ class BrowserController(private val activity: ComponentActivity) {
             referer = settings.baseUrl,
             startMs = startMs,
             episodes = episodeList(entry),
+            titleAlpha = settings.overlayAlpha,
         )
         suspendWebMedia = true
         pauseWebVideos()
@@ -474,6 +478,7 @@ class BrowserController(private val activity: ComponentActivity) {
             referer = settings.baseUrl,
             startMs = startMs,
             episodes = playlistForHistoryKey(key),
+            titleAlpha = settings.overlayAlpha,
         )
         suspendWebMedia = true
         pauseWebVideos()
@@ -1194,12 +1199,13 @@ class BrowserController(private val activity: ComponentActivity) {
             .filter { navSelected.contains(it.path) }
             .take(maxTabs)
 
-    fun updateNavAlpha(value: Float) {
-        navAlpha = value.coerceIn(0.3f, 1f)
+    fun updateOverlayAlpha(value: Float) {
+        overlayAlpha = value.coerceIn(0.3f, 1f)
+        PlayerOverlaySettings.update(overlayAlpha)
     }
 
-    fun persistNavAlpha() {
-        settings.navAlpha = navAlpha
+    fun persistOverlayAlpha() {
+        settings.overlayAlpha = overlayAlpha
     }
 
     fun toggleNav(path: String, checked: Boolean, maxTabs: Int) {

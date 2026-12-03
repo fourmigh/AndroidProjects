@@ -258,7 +258,7 @@ fun MainScreen(controller: BrowserController, onExit: () -> Unit) {
                                 ?.let { select(it) }
                         }
                     },
-                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = controller.navAlpha),
+                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = controller.overlayAlpha),
                 )
             }
         },
