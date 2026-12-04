@@ -43,12 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.caojun.quotamonitor.R
 import org.caojun.quotamonitor.model.PlatformConfig
-import org.caojun.quotamonitor.ui.theme.Accent
-import org.caojun.quotamonitor.ui.theme.Border
-import org.caojun.quotamonitor.ui.theme.CardBg
-import org.caojun.quotamonitor.ui.theme.Ink
-import org.caojun.quotamonitor.ui.theme.Muted
-import org.caojun.quotamonitor.ui.theme.Paper
+import org.caojun.quotamonitor.ui.theme.QuotaColors
 import org.caojun.quotamonitor.viewmodel.QuotaController
 
 /**
@@ -70,7 +65,7 @@ fun SettingsScreen(
     val clipboard = LocalClipboardManager.current
 
     Scaffold(
-        containerColor = Paper,
+        containerColor = QuotaColors.current.background,
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             TopAppBar(
@@ -80,23 +75,23 @@ fun SettingsScreen(
                         Text(
                             stringResource(R.string.settings_subtitle),
                             style = MaterialTheme.typography.bodySmall,
-                            color = Muted,
+                            color = QuotaColors.current.textSecondary,
                         )
                     }
                 },
                 navigationIcon = {
                     TextButton(onClick = onBack) {
-                        Text(stringResource(R.string.console_back), color = Ink)
+                        Text(stringResource(R.string.console_back), color = QuotaColors.current.textPrimary)
                     }
                 },
                 actions = {
                     TextButton(onClick = onAdd) {
-                        Text(stringResource(R.string.action_add_platform), color = Accent)
+                        Text(stringResource(R.string.action_add_platform), color = QuotaColors.current.accent)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Paper,
-                    titleContentColor = Ink,
+                    containerColor = QuotaColors.current.background,
+                    titleContentColor = QuotaColors.current.textPrimary,
                 ),
             )
         },
@@ -116,7 +111,7 @@ fun SettingsScreen(
                         Text(
                             stringResource(R.string.settings_empty),
                             style = MaterialTheme.typography.bodySmall,
-                            color = Muted,
+                            color = QuotaColors.current.textSecondary,
                             modifier = Modifier.padding(vertical = 16.dp),
                         )
                     }
@@ -139,16 +134,16 @@ fun SettingsScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 TextButton(onClick = { showRestore = true }) {
-                    Text(stringResource(R.string.action_restore_defaults), color = Muted, fontSize = 13.sp)
+                    Text(stringResource(R.string.action_restore_defaults), color = QuotaColors.current.textSecondary, fontSize = 13.sp)
                 }
                 TextButton(onClick = {
                     clipboard.setText(AnnotatedString(controller.exportJson()))
                     onToast(controller.text(R.string.settings_exported))
                 }) {
-                    Text(stringResource(R.string.action_export), color = Muted, fontSize = 13.sp)
+                    Text(stringResource(R.string.action_export), color = QuotaColors.current.textSecondary, fontSize = 13.sp)
                 }
                 TextButton(onClick = { showImport = true }) {
-                    Text(stringResource(R.string.action_import), color = Muted, fontSize = 13.sp)
+                    Text(stringResource(R.string.action_import), color = QuotaColors.current.textSecondary, fontSize = 13.sp)
                 }
             }
         }
@@ -237,8 +232,8 @@ private fun ConfigRow(
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = CardBg),
-        border = BorderStroke(1.dp, Border),
+        colors = CardDefaults.cardColors(containerColor = QuotaColors.current.surface),
+        border = BorderStroke(1.dp, QuotaColors.current.border),
     ) {
         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -246,13 +241,13 @@ private fun ConfigRow(
                     Text(
                         config.name,
                         style = MaterialTheme.typography.titleMedium,
-                        color = Ink,
+                        color = QuotaColors.current.textPrimary,
                         fontSize = 15.sp,
                     )
                     Text(
                         config.url,
                         style = MaterialTheme.typography.bodySmall,
-                        color = Muted,
+                        color = QuotaColors.current.textSecondary,
                         fontSize = 11.sp,
                         maxLines = 1,
                     )
@@ -261,16 +256,16 @@ private fun ConfigRow(
             }
             Row(modifier = Modifier.fillMaxWidth()) {
                 TextButton(onClick = onEdit) {
-                    Text(stringResource(R.string.action_edit), fontSize = 13.sp, color = Accent)
+                    Text(stringResource(R.string.action_edit), fontSize = 13.sp, color = QuotaColors.current.accent)
                 }
                 TextButton(onClick = onDelete) {
-                    Text(stringResource(R.string.action_delete), fontSize = 13.sp, color = Muted)
+                    Text(stringResource(R.string.action_delete), fontSize = 13.sp, color = QuotaColors.current.textSecondary)
                 }
                 Spacer(Modifier.weight(1f))
                 Text(
                     if (config.enabled) "" else stringResource(R.string.settings_disabled_hint),
                     style = MaterialTheme.typography.bodySmall,
-                    color = Muted,
+                    color = QuotaColors.current.textSecondary,
                     fontSize = 11.sp,
                 )
             }

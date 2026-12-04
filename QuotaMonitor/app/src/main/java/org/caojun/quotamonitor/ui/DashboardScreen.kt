@@ -55,15 +55,7 @@ import org.caojun.quotamonitor.model.QuotaItem
 import org.caojun.quotamonitor.model.QuotaSnapshot
 import org.caojun.quotamonitor.model.Source
 import org.caojun.quotamonitor.model.SyncStatus
-import org.caojun.quotamonitor.ui.theme.Accent
-import org.caojun.quotamonitor.ui.theme.Border
-import org.caojun.quotamonitor.ui.theme.CardBg
-import org.caojun.quotamonitor.ui.theme.ErrRed
-import org.caojun.quotamonitor.ui.theme.Ink
-import org.caojun.quotamonitor.ui.theme.Muted
-import org.caojun.quotamonitor.ui.theme.OkGreen
-import org.caojun.quotamonitor.ui.theme.Paper
-import org.caojun.quotamonitor.ui.theme.WarnAmber
+import org.caojun.quotamonitor.ui.theme.QuotaColors
 import org.caojun.quotamonitor.ui.theme.progressColor
 import org.caojun.quotamonitor.viewmodel.HiddenWebFrame
 import org.caojun.quotamonitor.viewmodel.QuotaController
@@ -82,7 +74,7 @@ fun DashboardScreen(
 ) {
     val enabled = controller.configs.filter { it.enabled }
     Scaffold(
-        containerColor = Paper,
+        containerColor = QuotaColors.current.background,
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             TopAppBar(
@@ -92,28 +84,28 @@ fun DashboardScreen(
                         Text(
                             stringResource(R.string.dashboard_subtitle),
                             style = MaterialTheme.typography.bodySmall,
-                            color = Muted,
+                            color = QuotaColors.current.textSecondary,
                         )
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Paper,
-                    titleContentColor = Ink,
-                    actionIconContentColor = Accent,
+                    containerColor = QuotaColors.current.background,
+                    titleContentColor = QuotaColors.current.textPrimary,
+                    actionIconContentColor = QuotaColors.current.accent,
                 ),
                 actions = {
                     IconButton(onClick = { controller.refreshAll() }) {
                         Icon(
                             painter = painterResource(R.drawable.ic_refresh),
                             contentDescription = stringResource(R.string.action_refresh_all),
-                            tint = Accent,
+                            tint = QuotaColors.current.accent,
                         )
                     }
                     IconButton(onClick = onOpenSettings) {
                         Icon(
                             painter = painterResource(R.drawable.ic_settings),
                             contentDescription = stringResource(R.string.action_settings),
-                            tint = Accent,
+                            tint = QuotaColors.current.accent,
                         )
                     }
                 },
@@ -143,7 +135,7 @@ fun DashboardScreen(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Paper)
+                    .background(QuotaColors.current.background)
                     .padding(padding),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -153,7 +145,7 @@ fun DashboardScreen(
                         Text(
                             stringResource(R.string.settings_empty),
                             style = MaterialTheme.typography.bodySmall,
-                            color = Muted,
+                            color = QuotaColors.current.textSecondary,
                             modifier = Modifier.padding(vertical = 16.dp),
                         )
                     }
@@ -183,16 +175,16 @@ private fun PlatformCard(
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = CardBg),
+        colors = CardDefaults.cardColors(containerColor = QuotaColors.current.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        border = BorderStroke(1.dp, Border),
+        border = BorderStroke(1.dp, QuotaColors.current.border),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     config.name,
                     style = MaterialTheme.typography.titleMedium,
-                    color = Ink,
+                    color = QuotaColors.current.textPrimary,
                     modifier = Modifier.weight(1f),
                 )
                 StatusChip(state)
@@ -203,7 +195,7 @@ private fun PlatformCard(
                 Text(
                     stringResource(R.string.plan_label, plan),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Accent,
+                    color = QuotaColors.current.accent,
                     fontWeight = FontWeight.Medium,
                 )
             }
@@ -223,8 +215,8 @@ private fun PlatformCard(
                     LinearProgressIndicator(
                         progress = { (state.progress.coerceIn(0, 100)) / 100f },
                         modifier = Modifier.fillMaxWidth().height(4.dp),
-                        color = Accent,
-                        trackColor = Border,
+                        color = QuotaColors.current.accent,
+                        trackColor = QuotaColors.current.border,
                     )
                 }
 
@@ -233,7 +225,7 @@ private fun PlatformCard(
                     Text(
                         state.message ?: stringResource(R.string.login_hint_default),
                         style = MaterialTheme.typography.bodySmall,
-                        color = WarnAmber,
+                        color = QuotaColors.current.warn,
                         modifier = Modifier.padding(top = 4.dp),
                     )
                 }
@@ -249,7 +241,7 @@ private fun PlatformCard(
                     Text(
                         state.message ?: stringResource(R.string.hint_unknown_error),
                         style = MaterialTheme.typography.bodySmall,
-                        color = ErrRed,
+                        color = QuotaColors.current.error,
                         modifier = Modifier.padding(top = 4.dp),
                     )
                 }
@@ -264,7 +256,7 @@ private fun PlatformCard(
                                 Text(
                                     line,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = Ink,
+                                    color = QuotaColors.current.textPrimary,
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = 11.sp,
                                     modifier = Modifier.padding(vertical = 1.dp),
@@ -278,7 +270,7 @@ private fun PlatformCard(
                             Text(
                                 reset,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = WarnAmber,
+                                color = QuotaColors.current.warn,
                             )
                         }
                         Spacer(Modifier.height(6.dp))
@@ -289,7 +281,7 @@ private fun PlatformCard(
                                     formatTime(snap.capturedAt, stringResource(R.string.time_pattern)),
                                 ),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Muted,
+                                color = QuotaColors.current.textSecondary,
                                 modifier = Modifier.weight(1f),
                             )
                             Text(
@@ -301,7 +293,7 @@ private fun PlatformCard(
                                     },
                                 ),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Muted,
+                                color = QuotaColors.current.textSecondary,
                             )
                         }
                     }
@@ -339,11 +331,11 @@ private fun PlatformCard(
 @Composable
 private fun StatusChip(state: PlatformState) {
     val (label, color) = when (state.status) {
-        SyncStatus.IDLE -> stringResource(R.string.status_idle) to Muted
-        SyncStatus.LOADING -> stringResource(R.string.status_loading) to Accent
-        SyncStatus.NEED_LOGIN -> stringResource(R.string.status_need_login) to WarnAmber
-        SyncStatus.OK -> stringResource(R.string.status_ok) to OkGreen
-        SyncStatus.ERROR -> stringResource(R.string.status_error) to ErrRed
+        SyncStatus.IDLE -> stringResource(R.string.status_idle) to QuotaColors.current.textSecondary
+        SyncStatus.LOADING -> stringResource(R.string.status_loading) to QuotaColors.current.accent
+        SyncStatus.NEED_LOGIN -> stringResource(R.string.status_need_login) to QuotaColors.current.warn
+        SyncStatus.OK -> stringResource(R.string.status_ok) to QuotaColors.current.ok
+        SyncStatus.ERROR -> stringResource(R.string.status_error) to QuotaColors.current.error
     }
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -355,7 +347,7 @@ private fun StatusChip(state: PlatformState) {
             CircularProgressIndicator(
                 modifier = Modifier.size(10.dp),
                 strokeWidth = 1.5.dp,
-                color = Accent,
+                color = QuotaColors.current.accent,
             )
             Spacer(Modifier.width(6.dp))
         } else {
@@ -382,7 +374,7 @@ private fun MetricRow(item: QuotaItem) {
                 Text(
                     item.label,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Ink,
+                    color = QuotaColors.current.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -390,7 +382,7 @@ private fun MetricRow(item: QuotaItem) {
                     Text(
                         hint,
                         style = MaterialTheme.typography.bodySmall,
-                        color = Muted,
+                        color = QuotaColors.current.textSecondary,
                         fontSize = 11.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -503,7 +495,7 @@ private fun EmptyHint(text: String) {
     Text(
         text,
         style = MaterialTheme.typography.bodySmall,
-        color = Muted,
+        color = QuotaColors.current.textSecondary,
         modifier = Modifier.padding(vertical = 4.dp),
     )
 }
@@ -512,13 +504,13 @@ private fun EmptyHint(text: String) {
 @Composable
 private fun FooterBar() {
     Surface(
-        color = Paper,
+        color = QuotaColors.current.background,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Text(
             stringResource(R.string.footer_note),
             style = MaterialTheme.typography.bodySmall,
-            color = Muted,
+            color = QuotaColors.current.textSecondary,
             modifier = Modifier
                 .navigationBarsPadding()
                 .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),

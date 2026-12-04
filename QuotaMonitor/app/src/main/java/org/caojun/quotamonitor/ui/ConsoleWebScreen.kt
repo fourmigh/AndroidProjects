@@ -30,11 +30,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import org.caojun.quotamonitor.R
 import org.caojun.quotamonitor.model.SyncStatus
 import org.caojun.quotamonitor.viewmodel.QuotaController
-import org.caojun.quotamonitor.ui.theme.Accent
-import org.caojun.quotamonitor.ui.theme.Border
-import org.caojun.quotamonitor.ui.theme.Ink
-import org.caojun.quotamonitor.ui.theme.Muted
-import org.caojun.quotamonitor.ui.theme.Paper
+import org.caojun.quotamonitor.ui.theme.QuotaColors
 
 /**
  * 内置控制台网页：承载同一个常驻 WebView（登录态复用），
@@ -56,7 +52,7 @@ fun ConsoleWebScreen(
     val title = config?.name ?: ""
 
     Scaffold(
-        containerColor = Paper,
+        containerColor = QuotaColors.current.background,
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             Column {
@@ -77,18 +73,18 @@ fun ConsoleWebScreen(
                                     },
                                 ),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Muted,
+                                color = QuotaColors.current.textSecondary,
                             )
                         }
                     },
                     navigationIcon = {
                         TextButton(onClick = onBack) {
-                            Text(stringResource(R.string.console_back), color = Ink)
+                            Text(stringResource(R.string.console_back), color = QuotaColors.current.textPrimary)
                         }
                     },
                     actions = {
                         TextButton(onClick = { controller.refresh(configId) }) {
-                            Text(stringResource(R.string.action_refresh), color = Accent)
+                            Text(stringResource(R.string.action_refresh), color = QuotaColors.current.accent)
                         }
                         TextButton(
                             onClick = {
@@ -100,23 +96,23 @@ fun ConsoleWebScreen(
                                 stringResource(
                                     if (uaDesktop) R.string.console_ua_mobile else R.string.console_ua_desktop,
                                 ),
-                                color = Accent,
+                                color = QuotaColors.current.accent,
                             )
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = Paper,
-                        titleContentColor = Ink,
-                        navigationIconContentColor = Ink,
-                        actionIconContentColor = Accent,
+                        containerColor = QuotaColors.current.background,
+                        titleContentColor = QuotaColors.current.textPrimary,
+                        navigationIconContentColor = QuotaColors.current.textPrimary,
+                        actionIconContentColor = QuotaColors.current.accent,
                     ),
                 )
                 if (loading) {
                     LinearProgressIndicator(
                         progress = { ((st?.progress ?: 0).coerceIn(0, 100)) / 100f },
                         modifier = Modifier.fillMaxWidth().height(3.dp),
-                        color = Accent,
-                        trackColor = Border,
+                        color = QuotaColors.current.accent,
+                        trackColor = QuotaColors.current.border,
                     )
                 }
             }

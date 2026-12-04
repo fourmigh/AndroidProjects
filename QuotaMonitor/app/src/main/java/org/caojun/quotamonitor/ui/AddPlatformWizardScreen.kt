@@ -49,13 +49,7 @@ import org.caojun.quotamonitor.model.DetectedMetric
 import org.caojun.quotamonitor.model.MetricRule
 import org.caojun.quotamonitor.model.PlatformConfig
 import org.caojun.quotamonitor.model.SyncStatus
-import org.caojun.quotamonitor.ui.theme.Accent
-import org.caojun.quotamonitor.ui.theme.Border
-import org.caojun.quotamonitor.ui.theme.CardBg
-import org.caojun.quotamonitor.ui.theme.Ink
-import org.caojun.quotamonitor.ui.theme.Muted
-import org.caojun.quotamonitor.ui.theme.Paper
-import org.caojun.quotamonitor.ui.theme.WarnAmber
+import org.caojun.quotamonitor.ui.theme.QuotaColors
 import org.caojun.quotamonitor.viewmodel.QuotaController
 
 private enum class WizardPhase { INPUT, BROWSER, CANDIDATES }
@@ -131,7 +125,7 @@ fun AddPlatformWizardScreen(
     }
 
     Scaffold(
-        containerColor = Paper,
+        containerColor = QuotaColors.current.background,
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             TopAppBar(
@@ -150,7 +144,7 @@ fun AddPlatformWizardScreen(
                                 WizardPhase.CANDIDATES -> stringResource(R.string.wizard_candidates_title)
                             },
                             style = MaterialTheme.typography.bodySmall,
-                            color = Muted,
+                            color = QuotaColors.current.textSecondary,
                         )
                     }
                 },
@@ -165,22 +159,22 @@ fun AddPlatformWizardScreen(
                             else -> onBack()
                         }
                     }) {
-                        Text(stringResource(R.string.console_back), color = Ink)
+                        Text(stringResource(R.string.console_back), color = QuotaColors.current.textPrimary)
                     }
                 },
                 actions = {
                     if (phase == WizardPhase.BROWSER) {
                         TextButton(onClick = { detect() }) {
-                            Text(stringResource(R.string.wizard_detect), color = Accent)
+                            Text(stringResource(R.string.wizard_detect), color = QuotaColors.current.accent)
                         }
                         TextButton(onClick = { controller.refresh(activeId) }) {
-                            Text(stringResource(R.string.action_refresh), color = Accent)
+                            Text(stringResource(R.string.action_refresh), color = QuotaColors.current.accent)
                         }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Paper,
-                    titleContentColor = Ink,
+                    containerColor = QuotaColors.current.background,
+                    titleContentColor = QuotaColors.current.textPrimary,
                 ),
             )
         },
@@ -209,7 +203,7 @@ fun AddPlatformWizardScreen(
                     controller.openDraft(url.trim(), "")
                     phase = WizardPhase.BROWSER
                 }) {
-                    Text(stringResource(R.string.wizard_open), color = Accent)
+                    Text(stringResource(R.string.wizard_open), color = QuotaColors.current.accent)
                 }
             }
 
@@ -250,8 +244,8 @@ fun AddPlatformWizardScreen(
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
-                            colors = CardDefaults.cardColors(containerColor = CardBg),
-                            border = BorderStroke(1.dp, Border),
+                            colors = CardDefaults.cardColors(containerColor = QuotaColors.current.surface),
+                            border = BorderStroke(1.dp, QuotaColors.current.border),
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -272,7 +266,7 @@ fun AddPlatformWizardScreen(
                                         draft.metric.sampleText +
                                             draft.metric.resetHint?.let { " · $it" }.orEmpty(),
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = Muted,
+                                        color = QuotaColors.current.textSecondary,
                                         fontSize = 11.sp,
                                     )
                                     val prev = candidates.getOrNull(index - 1)
@@ -280,7 +274,7 @@ fun AddPlatformWizardScreen(
                                         Text(
                                             stringResource(R.string.wizard_duplicate_hint),
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = WarnAmber,
+                                            color = QuotaColors.current.warn,
                                             fontSize = 11.sp,
                                         )
                                     }
@@ -370,7 +364,7 @@ fun AddPlatformWizardScreen(
                             }
                         }
                     }) {
-                        Text(stringResource(R.string.wizard_save), color = Accent)
+                        Text(stringResource(R.string.wizard_save), color = QuotaColors.current.accent)
                     }
                 }
                 Spacer(Modifier.height(12.dp))

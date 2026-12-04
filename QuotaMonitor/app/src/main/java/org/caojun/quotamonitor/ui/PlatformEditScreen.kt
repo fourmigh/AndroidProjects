@@ -43,12 +43,7 @@ import org.caojun.quotamonitor.data.PlatformStore
 import org.caojun.quotamonitor.model.MetricMode
 import org.caojun.quotamonitor.model.MetricRule
 import org.caojun.quotamonitor.model.PlatformConfig
-import org.caojun.quotamonitor.ui.theme.Accent
-import org.caojun.quotamonitor.ui.theme.Border
-import org.caojun.quotamonitor.ui.theme.CardBg
-import org.caojun.quotamonitor.ui.theme.Ink
-import org.caojun.quotamonitor.ui.theme.Muted
-import org.caojun.quotamonitor.ui.theme.Paper
+import org.caojun.quotamonitor.ui.theme.QuotaColors
 import org.caojun.quotamonitor.viewmodel.QuotaController
 
 private data class MetricDraft(
@@ -112,7 +107,7 @@ fun PlatformEditScreen(
     }
 
     Scaffold(
-        containerColor = Paper,
+        containerColor = QuotaColors.current.background,
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             TopAppBar(
@@ -124,16 +119,16 @@ fun PlatformEditScreen(
                 },
                 navigationIcon = {
                     TextButton(onClick = onBack) {
-                        Text(stringResource(R.string.console_back), color = Ink)
+                        Text(stringResource(R.string.console_back), color = QuotaColors.current.textPrimary)
                     }
                 },
                 actions = {
                     existing?.let { config ->
                         TextButton(onClick = { showDiagnostics = true }) {
-                            Text(stringResource(R.string.action_diagnostics), color = Muted)
+                            Text(stringResource(R.string.action_diagnostics), color = QuotaColors.current.textSecondary)
                         }
                         TextButton(onClick = { onRecognize(config.id) }) {
-                            Text(stringResource(R.string.action_recognize), color = Muted)
+                            Text(stringResource(R.string.action_recognize), color = QuotaColors.current.textSecondary)
                         }
                     }
                     TextButton(onClick = {
@@ -165,12 +160,12 @@ fun PlatformEditScreen(
                         val err = if (existing == null) controller.addConfig(config) else controller.updateConfig(config)
                         if (err == null) onBack() else onToast(errorText(err))
                     }) {
-                        Text(stringResource(R.string.action_save), color = Accent)
+                        Text(stringResource(R.string.action_save), color = QuotaColors.current.accent)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Paper,
-                    titleContentColor = Ink,
+                    containerColor = QuotaColors.current.background,
+                    titleContentColor = QuotaColors.current.textPrimary,
                 ),
             )
         },
@@ -202,7 +197,7 @@ fun PlatformEditScreen(
             Text(
                 stringResource(R.string.field_metrics),
                 style = MaterialTheme.typography.titleMedium,
-                color = Ink,
+                color = QuotaColors.current.textPrimary,
             )
             metrics.forEachIndexed { index, draft ->
                 Card(
@@ -210,8 +205,8 @@ fun PlatformEditScreen(
                         .fillMaxWidth()
                         .padding(top = 8.dp),
                     shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(containerColor = CardBg),
-                    border = BorderStroke(1.dp, Border),
+                    colors = CardDefaults.cardColors(containerColor = QuotaColors.current.surface),
+                    border = BorderStroke(1.dp, QuotaColors.current.border),
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -223,7 +218,7 @@ fun PlatformEditScreen(
                                 modifier = Modifier.weight(1f),
                             )
                             TextButton(onClick = { metrics.removeAt(index) }) {
-                                Text(stringResource(R.string.action_delete), color = Muted, fontSize = 12.sp)
+                                Text(stringResource(R.string.action_delete), color = QuotaColors.current.textSecondary, fontSize = 12.sp)
                             }
                         }
                         Spacer(Modifier.height(8.dp))
@@ -280,12 +275,12 @@ fun PlatformEditScreen(
             TextButton(onClick = {
                 metrics.add(MetricDraft())
             }) {
-                Text(stringResource(R.string.field_add_metric), color = Accent)
+                Text(stringResource(R.string.field_add_metric), color = QuotaColors.current.accent)
             }
 
             Spacer(Modifier.height(8.dp))
             TextButton(onClick = { advanced = !advanced }) {
-                Text(stringResource(R.string.advanced_section), color = Muted, fontSize = 13.sp)
+                Text(stringResource(R.string.advanced_section), color = QuotaColors.current.textSecondary, fontSize = 13.sp)
             }
             if (advanced) {
                 AdvancedFields(
@@ -323,7 +318,7 @@ fun PlatformEditScreen(
                             Text(
                                 stringResource(R.string.diagnostics_rule) + "： " + diag.label,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = Accent,
+                                color = QuotaColors.current.accent,
                             )
                             Text(
                                 if (diag.matchedIndex < 0) {
@@ -333,14 +328,14 @@ fun PlatformEditScreen(
                                         "： " + (diag.matchedLine ?: "")
                                 },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Muted,
+                                color = QuotaColors.current.textSecondary,
                                 fontSize = 11.sp,
                             )
                             if (diag.window.isNotEmpty()) {
                                 Text(
                                     stringResource(R.string.diagnostics_window) + "： " + diag.window.joinToString(" ⏎ "),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = Muted,
+                                    color = QuotaColors.current.textSecondary,
                                     fontSize = 11.sp,
                                 )
                             }
@@ -348,7 +343,7 @@ fun PlatformEditScreen(
                                 diag.value?.let { stringResource(R.string.diagnostics_value, it) }
                                     ?: stringResource(R.string.diagnostics_undetected),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Ink,
+                                color = QuotaColors.current.textPrimary,
                                 fontSize = 11.sp,
                             )
                             Spacer(Modifier.height(8.dp))
