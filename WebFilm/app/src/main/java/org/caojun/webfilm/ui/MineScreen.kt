@@ -499,7 +499,7 @@ private fun SettingsPanel(
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Text(
-                    "只做网页封装，不存储视频、不修改影片资源。视频内容由站点提供，版权归其合法持有人所有。",
+                    "只做网页封装，不修改影片资源。播放和下载产生的视频缓存仅保存在本机，可在上方手动清除；视频内容由站点提供，版权归其合法持有人所有。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

@@ -8,7 +8,10 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.view.GestureDetector
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewTreeObserver
 import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.Toast
@@ -17,8 +20,12 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -440,12 +447,142 @@ private fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(playerView) {
+    LaunchedEffect(playerView, isLandscape) {
         val view = playerView ?: return@LaunchedEffect
-        while (true) {
-            val visible = view.isControllerFullyVisible
-            if (controlsVisible != visible) controlsVisible = visible
-            delay(100)
+        val bottomBar = view.findViewById<View>(androidx.media3.ui.R.id.exo_bottom_bar)
+        val timeBar = view.findViewById<View>(androidx.media3.ui.R.id.exo_progress)
+
+        if (!isLandscape) {
+            // 竖屏：点击屏幕显示中央按钮和底部栏，播放中 3 秒后 Media3
+            // 会先隐藏中央按钮和底部时间/按钮，停在「只剩进度条」的状态。
+            // 这里持续移除 hideProgressBar 回调，让进度条一直停在底部。
+            view.setControllerShowTimeoutMs(3000)
+            view.setControllerHideOnTouch(false)
+            view.setControllerAutoShow(true)
+            view.showController()
+            controlsVisible = true
+
+            val controller = view.findViewById<View>(
+                androidx.media3.ui.R.id.exo_controller
+            ) as? androidx.media3.ui.PlayerControlView
+            val hideProgressBarRunnable = runCatching {
+                val managerField = controller!!.javaClass
+                    .getDeclaredField("controlViewLayoutManager")
+                managerField.isAccessible = true
+                val manager = managerField.get(controller)
+                val runnableField = manager.javaClass
+                    .getDeclaredField("hideProgressBarRunnable")
+                runnableField.isAccessible = true
+                runnableField.get(manager) as Runnable
+            }.getOrNull()
+
+            val firstOffset =
+                view.resources.getDimension(androidx.media3.ui.R.dimen.exo_styled_bottom_bar_height) -
+                    view.resources.getDimension(androidx.media3.ui.R.dimen.exo_styled_progress_bar_height)
+
+            val gestureDetector = GestureDetector(
+                view.context,
+                object : GestureDetector.SimpleOnGestureListener() {
+                    override fun onDown(e: MotionEvent): Boolean = true
+
+                    override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                        // 单击：从「只剩进度条」或完全隐藏恢复到完整控制栏。
+                        if (!view.isControllerFullyVisible) {
+                            view.showController()
+                        }
+                        return true
+                    }
+
+                    override fun onDoubleTap(e: MotionEvent): Boolean {
+                        // 双击：进度条停在第一段时，继续执行第二段隐藏。
+                        val stoppedAtProgress =
+                            controller?.visibility == View.VISIBLE &&
+                                !view.isControllerFullyVisible &&
+                                timeBar != null &&
+                                timeBar.translationY >= firstOffset - 0.5f
+                        if (stoppedAtProgress) {
+                            view.hideController()
+                        }
+                        return true
+                    }
+                }
+            )
+            view.setOnTouchListener { _, event ->
+                gestureDetector.onTouchEvent(event)
+                true
+            }
+
+            var lastY = timeBar?.translationY ?: 0f
+
+            val keepProgressBar = ViewTreeObserver.OnPreDrawListener {
+                if (controller != null && hideProgressBarRunnable != null) {
+                    controller.removeCallbacks(hideProgressBarRunnable)
+                }
+                val y = timeBar?.translationY ?: 0f
+                when {
+                    // 第二段开始：进度条继续向下移出，标题栏同步向上滑出。
+                    y > firstOffset + 0.5f && y > lastY -> {
+                        if (controlsVisible) controlsVisible = false
+                    }
+                    // 进度条开始向上回位，标题栏同步滑入。
+                    y < lastY - 0.01f -> {
+                        if (!controlsVisible) controlsVisible = true
+                    }
+                }
+                lastY = y
+                true
+            }
+            val observer = view.viewTreeObserver
+            observer.addOnPreDrawListener(keepProgressBar)
+            try {
+                awaitCancellation()
+            } finally {
+                view.setOnTouchListener(null)
+                if (observer.isAlive) observer.removeOnPreDrawListener(keepProgressBar)
+            }
+        }
+
+        view.setControllerShowTimeoutMs(3000)
+        view.setControllerHideOnTouch(true)
+        view.setControllerAutoShow(true)
+        bottomBar?.visibility = View.VISIBLE
+        timeBar?.visibility = View.VISIBLE
+        view.showController()
+
+        if (timeBar == null) return@LaunchedEffect
+
+        val res = view.resources
+        // Media3 隐藏控制栏分两段：底栏和进度条先下移
+        // (底栏高度 - 进度条高度)，停约 2 秒后进度条再移出屏幕。
+        val firstOffset =
+            res.getDimension(androidx.media3.ui.R.dimen.exo_styled_bottom_bar_height) -
+                res.getDimension(androidx.media3.ui.R.dimen.exo_styled_progress_bar_height)
+
+        var lastY = timeBar.translationY
+        controlsVisible = true
+
+        val listener = ViewTreeObserver.OnPreDrawListener {
+            val y = timeBar.translationY
+            when {
+                // 第一段结束时只停在 firstOffset；超过它说明第二段开始，
+                // 此时让标题栏同步向上滑出。
+                y > firstOffset + 0.5f && y > lastY -> {
+                    if (controlsVisible) controlsVisible = false
+                }
+                // 进度条开始向上回位，说明控制栏正在显示。
+                y < lastY - 0.01f -> {
+                    if (!controlsVisible) controlsVisible = true
+                }
+            }
+            lastY = y
+            true
+        }
+        val observer = timeBar.viewTreeObserver
+        observer.addOnPreDrawListener(listener)
+        try {
+            awaitCancellation()
+        } finally {
+            if (observer.isAlive) observer.removeOnPreDrawListener(listener)
         }
     }
 
@@ -535,9 +672,15 @@ private fun PlayerScreen(
         )
 
         AnimatedVisibility(
-            visible = if (isLandscape) controlsVisible else true,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            visible = controlsVisible,
+            enter = slideInVertically(
+                initialOffsetY = { -it },
+                animationSpec = tween(250, easing = LinearEasing),
+            ) + fadeIn(tween(250, easing = LinearEasing)),
+            exit = slideOutVertically(
+                targetOffsetY = { -it },
+                animationSpec = tween(250, easing = LinearEasing),
+            ) + fadeOut(tween(250, easing = LinearEasing)),
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
             Row(
