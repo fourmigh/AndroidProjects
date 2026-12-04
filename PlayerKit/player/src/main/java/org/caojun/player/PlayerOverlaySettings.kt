@@ -17,7 +17,7 @@ object PlayerOverlaySettings {
     val alpha: StateFlow<Float> = _alpha.asStateFlow()
 
     fun update(value: Float) {
-        _alpha.value = value.coerceIn(0.3f, 1f)
+        _alpha.value = value.coerceIn(0f, 1f)
     }
 
     fun current(): Float = _alpha.value

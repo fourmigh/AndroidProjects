@@ -233,10 +233,10 @@ private fun NavPanel(
                 value = alpha,
                 onValueChange = { controller.updateOverlayAlpha(it) },
                 onValueChangeFinished = { controller.persistOverlayAlpha() },
-                valueRange = 0.3f..1f,
+                valueRange = 0f..1f,
             )
             Text(
-                "控制底部导航栏、播放器标题栏等浮层的背景透明度。",
+                "控制底部导航栏、播放器标题栏等浮层的背景透明度；0% 完全透明，100% 不透明。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

@@ -1366,7 +1366,7 @@ class BrowserController(private val activity: ComponentActivity) {
             .take(maxTabs)
 
     fun updateOverlayAlpha(value: Float) {
-        overlayAlpha = value.coerceIn(0.3f, 1f)
+        overlayAlpha = value.coerceIn(0f, 1f)
         PlayerOverlaySettings.update(overlayAlpha)
     }
 

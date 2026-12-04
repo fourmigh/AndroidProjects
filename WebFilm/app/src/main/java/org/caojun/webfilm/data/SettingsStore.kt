@@ -36,11 +36,11 @@ class SettingsStore(context: Context) {
             prefs.edit().putString(KEY_NAV_BASE, value).apply()
         }
 
-    /** 浮层背景透明度，0.3 ~ 1.0；底部导航栏、播放器标题栏等共用。 */
+    /** 浮层背景透明度，0 ~ 1；底部导航栏、播放器标题栏等共用。 */
     var overlayAlpha: Float
-        get() = prefs.getFloat(KEY_NAV_ALPHA, 0.82f)
+        get() = prefs.getFloat(KEY_NAV_ALPHA, 0.82f).coerceIn(0f, 1f)
         set(value) {
-            prefs.edit().putFloat(KEY_NAV_ALPHA, value).apply()
+            prefs.edit().putFloat(KEY_NAV_ALPHA, value.coerceIn(0f, 1f)).apply()
         }
 
     /** 用户自定义的栏目顺序，路径以换行分隔。 */

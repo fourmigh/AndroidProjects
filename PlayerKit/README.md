@@ -98,6 +98,8 @@ HistoryPanel(
 实时观察，播放中调整也会立即生效。
 
 播放页横屏时会自动隐藏系统状态栏和导航栏，竖屏恢复；手动旋转和全屏按钮都生效。
+横屏时标题栏跟随播放器控制栏一起显示/隐藏，竖屏保持常显；
+浮层透明度范围 0～1，0 为完全透明。
 
 Media3 切集时通过 `PlayerProgressListener.onEpisodeChanged(key, episodeKey, episodeName)`
 通知宿主，宿主可据此更新「当前集」并触发下一集自动下载。

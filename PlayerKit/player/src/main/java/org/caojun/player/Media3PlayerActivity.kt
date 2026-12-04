@@ -110,7 +110,7 @@ class Media3PlayerActivity : ComponentActivity() {
         val referer = intent.getStringExtra(EXTRA_REFERER).orEmpty()
         val startMs = intent.getLongExtra(EXTRA_START_MS, 0L)
         val titleAlpha = intent.getFloatExtra(EXTRA_TITLE_ALPHA, 0.7f)
-            .coerceIn(0.3f, 1f)
+            .coerceIn(0f, 1f)
         PlayerOverlaySettings.update(titleAlpha)
         episodeKeys.addAll(
             intent.getStringArrayListExtra(EXTRA_EPISODE_KEYS) ?: emptyList()
@@ -440,6 +440,15 @@ private fun PlayerScreen(
         }
     }
 
+    LaunchedEffect(playerView) {
+        val view = playerView ?: return@LaunchedEffect
+        while (true) {
+            val visible = view.isControllerFullyVisible
+            if (controlsVisible != visible) controlsVisible = visible
+            delay(100)
+        }
+    }
+
     LaunchedEffect(player) {
         while (true) {
             val url = player.currentMediaItem
@@ -488,11 +497,7 @@ private fun PlayerScreen(
                         setFullscreenButtonState(fullscreen)
                         onFullscreenChange(fullscreen)
                     }
-                    setControllerVisibilityListener(
-                        PlayerView.ControllerVisibilityListener { visibility ->
-                            controlsVisible = visibility == View.VISIBLE
-                        }
-                    )
+                    this.player = player
                     // Media3 进度条默认是白色，这里改成设置里的强调色
                     findViewById<DefaultTimeBar>(androidx.media3.ui.R.id.exo_progress)?.apply {
                         setPlayedColor(accent)
@@ -530,7 +535,7 @@ private fun PlayerScreen(
         )
 
         AnimatedVisibility(
-            visible = !isFullscreen || controlsVisible,
+            visible = if (isLandscape) controlsVisible else true,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.TopCenter),
