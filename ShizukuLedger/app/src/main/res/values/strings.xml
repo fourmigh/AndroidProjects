@@ -1,0 +1,31 @@
+<resources>
+    <string name="app_name">Shizuku 记账</string>
+    <string name="app_title">Shizuku 记账</string>
+    <string name="bill_list_title">账单记录</string>
+    <string name="category_management_title">分类管理</string>
+    <string name="view_records">查看账单记录</string>
+    <string name="category_entry">分类</string>
+
+    <string name="shizuku_ready">Shizuku 已就绪</string>
+    <string name="shizuku_not_ready">Shizuku 未就绪，请先启动并授权</string>
+    <string name="shizuku_grant">授权 Shizuku</string>
+    <string name="shizuku_install">安装 Shizuku</string>
+    <string name="shizuku_start">启动 Shizuku</string>
+
+    <string name="auto_record_title">自动记账</string>
+    <string name="auto_record_desc">纯 Shizuku 即时记账：只在支付宝/微信前台读取当前页面，命中支付成功或账单详情后弹出确认。不开启无障碍，不上传。</string>
+    <string name="auto_record_start">开启自动记账</string>
+    <string name="auto_record_stop">停止自动记账</string>
+    <string name="auto_record_need_shizuku">需要 Shizuku 已运行并授权</string>
+    <string name="auto_record_listening">正在监听支付宝/微信…</string>
+    <string name="auto_record_recognizing">识别中…</string>
+    <string name="auto_record_retry">Shizuku 连接中断，正在重试…</string>
+    <string name="auto_record_failed">没有识别到完整账单，可手动补记</string>
+    <string name="auto_record_duplicate">这笔账单已经记录过</string>
+    <string name="auto_record_confirm_title">识别到一笔账单</string>
+    <string name="auto_record_confirm_text">点击确认金额和分类</string>
+    <string name="auto_record_channel_name">自动记账监听</string>
+    <string name="auto_record_channel_desc">自动记账服务运行中</string>
+    <string name="auto_record_confirm_channel_name">自动记账确认</string>
+    <string name="auto_record_confirm_channel_desc">识别到账单后弹出确认</string>
+</resources>

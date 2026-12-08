@@ -51,7 +51,7 @@ import org.caojun.autoocrtask.data.StepType
 import org.caojun.autoocrtask.recorder.RecorderSession
 import org.caojun.autoocrtask.recorder.RecorderStartResult
 import org.caojun.autoocrtask.recorder.RecorderStarter
-import org.caojun.segmented.SegmentedControl
+import org.caojun.widgets.segmented.material3.SegmentedControl
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -206,8 +206,8 @@ fun TaskEditorScreen(
             )
             SegmentedControl(
                 options = LaunchType.entries,
-                selectedIndex = LaunchType.entries.indexOf(launchType).coerceAtLeast(0),
-                onSelected = { index -> launchType = LaunchType.entries[index] },
+                selected = launchType,
+                onSelected = { launchType = it },
                 modifier = Modifier.fillMaxWidth(),
                 label = { type ->
                     Text(

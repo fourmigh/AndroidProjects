@@ -90,7 +90,7 @@ Gradle 读取后注入 `BuildConfig.TMDB_API_KEY`。
 控件来自同级的独立工程 `../ComposeWidgets/`，通过 `projectDir` 引用：
 
 - `widgets-theme`：集中维护控件配色，`WidgetTheme` / `LocalWidgetColors`；
-- `widgets-segmented`：N 选一控件 `SegmentedSelector`；
+- `widgets-segmented-widgettheme`：N 选一控件 `SegmentedControl`；
 - `widgets-bottom-nav`：图标 + 文字的底部导航 `BottomNavBar`；
 - `widgets-multi-progress`：多段进度条 `MultiProgressBar`。
 
@@ -256,7 +256,7 @@ cd WebFilm
   Media3 播放列表共用同一条历史的 key，切到下一部时只更新当前 `episodeKey` 和进度
 - 播放器模块 `:player` 自带 Media3 依赖，主 App 只依赖模块；播放进度通过 `PlayerProgressBus` 回传
 - 控件配色集中在 `ComposeWidgets/theme` 的 `WidgetTheme`，默认跟随宿主 `MaterialTheme`；
-  `ComposeWidgets/segmented` 的 `SegmentedSelector` 用于「我的」顶部页签和默认播放器，
+  `ComposeWidgets/segmented/widgettheme` 的 `SegmentedControl` 用于「我的」顶部页签和默认播放器，
   `ComposeWidgets/bottom-nav` 的 `BottomNavBar` 用于底部导航
 - 页面延伸到底部栏后面，通过注入 `body { padding-bottom }` 让内容能滚到导航栏上方
 - 流量按天查询、按 UID 统计，整月结果缓存，避免部分 ROM 的跨天 bucket 把整月流量堆到 1 号

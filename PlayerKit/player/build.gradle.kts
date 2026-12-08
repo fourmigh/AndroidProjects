@@ -29,7 +29,7 @@ android {
 }
 
 dependencies {
-    implementation(project(":widgets-segmented"))
+    implementation(project(":widgets-segmented-widgettheme"))
     implementation(project(":widgets-multi-progress"))
 
     implementation(platform(libs.compose.bom))

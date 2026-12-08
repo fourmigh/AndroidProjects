@@ -91,7 +91,7 @@ dependencies {
     implementation(project(":shizuku-return"))
     implementation(project(":screen-capture"))
     implementation(project(":floating-button"))
-    implementation(project(":segmented-control"))
+    implementation(project(":widgets-segmented-material3"))
     implementation(project(":shizuku-automation"))
     implementation(project(":expandable-card"))
 

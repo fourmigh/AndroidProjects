@@ -8,7 +8,9 @@
 | 模块（Gradle 路径） | 主要 API | 能力 | 使用方 |
 |---|---|---|---|
 | `theme/`（`:widgets-theme`） | `WidgetTheme`、`WidgetColors`、`LocalWidgetColors`、`widgetColorsFromMaterial()` | 控件公共配色；默认从宿主 `MaterialTheme` 推导，也可显式传入 | WebFilm、PlayerKit |
-| `segmented/`（`:widgets-segmented`） | `SegmentedSelector<T>`、`SegmentedOption<T>` | N 选一胶囊分段选择器，选中项主色填充、颜色过渡动画，宽度均分 | WebFilm、PlayerKit |
+| `segmented/common/`（`:widgets-segmented-common`） | `SegmentedLabel` | 两个分段控件共用的默认选项文本 | 内部使用 |
+| `segmented/material3/`（`:widgets-segmented-material3`） | `SegmentedControl<T>` | Material3 分段按钮风格，固定等宽，可选选中图标 | ShotOCR、AutoOcrTask |
+| `segmented/widgettheme/`（`:widgets-segmented-widgettheme`） | `SegmentedControl<T>` | 胶囊分段选择器，选中项主色填充、颜色过渡动画，宽度均分 | WebFilm、PlayerKit |
 | `bottom-nav/`（`:widgets-bottom-nav`） | `BottomNavBar<T>`、`BottomNavItem<T>`、`BottomNavDefaults.ContentHeight` | 图标 + 文字底部导航；选中胶囊指示器；自动处理系统导航栏 insets；背景可传半透明色；默认高 64dp | WebFilm |
 | `multi-progress/`（`:widgets-multi-progress`） | `MultiProgressBar`、`ProgressLayer` | 任意层数叠加的进度条；底层轨道 + N 层进度，颜色由调用方传入 | PlayerKit |
 
@@ -23,8 +25,12 @@
 ```kotlin
 include(":widgets-theme")
 project(":widgets-theme").projectDir = file("../ComposeWidgets/theme")
-include(":widgets-segmented")
-project(":widgets-segmented").projectDir = file("../ComposeWidgets/segmented")
+include(":widgets-segmented-common")
+project(":widgets-segmented-common").projectDir = file("../ComposeWidgets/segmented/common")
+include(":widgets-segmented-material3")
+project(":widgets-segmented-material3").projectDir = file("../ComposeWidgets/segmented/material3")
+include(":widgets-segmented-widgettheme")
+project(":widgets-segmented-widgettheme").projectDir = file("../ComposeWidgets/segmented/widgettheme")
 include(":widgets-bottom-nav")
 project(":widgets-bottom-nav").projectDir = file("../ComposeWidgets/bottom-nav")
 include(":widgets-multi-progress")
@@ -36,7 +42,7 @@ project(":widgets-multi-progress").projectDir = file("../ComposeWidgets/multi-pr
 ```kotlin
 dependencies {
     implementation(project(":widgets-theme"))
-    implementation(project(":widgets-segmented"))
+    implementation(project(":widgets-segmented-material3"))   // 或 :widgets-segmented-widgettheme
     implementation(project(":widgets-bottom-nav"))
     implementation(project(":widgets-multi-progress"))
 }
@@ -66,21 +72,36 @@ MaterialTheme(colorScheme = appColors) {
 
 也可以显式传入自定义 `WidgetColors`。**控件只读 `LocalWidgetColors`，不单独写颜色。**
 
-## SegmentedSelector
+## SegmentedControl
+
+两个模块提供同名、同签名的 `SegmentedControl<T>`，按宿主风格选择其一：
 
 ```kotlin
-SegmentedSelector(
-    options = listOf(
-        SegmentedOption(PlayerType.WEB, "App 内"),
-        SegmentedOption(PlayerType.MEDIA3, "Media3"),
-        SegmentedOption(PlayerType.EXTERNAL, "外部播放器"),
-    ),
+// Material3 风格（:widgets-segmented-material3）
+import org.caojun.widgets.segmented.material3.SegmentedControl
+
+// WidgetTheme 胶囊风格（:widgets-segmented-widgettheme）
+import org.caojun.widgets.segmented.widgettheme.SegmentedControl
+
+SegmentedControl(
+    options = listOf(PlayerType.WEB, PlayerType.MEDIA3, PlayerType.EXTERNAL),
     selected = selected,
     onSelected = { selected = it },
+    label = {
+        Text(
+            when (it) {
+                PlayerType.WEB -> "App 内"
+                PlayerType.MEDIA3 -> "Media3"
+                PlayerType.EXTERNAL -> "外部播放器"
+            }
+        )
+    },
 )
 ```
 
-外观是胶囊容器 + 选中项主色填充，跟随 `WidgetTheme` 的配色。
+- 核心参数一致：`options`、`selected`、`onSelected`、`modifier`、`label`；
+- Material3 版额外支持 `showIcon`、`colors`；
+- WidgetTheme 版额外支持 `onLongSelected`，外观是胶囊容器 + 选中项主色填充，跟随 `WidgetTheme` 的配色。
 
 ## BottomNavBar
 

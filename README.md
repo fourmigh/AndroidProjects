@@ -69,7 +69,8 @@ OnDeviceXxx/
 | 模块 | 控件 / API | 用途 |
 |---|---|---|
 | `:widgets-theme`（`ComposeWidgets/theme`） | `WidgetTheme`、`WidgetColors`、`LocalWidgetColors` | 统一配色，默认跟随宿主 `MaterialTheme`，可显式覆盖 |
-| `:widgets-segmented`（`ComposeWidgets/segmented`） | `SegmentedSelector<T>`、`SegmentedOption<T>` | N 选一胶囊分段选择器（WebFilm、PlayerKit 在用） |
+| `:widgets-segmented-material3`（`ComposeWidgets/segmented/material3`） | `SegmentedControl<T>` | Material3 分段按钮风格（ShotOCR、AutoOcrTask 在用） |
+| `:widgets-segmented-widgettheme`（`ComposeWidgets/segmented/widgettheme`） | `SegmentedControl<T>` | WidgetTheme 胶囊分段选择器（WebFilm、PlayerKit 在用） |
 | `:widgets-bottom-nav`（`ComposeWidgets/bottom-nav`） | `BottomNavBar<T>`、`BottomNavItem<T>` | 图标 + 文字底部导航，含选中指示器与导航栏 insets 处理（WebFilm 在用） |
 
 接入方式（宿主 `settings.gradle.kts` 用 `projectDir` 引用，只 include 用到的模块）：
@@ -77,8 +78,12 @@ OnDeviceXxx/
 ```kotlin
 include(":widgets-theme")
 project(":widgets-theme").projectDir = file("../ComposeWidgets/theme")
-include(":widgets-segmented")
-project(":widgets-segmented").projectDir = file("../ComposeWidgets/segmented")
+include(":widgets-segmented-common")
+project(":widgets-segmented-common").projectDir = file("../ComposeWidgets/segmented/common")
+include(":widgets-segmented-material3")
+project(":widgets-segmented-material3").projectDir = file("../ComposeWidgets/segmented/material3")
+include(":widgets-segmented-widgettheme")
+project(":widgets-segmented-widgettheme").projectDir = file("../ComposeWidgets/segmented/widgettheme")
 ```
 
 缺少通用控件时，在 `ComposeWidgets/` 下**新增模块**（依赖 `:widgets-theme`，颜色只取 `LocalWidgetColors`），

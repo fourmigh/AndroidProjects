@@ -34,12 +34,16 @@ listOf(
     "shizuku-return",
     "prefs",
     "expandable-card",
-    "floating-button",
-    "segmented-control"
+    "floating-button"
 ).forEach { name ->
     include(":$name")
     project(":$name").projectDir = file("../ShotOCR/$name")
 }
+
+include(":widgets-segmented-common")
+project(":widgets-segmented-common").projectDir = file("../ComposeWidgets/segmented/common")
+include(":widgets-segmented-material3")
+project(":widgets-segmented-material3").projectDir = file("../ComposeWidgets/segmented/material3")
 
 include(":ocr-api")
 project(":ocr-api").projectDir = file("../OnDeviceOcr/api")

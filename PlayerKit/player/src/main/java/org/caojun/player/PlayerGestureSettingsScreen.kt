@@ -21,8 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import org.caojun.widgets.segmented.SegmentedOption
-import org.caojun.widgets.segmented.SegmentedSelector
+import org.caojun.widgets.segmented.widgettheme.SegmentedControl
 
 /** 播放器手势设置。 */
 @Composable
@@ -126,32 +125,27 @@ fun PlayerGestureSettingsScreen(
                 )
             }
             item {
-                SegmentedSelector(
-                    options = listOf(
-                        SegmentedOption(60, "60 秒"),
-                        SegmentedOption(120, "120 秒"),
-                        SegmentedOption(180, "180 秒"),
-                    ),
+                SegmentedControl(
+                    options = listOf(60, 120, 180),
                     selected = seekRange,
                     onSelected = {
                         seekRange = it
                         preferences.seekRangeSeconds = it
                     },
+                    label = { Text("$it 秒") },
                 )
             }
 
             item { SectionTitle("长按倍速值") }
             item {
-                SegmentedSelector(
-                    options = listOf(
-                        SegmentedOption(2f, "2x"),
-                        SegmentedOption(3f, "3x"),
-                    ),
+                SegmentedControl(
+                    options = listOf(2f, 3f),
                     selected = longPressSpeed,
                     onSelected = {
                         longPressSpeed = it
                         preferences.longPressSpeed = it
                     },
+                    label = { Text(if (it == 2f) "2x" else "3x") },
                 )
             }
         }

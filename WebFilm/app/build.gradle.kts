@@ -76,7 +76,7 @@ dependencies {
     implementation(project(":player"))
     implementation(project(":series"))
     implementation(project(":widgets-theme"))
-    implementation(project(":widgets-segmented"))
+    implementation(project(":widgets-segmented-widgettheme"))
     implementation(project(":widgets-bottom-nav"))
     implementation(project(":widgets-multi-progress"))
 

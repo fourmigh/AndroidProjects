@@ -33,7 +33,7 @@ import org.caojun.shotocr.capture.CaptureModeStore
 import org.caojun.shotocr.capture.CapturePreference
 import org.caojun.shotocr.batch.BatchCaptureCard
 import org.caojun.shotocr.shizuku.ShizukuReturn
-import org.caojun.segmented.SegmentedControl
+import org.caojun.widgets.segmented.material3.SegmentedControl
 import org.caojun.shizuku.RikkaShizukuGateway
 import org.caojun.shotocr.capture.applyCaptureMode
 
@@ -169,18 +169,14 @@ fun CaptureModeCard(
             modifier = modifier
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val capturePreferences = CapturePreference.entries
-            val captureModeLabels = listOf(shizukuLabel, fallbackLabel)
-            val captureModeIndex = capturePreferences
-                .indexOf(preference)
-                .coerceAtLeast(0)
             SegmentedControl(
-                options = captureModeLabels,
-                selectedIndex = captureModeIndex,
-                onSelected = { index ->
-                    select(capturePreferences[index])
-                },
-                modifier = Modifier.fillMaxWidth()
+                options = CapturePreference.entries,
+                selected = preference,
+                onSelected = { select(it) },
+                modifier = Modifier.fillMaxWidth(),
+                label = { mode ->
+                    Text(if (mode == CapturePreference.SHIZUKU) shizukuLabel else fallbackLabel)
+                }
             )
 
             if (mode == CaptureMode.SHIZUKU) {
@@ -197,20 +193,14 @@ fun CaptureModeCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.outline
                     )
-                    val floatingModeLabels = FloatingButtonMode.entries.map {
-                        stringResource(floatingModeLabelRes(it))
-                    }
-                    val floatingModeIndex = FloatingButtonMode.entries
-                        .indexOf(floatingMode)
-                        .coerceAtLeast(0)
-
                     SegmentedControl(
-                        options = floatingModeLabels,
-                        selectedIndex = floatingModeIndex,
-                        onSelected = { index ->
-                            selectFloatingMode(FloatingButtonMode.entries[index])
-                        },
-                        modifier = Modifier.fillMaxWidth()
+                        options = FloatingButtonMode.entries,
+                        selected = floatingMode,
+                        onSelected = { selectFloatingMode(it) },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { mode ->
+                            Text(stringResource(floatingModeLabelRes(mode)))
+                        }
                     )
 
                     if (floatingPermission) {

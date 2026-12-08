@@ -64,8 +64,7 @@ import org.caojun.player.PlayerVideoCache
 import org.caojun.player.history.HistoryEntry
 import org.caojun.player.history.HistoryPanel
 import org.caojun.traffic.TrafficPanel
-import org.caojun.widgets.segmented.SegmentedOption
-import org.caojun.widgets.segmented.SegmentedSelector
+import org.caojun.widgets.segmented.widgettheme.SegmentedControl
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import kotlinx.coroutines.Dispatchers
@@ -93,16 +92,21 @@ fun MineScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        SegmentedSelector(
-            options = listOf(
-                SegmentedOption(0, "观看历史"),
-                SegmentedOption(1, "栏目"),
-                SegmentedOption(2, "流量"),
-                SegmentedOption(3, "设置"),
-            ),
+        SegmentedControl(
+            options = listOf(0, 1, 2, 3),
             selected = section,
             onSelected = { section = it },
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            label = {
+                Text(
+                    when (it) {
+                        0 -> "观看历史"
+                        1 -> "栏目"
+                        2 -> "流量"
+                        else -> "设置"
+                    }
+                )
+            },
         )
         when (section) {
             0 -> HistoryPanel(

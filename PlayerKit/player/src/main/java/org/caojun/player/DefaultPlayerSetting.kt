@@ -20,8 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import org.caojun.widgets.segmented.SegmentedOption
-import org.caojun.widgets.segmented.SegmentedSelector
+import org.caojun.widgets.segmented.widgettheme.SegmentedControl
 
 /** 设置页里的「默认播放器」卡片。 */
 @Composable
@@ -52,21 +51,8 @@ fun DefaultPlayerSetting(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            SegmentedSelector(
-                options = listOf(
-                    SegmentedOption(
-                        PlayerType.WEB,
-                        stringResource(R.string.player_web_short),
-                    ),
-                    SegmentedOption(
-                        PlayerType.MEDIA3,
-                        stringResource(R.string.player_media3_short),
-                    ),
-                    SegmentedOption(
-                        PlayerType.EXTERNAL,
-                        stringResource(R.string.player_external_short),
-                    ),
-                ),
+            SegmentedControl(
+                options = PlayerType.entries,
                 selected = selected,
                 onSelected = {
                     selected = it
@@ -76,6 +62,17 @@ fun DefaultPlayerSetting(
                     if (option == PlayerType.MEDIA3) {
                         onOpenMedia3Settings?.invoke()
                     }
+                },
+                label = {
+                    Text(
+                        stringResource(
+                            when (it) {
+                                PlayerType.WEB -> R.string.player_web_short
+                                PlayerType.MEDIA3 -> R.string.player_media3_short
+                                PlayerType.EXTERNAL -> R.string.player_external_short
+                            }
+                        )
+                    )
                 },
             )
             if (selected == PlayerType.MEDIA3 && onOpenMedia3Settings != null) {

@@ -1,0 +1,42 @@
+pluginManagement {
+    repositories {
+        google {
+            content {
+                includeGroupByRegex("com\\.android.*")
+                includeGroupByRegex("com\\.google.*")
+                includeGroupByRegex("androidx.*")
+            }
+        }
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+rootProject.name = "ShizukuLedger"
+include(":app")
+include(":shizuku-automation")
+
+include(":accounting")
+project(":accounting").projectDir = file("../ShotOCR/accounting")
+include(":database")
+project(":database").projectDir = file("../ShotOCR/database")
+include(":classification")
+project(":classification").projectDir = file("../ShotOCR/classification")
+include(":prefs")
+project(":prefs").projectDir = file("../ShotOCR/prefs")
+include(":translate-ui")
+project(":translate-ui").projectDir = file("../ShotOCR/translate-ui")
+include(":translate-api")
+project(":translate-api").projectDir = file("../OnDeviceTranslate/api")
+include(":translate-provider-api")
+project(":translate-provider-api").projectDir = file("../OnDeviceTranslateHub/api")
+include(":shizuku")
+project(":shizuku").projectDir = file("../ShotOCR/shizuku")

@@ -1,0 +1,25 @@
+*.iml
+.gradle
+/local.properties
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+
+# 构建 / 安装日志
+*.log
+
+# 离线翻译模型（488MB），用 translate-engine/download-models.ps1 重新下载
+/translate-engine/src/main/assets/translate/
+
+# 本地大模型（约 347MB），不提交 git；见 llm-parser/src/main/assets/llm/README.txt
+/llm-parser/src/main/assets/llm/*.litertlm
+

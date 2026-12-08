@@ -80,7 +80,7 @@ dependencies {
     implementation(project(":prefs"))
     implementation(project(":expandable-card"))
     implementation(project(":floating-button"))
-    implementation(project(":segmented-control"))
+    implementation(project(":widgets-segmented-material3"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)

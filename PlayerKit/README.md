@@ -11,7 +11,7 @@
 依赖同级的 `../ComposeWidgets/`：
 
 - `:widgets-theme`：控件配色；
-- `:widgets-segmented`：默认播放器设置用的 `SegmentedSelector`；
+- `:widgets-segmented-widgettheme`：默认播放器设置用的 `SegmentedControl`；
 - `:widgets-multi-progress`：观看历史的双进度条。
 
 ## 包结构
