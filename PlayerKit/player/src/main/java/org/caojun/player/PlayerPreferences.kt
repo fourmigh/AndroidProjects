@@ -139,6 +139,55 @@ class PlayerPreferences(context: Context) {
             prefs.edit().putBoolean(KEY_SHOW_BUFFERING, value).apply()
         }
 
+    /** 手势：左侧上下滑调亮度。 */
+    var gestureBrightness: Boolean
+        get() = prefs.getBoolean(KEY_GESTURE_BRIGHTNESS, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_GESTURE_BRIGHTNESS, value).apply()
+        }
+
+    /** 手势：右侧上下滑调系统音量。 */
+    var gestureVolume: Boolean
+        get() = prefs.getBoolean(KEY_GESTURE_VOLUME, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_GESTURE_VOLUME, value).apply()
+        }
+
+    /** 手势：左右滑快进/快退。 */
+    var gestureSeek: Boolean
+        get() = prefs.getBoolean(KEY_GESTURE_SEEK, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_GESTURE_SEEK, value).apply()
+        }
+
+    /** 手势：长按临时倍速。 */
+    var gestureLongPressSpeed: Boolean
+        get() = prefs.getBoolean(KEY_GESTURE_LONG_PRESS, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_GESTURE_LONG_PRESS, value).apply()
+        }
+
+    /** 手势进行时显示提示。 */
+    var gestureHint: Boolean
+        get() = prefs.getBoolean(KEY_GESTURE_HINT, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_GESTURE_HINT, value).apply()
+        }
+
+    /** 左右滑时全屏宽度对应的时长，单位秒。 */
+    var seekRangeSeconds: Int
+        get() = prefs.getInt(KEY_GESTURE_SEEK_RANGE, 120)
+        set(value) {
+            prefs.edit().putInt(KEY_GESTURE_SEEK_RANGE, value).apply()
+        }
+
+    /** 长按临时倍速值。 */
+    var longPressSpeed: Float
+        get() = prefs.getFloat(KEY_GESTURE_LONG_PRESS_SPEED, 2f)
+        set(value) {
+            prefs.edit().putFloat(KEY_GESTURE_LONG_PRESS_SPEED, value).apply()
+        }
+
     companion object {
         const val PREFS_NAME = "player_settings"
         const val KEY_DEFAULT = "default_player"
@@ -160,6 +209,13 @@ class PlayerPreferences(context: Context) {
         const val KEY_SHOW_MINIMAL_FULLSCREEN = "show_minimal_fullscreen"
         const val KEY_SHOW_VR = "show_vr"
         const val KEY_SHOW_BUFFERING = "show_buffering"
+        const val KEY_GESTURE_BRIGHTNESS = "gesture_brightness"
+        const val KEY_GESTURE_VOLUME = "gesture_volume"
+        const val KEY_GESTURE_SEEK = "gesture_seek"
+        const val KEY_GESTURE_LONG_PRESS = "gesture_long_press"
+        const val KEY_GESTURE_HINT = "gesture_hint"
+        const val KEY_GESTURE_SEEK_RANGE = "gesture_seek_range"
+        const val KEY_GESTURE_LONG_PRESS_SPEED = "gesture_long_press_speed"
 
         /** 默认橙色 #FF7A45。 */
         val DEFAULT_ACCENT = 0xFFFF7A45.toInt()

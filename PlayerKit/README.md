@@ -93,6 +93,10 @@ HistoryPanel(
 （播放/暂停、快退/快进、上一集/下一集、时间、进度条、字幕、循环、随机、设置菜单、
 全屏、最小全屏、VR、缓冲圈），设置保存在 `PlayerPreferences`，下次打开播放器生效。
 
+「Media3 设置」底部可进入「手势与播放」：左侧上下滑调亮度、右侧上下滑调系统音量、
+横向滑快进/快退、长按临时倍速；可设置滑动范围、长按倍速值和手势提示。
+亮度只作用于当前播放窗口，退出播放器恢复系统亮度。
+
 `PlayerLauncher.launchMedia3` 支持传 `episodes: List<PlayerEpisode>` 作为播放列表；
 `PlayerEpisode.historyKey` 用于跨历史条目切集。系列电影现在存成同一条历史，
 播放列表里的每一部共用这条历史的 key，切集时只更新 `episodeKey`。

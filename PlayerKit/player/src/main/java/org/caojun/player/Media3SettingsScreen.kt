@@ -1,6 +1,7 @@
 package org.caojun.player
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -32,6 +33,7 @@ fun Media3SettingsScreen(
     val context = LocalContext.current
     val preferences = remember { PlayerPreferences(context) }
 
+    var showGestureSettings by remember { mutableStateOf(false) }
     var showPlayPause by remember { mutableStateOf(preferences.showPlayPause) }
     var showRewind by remember { mutableStateOf(preferences.showRewind) }
     var showFastForward by remember { mutableStateOf(preferences.showFastForward) }
@@ -49,6 +51,11 @@ fun Media3SettingsScreen(
     }
     var showVr by remember { mutableStateOf(preferences.showVr) }
     var showBuffering by remember { mutableStateOf(preferences.showBuffering) }
+
+    if (showGestureSettings) {
+        PlayerGestureSettingsScreen(onBack = { showGestureSettings = false })
+        return
+    }
 
     BackHandler(onBack = onBack)
 
@@ -229,12 +236,21 @@ fun Media3SettingsScreen(
                     preferences.showBuffering = it
                 }
             }
+
+            item { SectionTitle("手势") }
+            item {
+                SettingEntry(
+                    title = "手势与播放",
+                    desc = "亮度、音量、滑动快进、长按倍速",
+                    onClick = { showGestureSettings = true },
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun SectionTitle(text: String) {
+internal fun SectionTitle(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.titleMedium,
@@ -243,7 +259,39 @@ private fun SectionTitle(text: String) {
 }
 
 @Composable
-private fun SettingSwitch(
+internal fun SettingEntry(
+    title: String,
+    desc: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            Text(
+                text = desc,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Text(
+            text = "›",
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+internal fun SettingSwitch(
     title: String,
     desc: String,
     checked: Boolean,

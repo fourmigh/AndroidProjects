@@ -104,6 +104,7 @@ Gradle 读取后注入 `BuildConfig.TMDB_API_KEY`。
 - `Media3PlayerActivity` / `PlayerLauncher`：内置 ExoPlayer 播放，使用 Media3 控制栏；
 - `PlayerPreferences` + `DefaultPlayerSetting()`：默认播放器、WiFi 自动下载设置；
   选中 Media3 后长按 Media3 选项打开「Media3 设置」，单独开关控制栏按钮；
+  设置页底部「手势与播放」可开关亮度、音量、滑动快进、长按倍速；
 - `PlayerAccentSetting()`：主题颜色设置；
 - `PlaybackMethodDialog()`：播放方式菜单；
 - `PlayerProgressBus`：把播放进度回传给宿主的观看历史；

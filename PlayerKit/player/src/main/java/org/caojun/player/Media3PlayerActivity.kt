@@ -8,8 +8,6 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
-import android.view.GestureDetector
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewTreeObserver
 import android.widget.ImageView
@@ -44,6 +42,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -424,6 +423,9 @@ private fun PlayerScreen(
     }
     var downloadStalled by remember { mutableStateOf(false) }
     var downloadNoTask by remember { mutableStateOf(false) }
+    val preferences = remember { PlayerPreferences(context) }
+    var gestureHint by remember { mutableStateOf<String?>(null) }
+    var gestureHandler by remember { mutableStateOf<PlayerGestureHandler?>(null) }
 
     LaunchedEffect(player) {
         val listener = object : Player.Listener {
@@ -446,6 +448,18 @@ private fun PlayerScreen(
         } finally {
             player.removeListener(listener)
         }
+    }
+
+    DisposableEffect(playerView) {
+        onDispose {
+            gestureHandler?.release()
+        }
+    }
+
+    LaunchedEffect(gestureHandler, playerView) {
+        val handler = gestureHandler ?: return@LaunchedEffect
+        val view = playerView ?: return@LaunchedEffect
+        view.setOnTouchListener(handler)
     }
 
     LaunchedEffect(playerView, isLandscape) {
@@ -481,38 +495,6 @@ private fun PlayerScreen(
                 view.resources.getDimension(androidx.media3.ui.R.dimen.exo_styled_bottom_bar_height) -
                     view.resources.getDimension(androidx.media3.ui.R.dimen.exo_styled_progress_bar_height)
 
-            val gestureDetector = GestureDetector(
-                view.context,
-                object : GestureDetector.SimpleOnGestureListener() {
-                    override fun onDown(e: MotionEvent): Boolean = true
-
-                    override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-                        // 单击：从「只剩进度条」或完全隐藏恢复到完整控制栏。
-                        if (!view.isControllerFullyVisible) {
-                            view.showController()
-                        }
-                        return true
-                    }
-
-                    override fun onDoubleTap(e: MotionEvent): Boolean {
-                        // 双击：进度条停在第一段时，继续执行第二段隐藏。
-                        val stoppedAtProgress =
-                            controller?.visibility == View.VISIBLE &&
-                                !view.isControllerFullyVisible &&
-                                timeBar != null &&
-                                timeBar.translationY >= firstOffset - 0.5f
-                        if (stoppedAtProgress) {
-                            view.hideController()
-                        }
-                        return true
-                    }
-                }
-            )
-            view.setOnTouchListener { _, event ->
-                gestureDetector.onTouchEvent(event)
-                true
-            }
-
             var lastY = timeBar?.translationY ?: 0f
 
             val keepProgressBar = ViewTreeObserver.OnPreDrawListener {
@@ -538,13 +520,12 @@ private fun PlayerScreen(
             try {
                 awaitCancellation()
             } finally {
-                view.setOnTouchListener(null)
                 if (observer.isAlive) observer.removeOnPreDrawListener(keepProgressBar)
             }
         }
 
         view.setControllerShowTimeoutMs(3000)
-        view.setControllerHideOnTouch(true)
+        view.setControllerHideOnTouch(false)
         view.setControllerAutoShow(true)
         bottomBar?.visibility = View.VISIBLE
         timeBar?.visibility = View.VISIBLE
@@ -626,7 +607,6 @@ private fun PlayerScreen(
     ) {
         AndroidView(
             factory = { context ->
-                val preferences = PlayerPreferences(context)
                 PlayerView(context).apply {
                     useController = true
                     setShowBuffering(
@@ -700,6 +680,15 @@ private fun PlayerScreen(
                         findViewById<ImageView>(id)?.imageTintList = accentTint
                     }
                     this.player = player
+                    val handler = PlayerGestureHandler(
+                        context = context,
+                        view = this,
+                        player = player,
+                        preferences = preferences,
+                        onHint = { gestureHint = it },
+                    )
+                    setOnTouchListener(handler)
+                    gestureHandler = handler
                     playerView = this
                 }
             },
@@ -771,6 +760,24 @@ private fun PlayerScreen(
                         )
                     }
                 }
+            }
+        }
+
+        gestureHint?.let { hint ->
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .background(
+                        ComposeColor.Black.copy(alpha = 0.72f),
+                        RoundedCornerShape(10.dp),
+                    )
+                    .padding(horizontal = 18.dp, vertical = 10.dp),
+            ) {
+                Text(
+                    text = hint,
+                    color = ComposeColor.White,
+                    style = MaterialTheme.typography.titleMedium,
+                )
             }
         }
 

@@ -463,6 +463,43 @@ class QuotaRuleEngineTest {
     }
 
     @Test
+    fun `parallel metric layout keeps all metrics`() {
+        // 并排/紧凑布局：指标名相邻、数值在后，不能因为“遇到下一个指标”就把窗口截空
+        val scan = """
+            {"url":"https://opencode.ai/console","title":"","hasPassword":false,"loginLike":false,"bars":[],
+             "lines":["5-hour window","3% used","Weekly","Monthly","3% used","35% used"]}
+        """.trimIndent()
+        val snap = QuotaRules.parseDom(config("opencode"), scan)
+        assertNotNull(snap)
+        val s = snap!!
+        assertEquals(3, s.items.size)
+        assertEquals(3.0, s.items.first { it.label == "5-hour window" }.percent!!, 0.01)
+        assertEquals(3.0, s.items.first { it.label == "Weekly" }.percent!!, 0.01)
+        assertEquals(35.0, s.items.first { it.label == "Monthly" }.percent!!, 0.01)
+    }
+
+    @Test
+    fun `remain text without digits is ignored`() {
+        // 火山改版后“剩余时间”一栏可能是“续费套餐”，不应作为剩余时长显示
+        val scan = """
+            {"url":"https://console.volcengine.com/ark/region:cn-beijing/subscription/coding-plan",
+             "title":"方舟","hasPassword":false,"loginLike":false,"bars":[],
+             "lines":["Coding Plan Lite 套餐",
+                      "剩余时间","续费套餐",
+                      "结束时间","2026-12-20 23:59",
+                      "近5小时用量","100","%",
+                      "近一周用量","23.9","%",
+                      "近一月用量","84.51","%"]}
+        """.trimIndent()
+        val snap = QuotaRules.parseDom(config("volc"), scan)
+        assertNotNull(snap)
+        val s = snap!!
+        assertEquals(3, s.items.size)
+        assertNull(s.remainText)
+        assertEquals("2026-12-20 23:59", s.endText)
+    }
+
+    @Test
     fun `opencode go plus plan name and renew date`() {
         val scan = """
             {"url":"https://opencode.ai/console","title":"Activity | OpenCode Console",

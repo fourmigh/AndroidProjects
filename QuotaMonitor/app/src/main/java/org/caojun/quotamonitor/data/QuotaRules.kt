@@ -45,12 +45,14 @@ object QuotaRules {
         }
 
         val items = LinkedHashMap<String, QuotaItem>()
+        val chosen = mutableListOf<Candidate>()
         for (rule in config.metrics) {
             // 防御：指标名若是重置倒计时（历史误配置），直接忽略
             if (isResetLikeLabel(rule.label)) continue
-            val item = extractMetric(config, rule, lines) ?: continue
-            items.putIfAbsent(item.label, item)
+            bestCandidate(config, rule, lines)?.let { chosen.add(it) }
         }
+        resolveParallelValues(lines, chosen)
+        chosen.forEach { items.putIfAbsent(it.item.label, it.item) }
 
         // 进度条兜底：标签命中已配置的指标名
         if (items.isEmpty()) {
@@ -147,15 +149,49 @@ object QuotaRules {
         return "${days}天" to date.toString()
     }
 
-    private fun extractMetric(config: PlatformConfig, rule: MetricRule, lines: List<String>): QuotaItem? =
-        bestCandidate(config, rule, lines)?.item
+    /**
+     * 当多个指标取到同一数值行（并排/紧凑布局：标签相邻、数值在后方）时，
+     * 按页面顺序把数值行依次分配给指标，避免后一个指标抢走前一个指标的值。
+     */
+    private fun resolveParallelValues(lines: List<String>, chosen: MutableList<Candidate>) {
+        if (chosen.size < 2) return
+        val duplicated = chosen.groupBy { it.valueLine }.any { it.value.size > 1 }
+        if (!duplicated) return
+
+        val sorted = chosen.sortedBy { it.idx }
+        var lastLine = -1
+        val reassigned = mutableListOf<Candidate>()
+        for (c in sorted) {
+            val end = minOf(c.idx + c.rule.lookAhead, lines.lastIndex)
+            if (end < c.idx) return
+            val line = (maxOf(c.idx, lastLine + 1)..end).firstOrNull { i ->
+                extractFromWindow(c.rule, listOf("", lines[i])) != null
+            } ?: return
+            val result = extractFromWindow(c.rule, listOf("", lines[line])) ?: return
+            reassigned.add(
+                Candidate(
+                    rule = c.rule,
+                    idx = c.idx,
+                    item = result.item.copy(label = c.item.label, resetHint = c.item.resetHint),
+                    valueOffset = line - c.idx,
+                    clean = c.clean,
+                )
+            )
+            lastLine = line
+        }
+        chosen.clear()
+        chosen.addAll(reassigned)
+    }
 
     private class Candidate(
+        val rule: MetricRule,
         val idx: Int,
         val item: QuotaItem,
         val valueOffset: Int,
         val clean: Boolean,
-    )
+    ) {
+        val valueLine: Int get() = idx + valueOffset
+    }
 
     /**
      * 在指标名的所有出现位置中挑最佳候选：
@@ -173,11 +209,11 @@ object QuotaRules {
         var bestClean: Candidate? = null
         var bestAny: Candidate? = null
         for (idx in indexes) {
-            val window = metricWindow(config, rule, lines, idx)
+            val window = metricWindow(rule, lines, idx)
             val result = extractFromWindow(rule, window) ?: continue
             val offset = result.valueOffset
             val hasHeadingBetween = (1 until offset).any { k -> isHeadingLike(window[k]) }
-            val candidate = Candidate(idx, result.item, offset, !hasHeadingBetween)
+            val candidate = Candidate(rule, idx, result.item, offset, !hasHeadingBetween)
             if (bestAny == null || offset < bestAny.valueOffset) bestAny = candidate
             if (candidate.clean && (bestClean == null || offset < bestClean.valueOffset)) {
                 bestClean = candidate
@@ -205,27 +241,14 @@ object QuotaRules {
     )
 
     /**
-     * 指标附近的文本窗口：从指标行开始，最多向下 [MetricRule.lookAhead] 行，
-     * 但一旦遇到**其他已配置指标**的行就截断，避免跨区块取到别的指标的值。
+     * 指标附近的文本窗口：从指标行开始，最多向下 [MetricRule.lookAhead] 行。
+     *
+     * 注意：这里**不再**在遇到其他指标标签时硬截断——多指标并排/紧凑布局时，
+     * 相邻标签会出现在同一窗口内，硬截断会把该项自己的数值排除掉；
+     * 跨区块误取由 [bestCandidate] 的“标题行隔离 + 就近取值”来过滤。
      */
-    private fun metricWindow(
-        config: PlatformConfig,
-        rule: MetricRule,
-        lines: List<String>,
-        idx: Int,
-    ): List<String> {
-        val maxEnd = minOf(idx + 1 + rule.lookAhead, lines.size)
-        var end = maxEnd
-        for (j in idx + 1 until maxEnd) {
-            val line = lines[j]
-            val isOtherMetric = config.metrics.any { other ->
-                !other.label.equals(rule.label, ignoreCase = true) && labelsMatch(other.label, line)
-            }
-            if (isOtherMetric) {
-                end = j
-                break
-            }
-        }
+    private fun metricWindow(rule: MetricRule, lines: List<String>, idx: Int): List<String> {
+        val end = minOf(idx + 1 + rule.lookAhead, lines.size)
         return lines.subList(idx, end)
     }
 
@@ -320,7 +343,7 @@ object QuotaRules {
                     label = rule.label,
                     matchedIndex = best.idx,
                     matchedLine = lines[best.idx],
-                    window = metricWindow(config, rule, lines, best.idx),
+                    window = metricWindow(rule, lines, best.idx),
                     value = diagValueText(best.item),
                     resetHint = best.item.resetHint,
                 )
@@ -371,14 +394,16 @@ object QuotaRules {
         """(?i)(后重置|重置|resets?\s+in|renew|expires?)\s*$""",
     )
 
-    /** 取 "剩余时间/结束时间" 字段值：同行或下一行。 */
+    /** 取 "剩余时间/结束时间" 字段值：同行或下一行；值必须包含数字（排除“续费套餐”这类文案）。 */
     private fun infoValue(lines: List<String>, key: String?): String? {
         if (key.isNullOrBlank()) return null
         val idx = lines.indexOfFirst { it.startsWith(key) }
         if (idx < 0) return null
         val inline = lines[idx].substringAfter(key).trim(' ', '：', ':')
-        if (inline.isNotEmpty()) return inline
-        return lines.getOrNull(idx + 1)?.trim()?.takeIf { it.isNotEmpty() }
+        if (inline.isNotEmpty()) return inline.takeIf { it.any(Char::isDigit) }
+        return lines.getOrNull(idx + 1)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() && it.any(Char::isDigit) }
     }
 
     // ------------------------------------------------------------ 网络层
