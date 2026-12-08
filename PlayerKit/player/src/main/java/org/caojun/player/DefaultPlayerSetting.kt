@@ -25,7 +25,10 @@ import org.caojun.widgets.segmented.SegmentedSelector
 
 /** 设置页里的「默认播放器」卡片。 */
 @Composable
-fun DefaultPlayerSetting(modifier: Modifier = Modifier) {
+fun DefaultPlayerSetting(
+    modifier: Modifier = Modifier,
+    onOpenMedia3Settings: (() -> Unit)? = null,
+) {
     val context = LocalContext.current
     val preferences = remember { PlayerPreferences(context) }
     var selected by remember { mutableStateOf(preferences.defaultPlayer) }
@@ -69,7 +72,19 @@ fun DefaultPlayerSetting(modifier: Modifier = Modifier) {
                     selected = it
                     preferences.defaultPlayer = it
                 },
+                onLongSelected = { option ->
+                    if (option == PlayerType.MEDIA3) {
+                        onOpenMedia3Settings?.invoke()
+                    }
+                },
             )
+            if (selected == PlayerType.MEDIA3 && onOpenMedia3Settings != null) {
+                Text(
+                    "长按 Media3 可打开控制栏设置",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             if (selected != PlayerType.WEB) {
                 AutoDownloadSetting(preferences)
                 MobileDownloadSetting(preferences, context)

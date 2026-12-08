@@ -2,7 +2,7 @@ package org.caojun.widgets.segmented
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -35,6 +35,7 @@ fun <T> SegmentedSelector(
     selected: T,
     onSelected: (T) -> Unit,
     modifier: Modifier = Modifier,
+    onLongSelected: ((T) -> Unit)? = null,
 ) {
     val colors = LocalWidgetColors.current
 
@@ -64,7 +65,10 @@ fun <T> SegmentedSelector(
                     .height(32.dp)
                     .clip(RoundedCornerShape(17.dp))
                     .background(background)
-                    .clickable { onSelected(option.value) }
+                    .combinedClickable(
+                        onClick = { onSelected(option.value) },
+                        onLongClick = { onLongSelected?.invoke(option.value) },
+                    )
                     .padding(horizontal = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {

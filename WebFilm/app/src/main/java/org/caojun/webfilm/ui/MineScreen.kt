@@ -57,6 +57,7 @@ import org.caojun.webfilm.R
 import org.caojun.webfilm.data.SettingsStore
 import org.caojun.webfilm.web.BrowserController
 import org.caojun.player.DefaultPlayerSetting
+import org.caojun.player.Media3SettingsScreen
 import org.caojun.player.PlayerAccentSetting
 import org.caojun.player.PlayerDownloads
 import org.caojun.player.PlayerVideoCache
@@ -84,6 +85,12 @@ fun MineScreen(
     onOpenWeb: () -> Unit,
 ) {
     var section by remember { mutableStateOf(0) }
+    var showMedia3Settings by remember { mutableStateOf(false) }
+
+    if (showMedia3Settings) {
+        Media3SettingsScreen(onBack = { showMedia3Settings = false })
+        return
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         SegmentedSelector(
@@ -187,6 +194,7 @@ fun MineScreen(
             else -> SettingsPanel(
                 controller = controller,
                 onOpenWeb = onOpenWeb,
+                onOpenMedia3Settings = { showMedia3Settings = true },
             )
         }
     }
@@ -317,6 +325,7 @@ private fun NavPanel(
 private fun SettingsPanel(
     controller: BrowserController,
     onOpenWeb: () -> Unit,
+    onOpenMedia3Settings: () -> Unit,
 ) {
     var input by remember { mutableStateOf(controller.settings.baseUrl) }
     var adBlock by remember { mutableStateOf(controller.settings.adBlockEnabled) }
@@ -389,7 +398,7 @@ private fun SettingsPanel(
         }
 
         item {
-            DefaultPlayerSetting()
+            DefaultPlayerSetting(onOpenMedia3Settings = onOpenMedia3Settings)
         }
 
         item {
