@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_picker_title">Select Supported Apps</string>
+    <string name="app_picker_cancel">Cancel</string>
+    <string name="app_picker_save">Save</string>
+    <string name="app_picker_search">Search apps</string>
+    <string name="app_picker_selected_count">%1$d selected</string>
+    <string name="app_picker_empty">No matching apps</string>
+</resources>

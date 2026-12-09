@@ -87,7 +87,23 @@ fun MineScreen(
     var showMedia3Settings by remember { mutableStateOf(false) }
 
     if (showMedia3Settings) {
-        Media3SettingsScreen(onBack = { showMedia3Settings = false })
+        val previewOnlineUrls = controller.history.flatMap { entry ->
+            buildList {
+                if (entry.videoUrl.isNotBlank()) {
+                    add(entry.videoUrl)
+                }
+                entry.episodes.values.forEach { episode ->
+                    if (episode.videoUrl.isNotBlank()) {
+                        add(episode.videoUrl)
+                    }
+                }
+            }
+        }.distinct()
+        Media3SettingsScreen(
+            onBack = { showMedia3Settings = false },
+            onlinePreviewUrls = previewOnlineUrls,
+            referer = controller.settings.baseUrl,
+        )
         return
     }
 

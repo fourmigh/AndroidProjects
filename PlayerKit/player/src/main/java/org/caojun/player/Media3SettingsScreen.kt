@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -28,6 +29,8 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun Media3SettingsScreen(
     onBack: () -> Unit,
+    onlinePreviewUrls: List<String> = emptyList(),
+    referer: String = "",
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -76,8 +79,18 @@ fun Media3SettingsScreen(
             )
         }
 
+        Media3SettingsPreview(
+            preferences = preferences,
+            onlinePreviewUrls = onlinePreviewUrls,
+            referer = referer,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .aspectRatio(16f / 9f),
+        )
+
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {

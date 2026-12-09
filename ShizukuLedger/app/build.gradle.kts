@@ -68,6 +68,8 @@ dependencies {
     implementation(project(":prefs"))
     implementation(project(":shizuku"))
     implementation(project(":shizuku-automation"))
+    implementation(project(":widgets-segmented-material3"))
+    implementation(project(":app-picker"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)

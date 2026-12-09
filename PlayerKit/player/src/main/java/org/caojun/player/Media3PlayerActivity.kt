@@ -67,7 +67,6 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.common.util.RepeatModeUtil
 import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
@@ -609,41 +608,8 @@ private fun PlayerScreen(
             factory = { context ->
                 PlayerView(context).apply {
                     useController = true
-                    setShowBuffering(
-                        if (preferences.showBuffering) {
-                            PlayerView.SHOW_BUFFERING_WHEN_PLAYING
-                        } else {
-                            PlayerView.SHOW_BUFFERING_NEVER
-                        }
-                    )
-                    setShowRewindButton(preferences.showRewind)
-                    setShowFastForwardButton(preferences.showFastForward)
-                    setShowPreviousButton(preferences.showPrevious)
-                    setShowNextButton(preferences.showNext)
-                    setShowSubtitleButton(preferences.showSubtitle)
-                    setRepeatToggleModes(
-                        if (preferences.showRepeat) {
-                            RepeatModeUtil.REPEAT_TOGGLE_MODE_ONE or
-                                RepeatModeUtil.REPEAT_TOGGLE_MODE_ALL
-                        } else {
-                            RepeatModeUtil.REPEAT_TOGGLE_MODE_NONE
-                        }
-                    )
-                    setShowShuffleButton(preferences.showShuffle)
-                    setShowVrButton(preferences.showVr)
+                    applyMedia3ButtonSettings(this, preferences)
                     setControllerShowTimeoutMs(3000)
-                    findViewById<View>(androidx.media3.ui.R.id.exo_play_pause)?.visibility =
-                        if (preferences.showPlayPause) View.VISIBLE else View.GONE
-                    findViewById<View>(androidx.media3.ui.R.id.exo_time)?.visibility =
-                        if (preferences.showTime) View.VISIBLE else View.GONE
-                    findViewById<View>(androidx.media3.ui.R.id.exo_progress)?.visibility =
-                        if (preferences.showProgress) View.VISIBLE else View.GONE
-                    findViewById<View>(androidx.media3.ui.R.id.exo_settings)?.visibility =
-                        if (preferences.showSettings) View.VISIBLE else View.GONE
-                    findViewById<View>(androidx.media3.ui.R.id.exo_fullscreen)?.visibility =
-                        if (preferences.showFullscreen) View.VISIBLE else View.GONE
-                    findViewById<View>(androidx.media3.ui.R.id.exo_minimal_fullscreen)?.visibility =
-                        if (preferences.showMinimalFullscreen) View.VISIBLE else View.GONE
                     setFullscreenButtonClickListener { fullscreen ->
                         isFullscreen = fullscreen
                         setFullscreenButtonState(fullscreen)

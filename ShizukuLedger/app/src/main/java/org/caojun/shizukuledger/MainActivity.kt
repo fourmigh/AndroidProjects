@@ -1,6 +1,7 @@
 package org.caojun.shizukuledger
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -39,11 +40,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import org.caojun.apppicker.AppPickerActivity
+import org.caojun.apppicker.SelectedAppsStore
 import org.caojun.shizuku.RikkaShizukuGateway
 import org.caojun.shotocr.accounting.AccountingManager
 import org.caojun.shotocr.accounting.ui.BillListActivity
 import org.caojun.shotocr.classification.repository.CategoryRepository
 import org.caojun.shizukuledger.auto.AutoRecordCard
+import org.caojun.shizukuledger.auto.AutoRecordService
 
 class MainActivity : ComponentActivity() {
 
@@ -72,6 +76,19 @@ fun MainScreen() {
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { }
+
+    val appPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val selected = result.data
+                ?.getStringArrayExtra(AppPickerActivity.EXTRA_SELECTED)
+                ?.toSet()
+            if (selected != null) {
+                SelectedAppsStore(context, AutoRecordService.PREFS_NAME).save(selected)
+            }
+        }
+    }
 
     LifecycleResumeEffect(Unit) {
         shizukuInstalled = gateway.isInstalled()
@@ -175,6 +192,21 @@ fun MainScreen() {
                 ) {
                     Text(stringResource(R.string.category_entry))
                 }
+            }
+
+            OutlinedButton(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    val selected = SelectedAppsStore(
+                        context,
+                        AutoRecordService.PREFS_NAME
+                    ).load(AutoRecordService.DEFAULT_TARGETS)
+                    appPickerLauncher.launch(
+                        AppPickerActivity.newIntent(context, selected)
+                    )
+                }
+            ) {
+                Text(stringResource(R.string.supported_apps))
             }
         }
     }

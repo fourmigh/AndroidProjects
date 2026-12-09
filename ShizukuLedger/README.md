@@ -11,6 +11,7 @@
 ## 当前功能
 
 - 即时自动记账：支付宝/微信在前台时轮询页面，命中支付成功页或账单详情页后弹出确认；
+- 支持的应用可配置：主界面「支持的应用」进入选择页，读取手机应用列表并勾选，默认支付宝/微信；
 - 账本记录与分类管理：复用 `ShotOCR` 的 `accounting`、`database`、`classification` 模块；
 - 批量识别暂未接入，后续可以复用同一套节点文本和规则解析扩展。
 
@@ -40,6 +41,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 - `../ShotOCR/shizuku`
 - `../OnDeviceTranslate/api`
 - `../OnDeviceTranslateHub/api`
+- `../AppPicker/app-picker`
 
 新工程自己只包含 `app` 和 `shizuku-automation`。
 

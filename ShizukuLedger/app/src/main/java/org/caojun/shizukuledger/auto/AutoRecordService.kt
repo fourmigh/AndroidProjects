@@ -7,6 +7,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -17,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.caojun.apppicker.SelectedAppsStore
 import org.caojun.shizukuledger.Diagnostics
 import org.caojun.shizukuledger.MainActivity
 import org.caojun.shizukuledger.R
@@ -48,7 +51,9 @@ class AutoRecordService : LifecycleService() {
 
         private const val ALIPAY = "com.eg.android.AlipayGphone"
         private const val WECHAT = "com.tencent.mm"
-        private val TARGETS = setOf(ALIPAY, WECHAT)
+
+        const val PREFS_NAME = "auto_record_apps"
+        val DEFAULT_TARGETS = setOf(ALIPAY, WECHAT)
 
         fun start(context: Context) {
             ContextCompat.startForegroundService(
@@ -77,6 +82,10 @@ class AutoRecordService : LifecycleService() {
     private var stopRequested = false
 
     private var started = false
+
+    private val appStore by lazy {
+        SelectedAppsStore(applicationContext, PREFS_NAME)
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -123,8 +132,15 @@ class AutoRecordService : LifecycleService() {
         val processed = mutableMapOf<String, Long>()
 
         while (!stopRequested) {
+            val targets = appStore.load(DEFAULT_TARGETS)
+            if (targets.isEmpty()) {
+                updateMonitorNotification(getString(R.string.auto_record_no_apps))
+                delay(POLL_MS)
+                continue
+            }
+
             val pkg = session.foregroundPackage()
-            if (pkg == null || pkg !in TARGETS) {
+            if (pkg == null || pkg !in targets) {
                 delay(POLL_MS)
                 continue
             }
@@ -237,11 +253,18 @@ class AutoRecordService : LifecycleService() {
         )
     }
 
-    private fun labelOf(pkg: String): String = when (pkg) {
-        ALIPAY -> "支付宝"
-        WECHAT -> "微信"
-        else -> pkg
-    }
+    private fun labelOf(pkg: String): String = runCatching {
+        val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            packageManager.getApplicationInfo(
+                pkg,
+                PackageManager.ApplicationInfoFlags.of(0)
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.getApplicationInfo(pkg, 0)
+        }
+        packageManager.getApplicationLabel(info).toString()
+    }.getOrDefault(pkg)
 
     private fun createChannels() {
         val manager = getSystemService(NotificationManager::class.java)
