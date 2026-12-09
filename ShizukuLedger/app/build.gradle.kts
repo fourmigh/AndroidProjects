@@ -68,6 +68,8 @@ dependencies {
     implementation(project(":prefs"))
     implementation(project(":shizuku"))
     implementation(project(":shizuku-automation"))
+    implementation(project(":shizuku-return"))
+    implementation(project(":waiting-overlay"))
     implementation(project(":widgets-segmented-material3"))
     implementation(project(":app-picker"))
 

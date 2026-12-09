@@ -23,7 +23,13 @@ val selected = store.load(default = setOf("com.tencent.mm"))
 store.save(selected)
 
 // 打开选择页
-val intent = AppPickerActivity.newIntent(context, selected)
+val intent = AppPickerActivity.newIntent(
+    context = context,
+    selected = selected,
+    recommendedPrefixes = setOf("com.tencent.mm", "com.eg.android.AlipayGphone"),
+    recommendedTitle = "推荐",
+    othersTitle = "其他应用"
+)
 launcher.launch(intent)
 
 // 读取结果
@@ -59,5 +65,8 @@ project(":app-picker").projectDir = file("../AppPicker/app-picker")
 ## 说明
 
 - 只显示有 Launcher 入口的用户应用；
-- 默认选中集合由宿主传入，模块不硬编码任何业务应用；
+- 推荐分组按调用方传入的包名前缀用 `startsWith` 匹配，不做精确包名；
+- 没有传推荐前缀时只有一个分组，不显示分组标题；
+- 两组都非空时才显示调用方传入的分组标题；
+- 列表按应用名 `Collator(Locale.SIMPLIFIED_CHINESE)` 的拼音/英文首字母排序；
 - 字符串资源在模块内，宿主不需要重复定义。

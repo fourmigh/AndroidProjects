@@ -30,12 +30,17 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import java.text.Collator
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
 fun AppPickerScreen(
     initialSelected: Set<String>,
+    recommendedPrefixes: Set<String> = emptySet(),
+    recommendedTitle: String = "",
+    othersTitle: String = "",
     onSave: (Set<String>) -> Unit,
     onCancel: () -> Unit
 ) {
@@ -54,7 +59,7 @@ fun AppPickerScreen(
     }
 
     val visibleApps = remember(apps, query) {
-        if (query.isBlank()) {
+        val filtered = if (query.isBlank()) {
             apps
         } else {
             apps.filter {
@@ -62,7 +67,33 @@ fun AppPickerScreen(
                     it.packageName.contains(query, ignoreCase = true)
             }
         }
+        val collator = Collator.getInstance(Locale.SIMPLIFIED_CHINESE).apply {
+            strength = Collator.PRIMARY
+        }
+        filtered.sortedWith { a, b -> collator.compare(a.label, b.label) }
     }
+
+    val recommendedApps = remember(visibleApps, recommendedPrefixes) {
+        if (recommendedPrefixes.isEmpty()) {
+            emptyList()
+        } else {
+            visibleApps.filter { app ->
+                recommendedPrefixes.any { app.packageName.startsWith(it) }
+            }
+        }
+    }
+
+    val otherApps = remember(visibleApps, recommendedPrefixes) {
+        if (recommendedPrefixes.isEmpty()) {
+            visibleApps
+        } else {
+            visibleApps.filterNot { app ->
+                recommendedPrefixes.any { app.packageName.startsWith(it) }
+            }
+        }
+    }
+
+    val showHeaders = recommendedApps.isNotEmpty() && otherApps.isNotEmpty()
 
     Scaffold { innerPadding ->
         Column(
@@ -126,7 +157,30 @@ fun AppPickerScreen(
                 }
 
                 else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
-                    items(visibleApps, key = { it.packageName }) { app ->
+                    if (showHeaders) {
+                        item(key = "group-recommended") {
+                            GroupHeader(recommendedTitle)
+                        }
+                    }
+                    items(recommendedApps, key = { "r-${it.packageName}" }) { app ->
+                        AppRow(
+                            app = app,
+                            checked = app.packageName in selected,
+                            onToggle = {
+                                selected = if (app.packageName in selected) {
+                                    selected - app.packageName
+                                } else {
+                                    selected + app.packageName
+                                }
+                            }
+                        )
+                    }
+                    if (showHeaders) {
+                        item(key = "group-others") {
+                            GroupHeader(othersTitle)
+                        }
+                    }
+                    items(otherApps, key = { "o-${it.packageName}" }) { app ->
                         AppRow(
                             app = app,
                             checked = app.packageName in selected,
@@ -143,6 +197,17 @@ fun AppPickerScreen(
             }
         }
     }
+}
+
+@Composable
+private fun GroupHeader(title: String) {
+    if (title.isBlank()) return
+    Text(
+        text = title,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+    )
 }
 
 @Composable

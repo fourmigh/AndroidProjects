@@ -23,8 +23,8 @@ import org.caojun.apppicker.SelectedAppsStore
 import org.caojun.shizukuledger.Diagnostics
 import org.caojun.shizukuledger.MainActivity
 import org.caojun.shizukuledger.R
-import org.caojun.shizukuledger.automation.ShizukuUiAutomation
-import org.caojun.shizukuledger.automation.ShizukuUiAutomationSession
+import org.caojun.shizuku.automation.ShizukuUiAutomation
+import org.caojun.shizuku.automation.ShizukuUiAutomationSession
 import org.caojun.shotocr.accounting.AccountingManager
 import org.caojun.shotocr.accounting.ui.ConfirmActivity
 import org.caojun.shotocr.classification.repository.CategoryRuleRepository

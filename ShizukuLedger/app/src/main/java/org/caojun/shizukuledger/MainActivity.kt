@@ -43,16 +43,25 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import org.caojun.apppicker.AppPickerActivity
 import org.caojun.apppicker.SelectedAppsStore
 import org.caojun.shizuku.RikkaShizukuGateway
+import org.caojun.shizuku.ShizukuLauncher
+import org.caojun.shizuku.ShizukuState
+import org.caojun.shizuku.autoreturn.ShizukuLaunchResult
+import org.caojun.shizuku.waitingoverlay.ShizukuWaitingOverlay
 import org.caojun.shotocr.accounting.AccountingManager
 import org.caojun.shotocr.accounting.ui.BillListActivity
 import org.caojun.shotocr.classification.repository.CategoryRepository
 import org.caojun.shizukuledger.auto.AutoRecordCard
 import org.caojun.shizukuledger.auto.AutoRecordService
+import org.caojun.shizukuledger.auto.PaymentAppHeuristics
+import org.caojun.shizukuledger.shizuku.ShizukuReturn
+
+private const val SHIZUKU_PERMISSION_REQUEST_CODE = 1001
 
 class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ShizukuReturn.init(this)
         enableEdgeToEdge()
         Diagnostics.init(this)
         AccountingManager.init(this)
@@ -63,19 +72,37 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onResume() {
+        super.onResume()
+        ShizukuReturn.onAppResumed()
+        if (ShizukuReturn.consumePermissionRequest()) {
+            val gateway = RikkaShizukuGateway(this)
+            if (gateway.isRunning() && !gateway.isPermissionGranted()) {
+                gateway.requestPermission(SHIZUKU_PERMISSION_REQUEST_CODE)
+            }
+        }
+    }
 }
 
 @Composable
 fun MainScreen() {
     val context = LocalContext.current
-    val gateway = remember { RikkaShizukuGateway(context) }
-    var shizukuRunning by remember { mutableStateOf(gateway.isRunning()) }
-    var shizukuGranted by remember { mutableStateOf(gateway.isPermissionGranted()) }
-    var shizukuInstalled by remember { mutableStateOf(gateway.isInstalled()) }
+    var shizukuState by remember { mutableStateOf(ShizukuLauncher.state(context)) }
+    val shizukuReady = shizukuState == ShizukuState.READY
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { }
+
+    // 悬浮窗权限是启动 Shizuku 后自动返回的前置条件：没有就先授权，授权后继续启动。
+    val overlayLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        if (ShizukuWaitingOverlay.isPermissionGranted(context)) {
+            ShizukuReturn.launchShizuku()
+        }
+    }
 
     val appPickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -91,9 +118,7 @@ fun MainScreen() {
     }
 
     LifecycleResumeEffect(Unit) {
-        shizukuInstalled = gateway.isInstalled()
-        shizukuRunning = gateway.isRunning()
-        shizukuGranted = gateway.isPermissionGranted()
+        shizukuState = ShizukuLauncher.state(context)
         onPauseOrDispose { }
     }
 
@@ -123,12 +148,12 @@ fun MainScreen() {
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = if (shizukuRunning && shizukuGranted) {
+                text = if (shizukuReady) {
                     stringResource(R.string.shizuku_ready)
                 } else {
                     stringResource(R.string.shizuku_not_ready)
                 },
-                color = if (shizukuRunning && shizukuGranted) {
+                color = if (shizukuReady) {
                     MaterialTheme.colorScheme.primary
                 } else {
                     MaterialTheme.colorScheme.error
@@ -136,40 +161,48 @@ fun MainScreen() {
                 style = MaterialTheme.typography.bodyMedium
             )
 
-            if (!shizukuGranted) {
+            if (!shizukuReady) {
                 Button(
                     onClick = {
-                        if (!shizukuInstalled) {
-                            context.startActivity(
-                                Intent(
-                                    Intent.ACTION_VIEW,
-                                    android.net.Uri.parse("https://shizuku.rikka.app/download/")
-                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            )
-                        } else if (!shizukuRunning) {
-                            val intent = context.packageManager
-                                .getLaunchIntentForPackage("moe.shizuku.privileged.api")
-                            if (intent != null) {
-                                context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                            }
-                        } else {
-                            gateway.requestPermission(1001)
+                        when (shizukuState) {
+                            ShizukuState.NOT_INSTALLED ->
+                                ShizukuLauncher.openDownloadPage(context)
+
+                            ShizukuState.NOT_RUNNING ->
+                                when (ShizukuReturn.launchShizuku()) {
+                                    ShizukuLaunchResult.NEEDS_OVERLAY_PERMISSION ->
+                                        overlayLauncher.launch(
+                                            ShizukuWaitingOverlay.permissionIntent(context)
+                                        )
+
+                                    ShizukuLaunchResult.LAUNCHED,
+                                    ShizukuLaunchResult.FAILED -> Unit
+                                }
+
+                            ShizukuState.PERMISSION_DENIED ->
+                                ShizukuLauncher.requestPermission(
+                                    context,
+                                    SHIZUKU_PERMISSION_REQUEST_CODE
+                                )
+
+                            ShizukuState.READY -> Unit
                         }
                     }
                 ) {
                     Text(
                         stringResource(
-                            when {
-                                !shizukuInstalled -> R.string.shizuku_install
-                                !shizukuRunning -> R.string.shizuku_start
-                                else -> R.string.shizuku_grant
+                            when (shizukuState) {
+                                ShizukuState.NOT_INSTALLED -> R.string.shizuku_install
+                                ShizukuState.NOT_RUNNING -> R.string.shizuku_start
+                                ShizukuState.PERMISSION_DENIED -> R.string.shizuku_grant
+                                ShizukuState.READY -> R.string.shizuku_grant
                             }
                         )
                     )
                 }
             }
 
-            AutoRecordCard(shizukuReady = shizukuRunning && shizukuGranted)
+            AutoRecordCard(shizukuReady = shizukuReady)
 
             Spacer(modifier = Modifier.height(4.dp))
 
@@ -202,7 +235,13 @@ fun MainScreen() {
                         AutoRecordService.PREFS_NAME
                     ).load(AutoRecordService.DEFAULT_TARGETS)
                     appPickerLauncher.launch(
-                        AppPickerActivity.newIntent(context, selected)
+                        AppPickerActivity.newIntent(
+                            context = context,
+                            selected = selected,
+                            recommendedPrefixes = PaymentAppHeuristics.RECOMMENDED_PREFIXES,
+                            recommendedTitle = context.getString(R.string.supported_apps_recommended),
+                            othersTitle = context.getString(R.string.supported_apps_others)
+                        )
                     )
                 }
             ) {

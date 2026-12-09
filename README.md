@@ -42,6 +42,8 @@ OnDeviceOcr / OnDeviceTranslate / OnDeviceLlm（provider，模型与推理，独
 | `MovieDb/` | 数据模块 | 系列电影识别：TMDb 合集查询 + 本地缓存（`api.tmdb.org` 国内可直连）；WebFilm 用它判断电影属于哪个系列；详见其 [README.md](MovieDb/README.md) |
 | `ComposeWidgets/` | 控件库 | 工作区级 Compose 控件：`theme`（统一配色）、`segmented`（N 选一分段选择器）、`bottom-nav`（图标 + 文字底部导航）、`multi-progress`（多段进度条）。新项目应优先复用，缺的通用控件在这里新增 |
 | `PlayerKit/` | 播放器库 | 独立播放器工程；`:player` 模块提供 Media3 播放、默认播放器设置、播放方式菜单、观看历史、视频缓存与离线下载 |
+| `ShizukuKit/` | 提权库 | 工作区级 Shizuku 公共层：`shizuku`（状态/权限网关 + `ShizukuLauncher` + UserService 宿主）、`shizuku-automation`（dump / 截图 / tap / swipe / 前台包名）、`shizuku-return`（`ShizukuReturnHost`：启动 Shizuku 后自动返回）、`waiting-overlay`（Android 15+ 后台启动豁免用的轻量悬浮窗）；被 ShotOCR / AutoOcrTask / ShizukuLedger / QuickSettings 引用，详见其 [README.md](ShizukuKit/README.md) |
+| `QuickSettings/` | 独立 App | 快捷设置：无线调试一键开关（Shizuku 一次性授权 `WRITE_SECURE_SETTINGS`，之后不依赖 Shizuku）、mDNS 显示 `adb connect` 端口与配对命令、30+ 常用设置项搜索直达 + 系统搜索兜底；详见其 [README.md](QuickSettings/README.md) |
 | `keystore/` | 签名资产 | `shared.p12` + `keystore.properties`，各 App 共用同一证书（便于 debug / release 互相覆盖升级）；已 gitignore，不要提交 |
 | `install.bat` | 脚本 | 对工作区里的工程执行 gradle 安装到设备，支持 `release` / `clean` 参数 |
 | `download-models.bat` | 脚本 | `download-models <工程名>`：按工程内 `.url` 文件下载模型到对应位置，已存在则跳过，支持断点续传；`HF_MIRROR` 可指定 HuggingFace 镜像 |
@@ -111,6 +113,7 @@ project(":widgets-segmented-widgettheme").projectDir = file("../ComposeWidgets/s
    .\install.bat HowManyHanzi
    .\install.bat QuotaMonitor
    .\install.bat WebFilm
+   .\install.bat QuickSettings
    ```
 
 3. **独立构建**（每个工程是独立 Gradle 构建）：
@@ -141,6 +144,9 @@ project(":widgets-segmented-widgettheme").projectDir = file("../ComposeWidgets/s
   缺少的控件在 `ComposeWidgets/` 新增模块（依赖 `:widgets-theme`，颜色只取 `LocalWidgetColors`），
   不要复制控件代码或硬编码颜色。修改公共控件 API 时检查使用方（WebFilm、PlayerKit），
   并同步更新 `ComposeWidgets/README.md` 的控件清单。
+- **Shizuku 能力走 ShizukuKit**：`ShizukuKit/` 提供 `shizuku` / `shizuku-automation` / `shizuku-return`
+  三个公共模块，业务工程通过 `projectDir` 引用，不要复制 Shizuku 网关或 UserService 封装；
+  新增能力优先加在该工程，并同步各模块 README。
 - **离线数据是生成物**：`HowManyHanzi` 的 `app/src/main/assets/strokes/`、`assets/data/`
   由 `tools/` 下的 Node 脚本从小程序源码和 `hanzi-writer-data` 生成，不进 git；
   改字库或笔顺逻辑时重跑脚本，不要手改生成文件。

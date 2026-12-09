@@ -55,20 +55,6 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "ShotOCR/MainActivity"
-
-        @Volatile
-        var isResumed = false
-            private set
-    }
-
-    override fun onResume() {
-        super.onResume()
-        isResumed = true
-    }
-
-    override fun onPause() {
-        isResumed = false
-        super.onPause()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

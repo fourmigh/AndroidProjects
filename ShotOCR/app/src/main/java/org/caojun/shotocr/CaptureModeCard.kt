@@ -2,7 +2,6 @@ package org.caojun.shotocr
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -35,6 +34,8 @@ import org.caojun.shotocr.batch.BatchCaptureCard
 import org.caojun.shotocr.shizuku.ShizukuReturn
 import org.caojun.widgets.segmented.material3.SegmentedControl
 import org.caojun.shizuku.RikkaShizukuGateway
+import org.caojun.shizuku.ShizukuLauncher
+import org.caojun.shizuku.autoreturn.ShizukuLaunchResult
 import org.caojun.shotocr.capture.applyCaptureMode
 
 @Composable
@@ -75,6 +76,16 @@ fun CaptureModeCard(
             FloatingButtonController.setMode(context, FloatingButtonMode.OFF)
         }
         applyCaptureMode(context)
+    }
+
+    // 仅为「启动 Shizuku 后自动返回」申请悬浮窗权限，不改变浮动按钮模式。
+    val shizukuOverlayLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        floatingPermission = FloatingButtonController.isPermissionGranted(context)
+        if (floatingPermission) {
+            ShizukuReturn.launchShizuku()
+        }
     }
 
     fun refresh() {
@@ -254,7 +265,16 @@ fun CaptureModeCard(
                 Button(onClick = {
                     when {
                         needsInstall -> openShizukuDownload(context)
-                        needsStart -> openShizukuApp(context)
+                        needsStart -> when (ShizukuReturn.launchShizuku()) {
+                            ShizukuLaunchResult.NEEDS_OVERLAY_PERMISSION ->
+                                shizukuOverlayLauncher.launch(
+                                    FloatingButtonController.permissionIntent(context)
+                                )
+
+                            ShizukuLaunchResult.LAUNCHED,
+                            ShizukuLaunchResult.FAILED -> Unit
+                        }
+
                         !shizukuGranted -> gateway.requestPermission(CaptureModeManager.PERMISSION_REQUEST_CODE)
                         else -> refresh()
                     }
@@ -269,6 +289,24 @@ fun CaptureModeCard(
                             }
                         )
                     )
+                }
+            }
+
+            if (preference == CapturePreference.SHIZUKU && !floatingPermission) {
+                Text(
+                    text = "授予「显示在其他应用上层」后，激活 Shizuku 才能自动返回",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.outline
+                )
+                OutlinedButton(
+                    onClick = {
+                        overlayPermissionLauncher.launch(
+                            FloatingButtonController.permissionIntent(context)
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("去授权悬浮窗")
                 }
             }
             }
@@ -289,27 +327,6 @@ private fun floatingModeLabelRes(mode: FloatingButtonMode): Int = when (mode) {
     FloatingButtonMode.ALWAYS_SHOW -> R.string.floating_button_always_show
 }
 
-private fun openShizukuApp(context: Context) {
-    val intent = context.packageManager.getLaunchIntentForPackage(RikkaShizukuGateway.SHIZUKU_PACKAGE)
-    if (intent == null) {
-        openShizukuDownload(context)
-        return
-    }
-    ShizukuReturn.markLaunched()
-    try {
-        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    } catch (_: Exception) {
-        ShizukuReturn.cancel()
-        openShizukuDownload(context)
-    }
-}
-
 private fun openShizukuDownload(context: Context) {
-    try {
-        context.startActivity(
-            Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/download/"))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        )
-    } catch (_: Exception) {
-    }
+    ShizukuLauncher.openDownloadPage(context)
 }

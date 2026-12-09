@@ -1,8 +1,7 @@
 package org.caojun.autoocrtask.ui
 
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,8 +23,11 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import org.caojun.autoocrtask.R
 import org.caojun.autoocrtask.shizuku.ShizukuReturn
 import org.caojun.expandablecard.ExpandableCard
+import org.caojun.floatingbutton.FloatingButtonController
 import org.caojun.shizuku.RikkaShizukuGateway
 import org.caojun.shizuku.ShizukuGateway
+import org.caojun.shizuku.ShizukuLauncher
+import org.caojun.shizuku.autoreturn.ShizukuLaunchResult
 
 enum class ShizukuState {
     CHECKING,
@@ -80,6 +82,15 @@ fun ShizukuStatusCard(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val gateway = remember { RikkaShizukuGateway(context) }
     var state by remember { mutableStateOf(resolveShizukuState(gateway)) }
+
+    // 悬浮窗权限是启动 Shizuku 后自动返回的前置条件：没有就先授权，授权后继续启动。
+    val overlayLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        if (FloatingButtonController.isPermissionGranted(context)) {
+            ShizukuReturn.launchShizuku()
+        }
+    }
 
     fun refresh() {
         state = resolveShizukuState(gateway)
@@ -141,8 +152,16 @@ fun ShizukuStatusCard(modifier: Modifier = Modifier) {
             Button(
                 onClick = {
                     when (state) {
-                        ShizukuState.NOT_INSTALLED -> openShizuku(context, markReturn = false)
-                        ShizukuState.NOT_RUNNING -> openShizuku(context, markReturn = true)
+                        ShizukuState.NOT_INSTALLED -> ShizukuLauncher.openDownloadPage(context)
+                        ShizukuState.NOT_RUNNING -> when (ShizukuReturn.launchShizuku()) {
+                            ShizukuLaunchResult.NEEDS_OVERLAY_PERMISSION ->
+                                overlayLauncher.launch(
+                                    FloatingButtonController.permissionIntent(context)
+                                )
+
+                            ShizukuLaunchResult.LAUNCHED,
+                            ShizukuLaunchResult.FAILED -> Unit
+                        }
                         ShizukuState.NOT_GRANTED ->
                             gateway.requestPermission(ShizukuReturn.PERMISSION_REQUEST_CODE)
 
@@ -166,19 +185,4 @@ fun ShizukuStatusCard(modifier: Modifier = Modifier) {
     }
 }
 
-private fun openShizuku(context: Context, markReturn: Boolean) {
-    val launch = context.packageManager
-        .getLaunchIntentForPackage(RikkaShizukuGateway.SHIZUKU_PACKAGE)
-    val intent = launch ?: Intent(
-        Intent.ACTION_VIEW,
-        Uri.parse("https://shizuku.rikka.app/download/")
-    )
-    if (markReturn && launch != null) {
-        ShizukuReturn.markLaunched()
-    }
-    runCatching {
-        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    }.onFailure {
-        if (markReturn) ShizukuReturn.cancel()
-    }
-}
+

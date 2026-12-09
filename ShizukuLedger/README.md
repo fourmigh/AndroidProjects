@@ -38,12 +38,13 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 - `../ShotOCR/classification`
 - `../ShotOCR/prefs`
 - `../ShotOCR/translate-ui`
-- `../ShotOCR/shizuku`
+- `../ShizukuKit/shizuku`
+- `../ShizukuKit/shizuku-automation`
 - `../OnDeviceTranslate/api`
 - `../OnDeviceTranslateHub/api`
 - `../AppPicker/app-picker`
 
-新工程自己只包含 `app` 和 `shizuku-automation`。
+新工程自己只包含 `app`（`shizuku-automation` 已并入 `ShizukuKit`）。
 
 ## 诊断
 

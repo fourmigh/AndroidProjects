@@ -19,12 +19,6 @@ import org.caojun.shizuku.RikkaShizukuGateway
 
 class MainActivity : ComponentActivity() {
 
-    companion object {
-        @Volatile
-        var isResumed = false
-            private set
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ShizukuReturn.init(this)
@@ -38,7 +32,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        isResumed = true
         ShizukuReturn.onAppResumed()
         if (ShizukuReturn.consumeAutoRequestPermission()) {
             val gateway = RikkaShizukuGateway(this)
@@ -46,11 +39,6 @@ class MainActivity : ComponentActivity() {
                 gateway.requestPermission(ShizukuReturn.PERMISSION_REQUEST_CODE)
             }
         }
-    }
-
-    override fun onPause() {
-        isResumed = false
-        super.onPause()
     }
 }
 

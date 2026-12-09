@@ -1,0 +1,67 @@
+# QuickSettings（快捷设置）
+
+把「设置 → 开发者选项 → 无线调试 → 打开」这条长路径压缩成一个开关，同时提供一个常用设置项的搜索入口。
+
+## 效果
+
+打开 App 后：
+
+- 主卡片直接显示无线调试状态，点开关即可切换（Shizuku 一次性授权后）。
+- 显示 mDNS 发现的 `adb connect ip:port`，一键复制；首次配对时显示 `adb pair ip:pairPort`。
+- 下方搜索框可过滤 30+ 个常用设置项，点进去直达对应页面；搜不到时一键唤起系统设置搜索。
+
+## 一键开关的原理
+
+无线调试的真实状态是 `Settings.Global` 的 `adb_wifi_enabled` 键，system_server 的
+`AdbDebuggingManager` 监听它，写入后会真正起停无线调试（与
+`adb shell settings put global adb_wifi_enabled 1` 等价）。
+
+普通应用没有写这个键的权限，所以首次使用需要：
+
+1. 安装 [Shizuku](https://github.com/RikkaApps/Shizuku) 并激活；
+2. 在本 App 里点「立即授权」（或在授权引导里允许 Shizuku 权限）；
+3. App 通过 Shizuku 的 UserService 执行一次
+   `pm grant org.caojun.quicksettings android.permission.WRITE_SECURE_SETTINGS`；
+4. 之后 App 自己就有写系统设置的权限，**不再依赖 Shizuku 常驻**，重启手机也有效；卸载重装才需要重新授权。
+
+如果 Shizuku 不可用，开关不会直接失败：可以点「打开系统无线调试页」，
+App 会按「无线调试 Activity → fragment 参数 → 开发者选项 → 设置首页」逐级回退。
+
+## 搜索与直达
+
+内置索引覆盖网络、显示、声音、电池、应用、系统、开发者七组，全部使用公开的
+`Settings.ACTION_*`。直达失败时自动改为「在系统设置中搜索该项标题」，
+依次尝试 `android.settings.APP_SEARCH_SETTINGS`、`com.android.settings.action.SETTINGS_SEARCH`，
+最后退到设置首页。国产 ROM 不支持系统搜索时，至少内置项仍然可用。
+
+## 构建与安装
+
+```powershell
+cd F:\Github\AndroidProjects\QuickSettings
+.\gradlew.bat :app:assembleDebug
+.\install.bat QuickSettings
+```
+
+或在工作区根目录：
+
+```powershell
+.\install.bat QuickSettings
+```
+
+## 工作区依赖
+
+`settings.gradle.kts` 通过 `projectDir` 引用：
+
+- `../ShizukuKit/shizuku`：Shizuku 状态/权限网关 + UserService 绑定
+- `../ComposeWidgets/theme`：统一配色
+
+签名使用 `keystore/shared.p12`，与其他 App 一致。
+
+## 已知限制
+
+- **配对码无法读取**：配对码只在系统弹窗里显示，App 只能给出 `adb pair` 命令和端口。
+- **无线调试只支持 Android 11+**：低版本没有这个功能，开关会写键但不生效。
+- **开发者选项总开关**：关闭时无线调试不可用，界面会提示。
+- **端口会变**：每次开关无线调试，随机端口都会变化；App 通过 mDNS 重新发现，通常需要 1–3 秒。
+- **ROM 差异**：无线调试页的 Activity 名称、系统设置搜索入口在不同 ROM 上可能不同，代码已做多级回退，但仍以真机实测为准。
+- **Shizuku 激活**：红魔等非 root 设备通常需要「通过无线调试启动 Shizuku」，激活后 Shizuku 进程会一直保留 shell 身份。

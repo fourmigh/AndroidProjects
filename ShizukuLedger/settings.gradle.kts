@@ -23,6 +23,13 @@ dependencyResolutionManagement {
 rootProject.name = "ShizukuLedger"
 include(":app")
 include(":shizuku-automation")
+project(":shizuku-automation").projectDir = file("../ShizukuKit/shizuku-automation")
+
+include(":shizuku-return")
+project(":shizuku-return").projectDir = file("../ShizukuKit/shizuku-return")
+
+include(":waiting-overlay")
+project(":waiting-overlay").projectDir = file("../ShizukuKit/waiting-overlay")
 
 include(":accounting")
 project(":accounting").projectDir = file("../ShotOCR/accounting")
@@ -39,7 +46,7 @@ project(":translate-api").projectDir = file("../OnDeviceTranslate/api")
 include(":translate-provider-api")
 project(":translate-provider-api").projectDir = file("../OnDeviceTranslateHub/api")
 include(":shizuku")
-project(":shizuku").projectDir = file("../ShotOCR/shizuku")
+project(":shizuku").projectDir = file("../ShizukuKit/shizuku")
 include(":widgets-segmented-common")
 project(":widgets-segmented-common").projectDir = file("../ComposeWidgets/segmented/common")
 include(":widgets-segmented-material3")

@@ -6,6 +6,8 @@
     <string name="view_records">查看账单记录</string>
     <string name="category_entry">分类</string>
     <string name="supported_apps">支持的应用</string>
+    <string name="supported_apps_recommended">推荐</string>
+    <string name="supported_apps_others">其他应用</string>
 
     <string name="shizuku_ready">Shizuku 已就绪</string>
     <string name="shizuku_not_ready">Shizuku 未就绪，请先启动并授权</string>

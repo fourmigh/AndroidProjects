@@ -31,7 +31,13 @@ include(":app")
 listOf(
     "shizuku",
     "shizuku-automation",
-    "shizuku-return",
+    "shizuku-return"
+).forEach { name ->
+    include(":$name")
+    project(":$name").projectDir = file("../ShizukuKit/$name")
+}
+
+listOf(
     "prefs",
     "expandable-card",
     "floating-button"
