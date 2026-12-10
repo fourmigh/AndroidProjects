@@ -6,7 +6,7 @@
     <string name="actual_amount">Actual Amount</string>
     <string name="discount_amount">Discount</string>
     <string name="original_amount_label">Original Amount</string>
-    <string name="ocr_raw_text">OCR Raw Text</string>
+    <string name="ocr_raw_text">Raw Text</string>
     <string name="no_text">(No text)</string>
     <string name="save">Save</string>
     <string name="review_save">Review &amp; save</string>
@@ -14,6 +14,12 @@
     <string name="auto_batch_pending">Auto · pending review</string>
     <string name="payment_time_required">Enter a complete payment time before reviewing or saving.</string>
     <string name="duplicate_payment_time">A bill with the same payment time already exists for this platform.</string>
+    <string name="duplicate_bill">This bill has already been recorded</string>
+    <string name="duplicate_bill_modified">Bill information modified</string>
+    <string name="duplicate_bill_hint">Modify the bill information to enable saving</string>
+    <string name="duplicate_bill_update_hint">Saving will update the existing record</string>
+    <string name="view_existing_receipt">View existing record</string>
+    <string name="duplicate_bill_save_block">This bill already exists. View the existing record first.</string>
     <string name="saved">Saved</string>
     <string name="remember_correction">Remember this correction (improve recognition)</string>
     <string name="correction_remembered">Correction saved</string>
@@ -31,7 +37,7 @@
     <string name="order_number_display">Order #: %s</string>
     <string name="expand">▼ Expand</string>
     <string name="collapse">▲ Collapse</string>
-    <string name="copy_raw_text">OCR text copied to clipboard</string>
+    <string name="copy_raw_text">Raw text copied to clipboard</string>
     <string name="copy_line">Line copied</string>
     <string name="confirm_delete_title">Confirm Delete</string>
     <string name="confirm_delete_message">Delete this bill record?</string>

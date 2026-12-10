@@ -25,6 +25,16 @@ interface ReceiptDao {
     @Query("SELECT * FROM receipts WHERE orderNumber = :orderNumber AND sourceApp = :sourceApp LIMIT 1")
     suspend fun getByOrderNumber(orderNumber: String, sourceApp: String): ReceiptEntity?
 
+    @Query(
+        "SELECT * FROM receipts WHERE orderNumber = :orderNumber AND sourceApp = :sourceApp " +
+            "AND id != :excludeId LIMIT 1"
+    )
+    suspend fun getByOrderNumberExcludingId(
+        orderNumber: String,
+        sourceApp: String,
+        excludeId: Long
+    ): ReceiptEntity?
+
     @Query("SELECT * FROM receipts WHERE paymentTime = :paymentTime AND sourceApp = :sourceApp LIMIT 1")
     suspend fun getByPaymentTime(paymentTime: String, sourceApp: String): ReceiptEntity?
 
@@ -37,6 +47,15 @@ interface ReceiptDao {
         sourceApp: String,
         excludeId: Long
     ): ReceiptEntity?
+
+    @Query(
+        "SELECT * FROM receipts WHERE sourceApp = :sourceApp " +
+            "AND paymentTime LIKE :timePattern LIMIT 20"
+    )
+    suspend fun getByPaymentTimePrefix(
+        sourceApp: String,
+        timePattern: String
+    ): List<ReceiptEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(receipt: ReceiptEntity): Long

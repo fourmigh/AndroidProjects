@@ -145,4 +145,11 @@ class ShizukuUiAutomationSession internal constructor(
         withContext(Dispatchers.IO) {
             runCatching { api.getForegroundPackage() }.getOrNull()
         }
+
+    /** 用 shell 权限启用/禁用指定无障碍服务，保留其他已启用的服务。 */
+    suspend fun setAccessibilityServiceEnabled(component: String, enabled: Boolean): Boolean =
+        withContext(Dispatchers.IO) {
+            runCatching { api.setAccessibilityServiceEnabled(component, enabled) == 0 }
+                .getOrDefault(false)
+        }
 }

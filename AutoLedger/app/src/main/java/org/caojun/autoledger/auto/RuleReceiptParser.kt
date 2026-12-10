@@ -1,6 +1,7 @@
 package org.caojun.autoledger.auto
 
 import kotlin.math.abs
+import kotlin.math.round
 
 /**
  * 从 uiautomator 节点文本里按标签和位置提取账单字段，不依赖本地大模型。
@@ -14,6 +15,9 @@ object RuleReceiptParser {
     private val MONEY_SIGNED = Regex("""[+-]\s*\d+(?:,\d{3})*\.\d{1,2}""")
     private val MONEY_PLAIN = Regex("""\d+(?:,\d{3})*\.\d{1,2}""")
     private val DATE_TIME = Regex("""\d{4}-\d{2}-\d{2}\s+\d{1,2}:\d{2}(?::\d{2})?""")
+    private val CN_DATE_TIME = Regex(
+        """(\d{4})年(\d{1,2})月(\d{1,2})日\s*(\d{1,2}):(\d{2})(?::(\d{2}))?"""
+    )
     private val ORDER_NO = Regex("""[A-Za-z0-9]{8,}""")
     private val NUMERIC = Regex("""^[+\-¥￥\d,.:\s]+$""")
 
@@ -40,28 +44,32 @@ object RuleReceiptParser {
         val lines = rawText.lines().map { it.trim() }.filter { it.isNotEmpty() }
         if (lines.isEmpty()) return null
 
-        val amount = (
+        val paid = (
             moneyAfterLabels(lines, PAID_LABELS)
                 ?: firstSignedMoney(lines)
                 ?: firstSymbolMoney(lines)
                 ?: firstPlainMoney(lines)
             )
             ?.let { abs(it) }
-            ?.takeIf { it > 0.0 }
+            ?.takeIf { it >= 0.0 }
             ?: return null
 
-        val original = moneyAfterLabels(lines, ORIGINAL_LABELS)?.let { abs(it) }
-        val discount = moneyAfterLabels(lines, DISCOUNT_LABELS)?.let { abs(it) }
+        val originalRaw = moneyAfterLabels(lines, ORIGINAL_LABELS)?.let { abs(it) }
+        val discountItems = moneyValuesAfterLabels(lines, DISCOUNT_LABELS)
+            .map { abs(it) }
+            .filter { it > 0.0 }
+        val amounts = reconcileAmounts(paid, originalRaw, discountItems)
+
         val merchant = merchantNearAmount(lines) ?: valueAfterLabel(lines, MERCHANT_LABELS)
-        val time = valueAfterLabel(lines, TIME_LABELS)?.let { DATE_TIME.find(it)?.value ?: it.trim() }
-            ?: DATE_TIME.find(rawText)?.value
+        val time = valueAfterLabel(lines, TIME_LABELS)?.let { normalizeTime(it) ?: it.trim() }
+            ?: normalizeTime(rawText)
         val method = valueAfterLabel(lines, METHOD_LABELS)?.trim()
         val order = valueAfterLabel(lines, ORDER_LABELS)?.let { ORDER_NO.find(it)?.value }
 
         return RuleReceipt(
-            amount = amount,
-            discount = discount,
-            originalAmount = original,
+            amount = amounts.paid,
+            discount = amounts.discount,
+            originalAmount = amounts.original,
             storeName = merchant?.let(::cleanMerchant),
             paymentTime = time?.trim()?.takeIf { it.isNotEmpty() },
             paymentMethod = method?.takeIf { it.isNotEmpty() },
@@ -70,6 +78,66 @@ object RuleReceiptParser {
             sourceApp = sourceLabel(pkg)
         )
     }
+
+    private data class Amounts(
+        val paid: Double,
+        val original: Double?,
+        val discount: Double?
+    )
+
+    private fun reconcileAmounts(
+        paid: Double,
+        originalRaw: Double?,
+        discountItems: List<Double>
+    ): Amounts {
+        val itemSum = discountItems
+            .sum()
+            .takeIf { it > 0.0 }
+            ?.let(::round2)
+        var original = originalRaw?.let(::round2)
+        var discount = itemSum
+
+        if (original != null) {
+            val diff = round2(original - paid)
+            if (diff > 0.005) {
+                discount = if (itemSum != null && abs(itemSum - diff) <= 0.01) {
+                    itemSum
+                } else {
+                    diff
+                }
+            } else {
+                discount = null
+            }
+        } else if (discount != null) {
+            original = round2(paid + discount)
+        }
+
+        return Amounts(
+            paid = round2(paid),
+            original = original,
+            discount = discount
+        )
+    }
+
+    private fun moneyValuesAfterLabels(
+        lines: List<String>,
+        labels: List<String>
+    ): List<Double> {
+        val values = mutableListOf<Double>()
+        for ((index, line) in lines.withIndex()) {
+            val label = labels.firstOrNull { line.contains(it) } ?: continue
+            val at = line.indexOf(label)
+            if (at < 0) continue
+            if (isSellerOrderLabel(line, label)) continue
+            val rest = line.substring(at + label.length).trim().trimStart(':', '：').trim()
+            val value = parseMoney(rest) ?: parseMoney(lines.getOrNull(index + 1))
+            if (value != null) values.add(value)
+        }
+        return values
+    }
+
+    private fun round2(value: Double): Double =
+        round(value * 100.0) / 100.0
 
     private fun moneyAfterLabels(lines: List<String>, labels: List<String>): Double? {
         for ((index, line) in lines.withIndex()) {
@@ -161,6 +229,21 @@ object RuleReceiptParser {
             .replace(Regex("""\s*\(\d{3}\*+.*?\)\s*"""), "")
             .trim()
         return cleaned.takeIf { it.isNotEmpty() }?.take(40)
+    }
+
+    private fun normalizeTime(text: String): String? {
+        DATE_TIME.find(text)?.value?.let { return it }
+        CN_DATE_TIME.find(text)?.let { match ->
+            val year = match.groupValues[1].toInt()
+            val month = match.groupValues[2].toInt()
+            val day = match.groupValues[3].toInt()
+            val hour = match.groupValues[4].toInt()
+            val minute = match.groupValues[5].toInt()
+            val second = match.groupValues[6].ifBlank { "0" }.toInt()
+            return "%04d-%02d-%02d %02d:%02d:%02d"
+                .format(year, month, day, hour, minute, second)
+        }
+        return null
     }
 
     private fun parseMoney(text: String?): Double? {

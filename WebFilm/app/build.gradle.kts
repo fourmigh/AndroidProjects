@@ -10,6 +10,18 @@ val keystoreProperties = Properties().apply {
     if (file.exists()) file.inputStream().use { load(it) }
 }
 
+// TMDb API Key 只使用 https://www.themoviedb.org/settings/api 页面中的
+// 「API 密钥（API Key）」字段（v3 auth，32 位十六进制）。
+// 不要使用「API 读访问令牌（API Read Access Token）」，那是 v4 Bearer Token，
+// 本工程通过 ?api_key=... 请求。
+//
+// 写入用户环境变量（任选其一，设置后需重启 Android Studio / 终端）：
+//   PowerShell:
+//     [Environment]::SetEnvironmentVariable('TMDB_API_KEY', '你的API密钥', 'User')
+//   CMD:
+//     setx TMDB_API_KEY "你的API密钥"
+//
+// 仅当前窗口临时生效：$env:TMDB_API_KEY = '你的API密钥'
 val tmdbApiKey = System.getenv("TMDB_API_KEY") ?: ""
 
 android {

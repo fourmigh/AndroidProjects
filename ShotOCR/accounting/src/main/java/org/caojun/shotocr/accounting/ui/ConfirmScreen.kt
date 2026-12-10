@@ -37,17 +37,29 @@ import org.caojun.shotocr.accounting.parsePaymentDate
 import org.caojun.shotocr.classification.repository.CategoryRepository
 import org.caojun.shotocr.classification.ui.CategorySelectField
 
+private fun billFieldsEqual(a: EditableReceipt, b: EditableReceipt): Boolean =
+    a.amount.trim() == b.amount.trim() &&
+        a.discount.trim() == b.discount.trim() &&
+        a.originalAmount.trim() == b.originalAmount.trim() &&
+        a.storeName.trim() == b.storeName.trim() &&
+        formatPaymentTime(a.paymentTime) == formatPaymentTime(b.paymentTime) &&
+        a.paymentMethod.trim() == b.paymentMethod.trim() &&
+        a.orderNumber.trim() == b.orderNumber.trim() &&
+        a.categoryId == b.categoryId
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun ConfirmScreen(
     receipt: EditableReceipt,
+    duplicateReceipt: EditableReceipt? = null,
     onSaved: (EditableReceipt) -> Unit = {},
     onCancel: () -> Unit = {},
     onDeleteScreenshot: () -> Unit = {},
     askDeleteOnCancel: Boolean = false,
     autoSuggestedCategoryId: String? = null,
     initialDeleteScreenshot: Boolean = false,
-    onRememberCorrection: (String) -> Unit = {}
+    onRememberCorrection: (String) -> Unit = {},
+    onOpenDuplicate: (EditableReceipt) -> Unit = {}
 ) {
     var amount by remember { mutableStateOf(receipt.amount) }
     var discount by remember { mutableStateOf(receipt.discount) }
@@ -399,12 +411,65 @@ fun ConfirmScreen(
             val hasPaymentTime = paymentTime.isNotBlank() &&
                 parsePaymentDate(paymentTime) != null &&
                 Regex("""\d{1,2}:\d{2}""").containsMatchIn(paymentTime)
+            val duplicateUnchanged = duplicateReceipt != null &&
+                billFieldsEqual(currentReceipt, duplicateReceipt)
             val saveEnabled = hasPaymentTime &&
-                (isAutoBatch || receipt.id <= 0 || currentReceipt != receipt)
+                (isAutoBatch || receipt.id <= 0 || currentReceipt != receipt) &&
+                !duplicateUnchanged
             val savedReceipt = if (isAutoBatch) {
                 currentReceipt.copy(origin = EditableReceipt.ORIGIN_REVIEWED)
             } else {
                 currentReceipt
+            }
+
+            if (duplicateReceipt != null) {
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (duplicateUnchanged) {
+                            MaterialTheme.colorScheme.errorContainer
+                        } else {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        }
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp)
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(
+                            text = stringResource(
+                                if (duplicateUnchanged) {
+                                    org.caojun.shotocr.accounting.R.string.duplicate_bill
+                                } else {
+                                    org.caojun.shotocr.accounting.R.string.duplicate_bill_modified
+                                }
+                            ),
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Text(
+                            text = stringResource(
+                                if (duplicateUnchanged) {
+                                    org.caojun.shotocr.accounting.R.string.duplicate_bill_hint
+                                } else {
+                                    org.caojun.shotocr.accounting.R.string.duplicate_bill_update_hint
+                                }
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (duplicateUnchanged) {
+                            TextButton(
+                                onClick = { onOpenDuplicate(duplicateReceipt) }
+                            ) {
+                                Text(
+                                    stringResource(
+                                        org.caojun.shotocr.accounting.R.string.view_existing_receipt
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             if (isAutoBatch) {

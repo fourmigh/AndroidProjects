@@ -1,5 +1,6 @@
 package org.caojun.shotocr.accounting.ui
 
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -20,6 +21,7 @@ import kotlinx.coroutines.withContext
 import org.caojun.shotocr.accounting.AccountingManager
 import org.caojun.shotocr.accounting.CorrectionHooks
 import org.caojun.shotocr.accounting.EditableReceipt
+import org.caojun.shotocr.accounting.data.toEditableReceipt
 import org.caojun.shotocr.classification.repository.CategoryRepository
 import org.caojun.shotocr.database.data.AppDatabase
 import org.caojun.shotocr.classification.repository.CategoryRuleRepository
@@ -156,22 +158,62 @@ class ConfirmActivity : ComponentActivity() {
                 origin = EditableReceipt.ORIGIN_MANUAL
             )
 
+            val duplicate = withContext(Dispatchers.IO) {
+                findDuplicate(receipt)
+            }
+            val editable = if (duplicate != null) {
+                receipt.copy(id = duplicate.id, categoryId = duplicate.categoryId)
+            } else {
+                receipt
+            }
+
             setContent {
                 MaterialTheme {
                     ConfirmScreen(
-                        receipt = receipt,
+                        receipt = editable,
+                        duplicateReceipt = duplicate,
                         onSaved = { savedReceipt -> handleSave(savedReceipt) },
                         onCancel = { finish() },
-                        onDeleteScreenshot = { deleteScreenshot(receipt.screenshotUri) },
-                        askDeleteOnCancel = receipt.screenshotUri != Uri.EMPTY,
+                        onDeleteScreenshot = { deleteScreenshot(editable.screenshotUri) },
+                        askDeleteOnCancel = editable.screenshotUri != Uri.EMPTY,
                         autoSuggestedCategoryId = suggestedCategoryId,
                         onRememberCorrection = { json ->
                             CorrectionHooks.remember?.invoke(rawText, json)
-                        }
+                        },
+                        onOpenDuplicate = { existing -> openExistingReceipt(existing.id) }
                     )
                 }
             }
         }
+    }
+
+    private suspend fun findDuplicate(receipt: EditableReceipt): EditableReceipt? {
+        val dao = AppDatabase.getInstance(this).receiptDao()
+        val excludeId = receipt.id.coerceAtLeast(-1L)
+        if (receipt.orderNumber.isNotBlank()) {
+            dao.getByOrderNumberExcludingId(
+                receipt.orderNumber,
+                receipt.sourceApp,
+                excludeId
+            )?.let { return it.toEditableReceipt() }
+        }
+        if (receipt.paymentTime.isNotBlank()) {
+            dao.getByPaymentTimeExcludingId(
+                receipt.paymentTime,
+                receipt.sourceApp,
+                excludeId
+            )?.let { return it.toEditableReceipt() }
+        }
+        return null
+    }
+
+    private fun openExistingReceipt(id: Long) {
+        startActivity(
+            Intent(this, ConfirmActivity::class.java).apply {
+                putExtra("receipt_id", id)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+        )
     }
 
     private fun handleSave(savedReceipt: EditableReceipt) {
@@ -185,17 +227,12 @@ class ConfirmActivity : ComponentActivity() {
                 return@launch
             }
             val duplicate = withContext(Dispatchers.IO) {
-                AppDatabase.getInstance(this@ConfirmActivity).receiptDao()
-                    .getByPaymentTimeExcludingId(
-                        savedReceipt.paymentTime,
-                        savedReceipt.sourceApp,
-                        savedReceipt.id.coerceAtLeast(-1L)
-                    )
+                findDuplicate(savedReceipt)
             }
             if (duplicate != null) {
                 Toast.makeText(
                     this@ConfirmActivity,
-                    org.caojun.shotocr.accounting.R.string.duplicate_payment_time,
+                    org.caojun.shotocr.accounting.R.string.duplicate_bill_save_block,
                     Toast.LENGTH_LONG
                 ).show()
                 return@launch

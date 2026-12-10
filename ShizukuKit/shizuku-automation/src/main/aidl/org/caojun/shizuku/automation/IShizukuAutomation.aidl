@@ -9,4 +9,5 @@ interface IShizukuAutomation {
     int swipe(int x1, int y1, int x2, int y2, int durationMs);
     int pressBack();
     String getForegroundPackage();
+    int setAccessibilityServiceEnabled(String component, boolean enabled);
 }

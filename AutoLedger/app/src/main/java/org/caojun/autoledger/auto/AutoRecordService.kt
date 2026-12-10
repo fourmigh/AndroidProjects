@@ -10,7 +10,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.SystemClock
-import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
@@ -26,24 +25,21 @@ import org.caojun.autoledger.R
 import org.caojun.shizuku.automation.ShizukuUiAutomation
 import org.caojun.shizuku.automation.ShizukuUiAutomationSession
 import org.caojun.shotocr.accounting.AccountingManager
-import org.caojun.shotocr.accounting.ui.ConfirmActivity
 import org.caojun.shotocr.classification.repository.CategoryRuleRepository
 
 /**
- * 纯 Shizuku 的即时自动记账：
- * 轮询前台包名，只在支付宝/微信前台时 dump 当前页面，
- * 页面文本命中支付成功/账单详情且含金额时，用规则解析并直接拉起确认页。
+ * Shizuku 即时自动记账：
+ * 轮询前台包名，只在支付宝前台时 dump 当前页面，
+ * 页面文本命中支付成功/账单详情且含金额时，用规则解析并拉起确认页。
  *
- * 不依赖无障碍服务，也不需要 OCR 或本地大模型。
+ * 微信账单是 WebView，uiautomator dump 读不到，交给 [WeChatBillAccessibilityService]。
+ * 不依赖 OCR 或本地大模型。
  */
 class AutoRecordService : LifecycleService() {
 
     companion object {
-        private const val TAG = "AutoLedger/Auto"
         private const val CHANNEL_MONITOR = "auto_record_monitor"
-        private const val CHANNEL_CONFIRM = "auto_record_confirm"
         private const val ID_MONITOR = 2001
-        private const val ID_CONFIRM = 2002
 
         private const val POLL_MS = 1500L
         private const val HOT_DUMP_MS = 1200L
@@ -93,6 +89,7 @@ class AutoRecordService : LifecycleService() {
         AccountingManager.init(applicationContext)
         CategoryRuleRepository.init(applicationContext)
         createChannels()
+        AutoRecordNotifier.createChannel(this)
         startForeground(ID_MONITOR, buildMonitorNotification(getString(R.string.auto_record_listening)))
     }
 
@@ -145,6 +142,12 @@ class AutoRecordService : LifecycleService() {
                 continue
             }
 
+            // 微信账单是 WebView，uiautomator dump 读不到，交给 WeChatBillAccessibilityService。
+            if (pkg == WECHAT) {
+                delay(POLL_MS)
+                continue
+            }
+
             val xml = session.dumpUi()
             if (xml.isNullOrBlank()) {
                 delay(HOT_DUMP_MS)
@@ -185,72 +188,11 @@ class AutoRecordService : LifecycleService() {
                 continue
             }
 
-            Diagnostics.log(
-                "auto_rule",
-                "amount" to ruleData.amount,
-                "original" to ruleData.originalAmount,
-                "discount" to ruleData.discount,
-                "store" to ruleData.storeName,
-                "time" to ruleData.paymentTime,
-                "order" to ruleData.orderNumber
-            )
-            postConfirmNotification(ruleData, rawText, labelOf(pkg))
+            val sourceApp = labelOf(pkg)
+            AutoRecordNotifier.handle(this, ruleData, rawText, sourceApp)
             updateMonitorNotification(getString(R.string.auto_record_listening))
             delay(HOT_DUMP_MS)
         }
-    }
-
-    private fun postConfirmNotification(
-        receiptData: RuleReceipt,
-        rawText: String,
-        sourceApp: String
-    ) {
-        val intent = Intent(this, ConfirmActivity::class.java).apply {
-            putExtra("screenshot_uri", "")
-            putExtra("raw_text", rawText)
-            putExtra("amount", receiptData.amount?.toString() ?: "")
-            putExtra("discount", receiptData.discount?.toString() ?: "")
-            putExtra("original_amount", receiptData.originalAmount?.toString() ?: "")
-            putExtra("store_name", receiptData.storeName ?: "")
-            putExtra("payment_time", receiptData.paymentTime ?: "")
-            putExtra("payment_method", receiptData.paymentMethod ?: "")
-            putExtra("order_number", receiptData.orderNumber ?: "")
-            putExtra("source_app", sourceApp)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        }
-        val pendingIntent = PendingIntent.getActivity(
-            this,
-            ID_CONFIRM,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val text = buildString {
-            append(getString(R.string.auto_record_confirm_text))
-            receiptData.amount?.let { append("  ¥$it") }
-            receiptData.storeName?.takeIf { it.isNotBlank() }?.let { append("  $it") }
-        }
-        val builder = NotificationCompat.Builder(this, CHANNEL_CONFIRM)
-            .setContentTitle(getString(R.string.auto_record_confirm_title))
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setSmallIcon(android.R.drawable.ic_menu_camera)
-            .setContentIntent(pendingIntent)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setCategory(NotificationCompat.CATEGORY_REMINDER)
-
-        // 前台服务直接拉起确认页，避免通知被系统压制时用户完全看不到结果。
-        runCatching {
-            startActivity(intent)
-        }.onFailure {
-            Diagnostics.warn("auto_start_confirm_failed", "error" to it.message)
-        }
-        getSystemService(NotificationManager::class.java).notify(ID_CONFIRM, builder.build())
-        Diagnostics.log(
-            "auto_confirm_posted",
-            "amount" to receiptData.amount,
-            "store" to receiptData.storeName,
-            "source" to sourceApp
-        )
     }
 
     private fun labelOf(pkg: String): String = runCatching {
@@ -275,15 +217,6 @@ class AutoRecordService : LifecycleService() {
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
                 description = getString(R.string.auto_record_channel_desc)
-            }
-        )
-        manager.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_CONFIRM,
-                getString(R.string.auto_record_confirm_channel_name),
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = getString(R.string.auto_record_confirm_channel_desc)
             }
         )
     }

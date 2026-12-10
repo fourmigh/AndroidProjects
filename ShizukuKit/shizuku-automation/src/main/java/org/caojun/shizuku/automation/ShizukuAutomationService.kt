@@ -94,6 +94,32 @@ class ShizukuAutomationService : IShizukuAutomation.Stub() {
         return null
     }
 
+    override fun setAccessibilityServiceEnabled(component: String, enabled: Boolean): Int {
+        if (component.isBlank()) return -1
+        val current = runShell("settings get secure enabled_accessibility_services")
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() && it != "null" }
+            ?: ""
+        val parts = current.split(':').filter { it.isNotBlank() && it != component }
+        val next = if (enabled) parts + component else parts
+        val list = next.joinToString(":")
+
+        var code = runCommand(
+            listOf("settings", "put", "secure", "enabled_accessibility_services", list)
+        )
+        if (code != 0) return code
+
+        if (enabled) {
+            code = runCommand(listOf("settings", "put", "secure", "accessibility_enabled", "1"))
+        } else if (next.isEmpty()) {
+            runCommand(listOf("settings", "put", "secure", "accessibility_enabled", "0"))
+            code = 0
+        }
+
+        Log.d(TAG, "accessibility $component enabled=$enabled list=$list exit=$code")
+        return code
+    }
+
     private fun runShell(command: String): String? {
         return try {
             val process = ProcessBuilder("sh", "-c", command)
