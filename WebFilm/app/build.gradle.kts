@@ -10,11 +10,7 @@ val keystoreProperties = Properties().apply {
     if (file.exists()) file.inputStream().use { load(it) }
 }
 
-val localProperties = Properties().apply {
-    val file = rootProject.file("local.properties")
-    if (file.exists()) file.inputStream().use { load(it) }
-}
-val tmdbApiKey = localProperties.getProperty("tmdb.apiKey", "")
+val tmdbApiKey = System.getenv("TMDB_API_KEY") ?: ""
 
 android {
     namespace = "org.caojun.webfilm"

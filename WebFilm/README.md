@@ -79,13 +79,17 @@ MovieDb/
 └── series/     # TMDb 系列查询、标题清洗、本地缓存
 ```
 
-TMDb 的 API key 放在 `WebFilm/local.properties`（已 gitignore），不要写进代码：
+TMDb 的 API Key 通过环境变量 `TMDB_API_KEY` 提供，不写进代码，也不放 `local.properties`：
 
-```properties
-tmdb.apiKey=你的API密钥
-```
-
-Gradle 读取后注入 `BuildConfig.TMDB_API_KEY`。
+1. 打开 <https://www.themoviedb.org/settings/api>（登录 TMDb 账号，进入 API 设置页）；
+2. 复制 **「API 密钥（API Key）」** 这一项（v3 auth，32 位十六进制）；
+   **不要**使用 **「API 读访问令牌（API Read Access Token）」**，那是 v4 Bearer Token，
+   本项目请求方式是 `?api_key=...`；
+3. 设置用户环境变量（只对之后新启动的进程生效）：
+   ```powershell
+   setx TMDB_API_KEY "你的API密钥"
+   ```
+4. 重启 Android Studio / 终端后构建，Gradle 读取该环境变量并注入 `BuildConfig.TMDB_API_KEY`。
 
 控件来自同级的独立工程 `../ComposeWidgets/`，通过 `projectDir` 引用：
 
