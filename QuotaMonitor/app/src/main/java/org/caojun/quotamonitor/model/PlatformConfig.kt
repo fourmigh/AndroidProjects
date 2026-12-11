@@ -13,6 +13,8 @@ data class MetricRule(
     val resetRegex: String? = null,
     /** 从指标名所在行向下看多少行 */
     val lookAhead: Int = 6,
+    /** 页面上的别名（如 Weekly 的别名 Week / 7-day），任一命中即可定位 */
+    val aliases: List<String> = emptyList(),
 )
 
 enum class MetricMode {
@@ -75,6 +77,15 @@ data class DetectedMetric(
     /** 示例值文本，用于在向导里展示（如 "29%"、"45,300 / 90,600"） */
     val sampleText: String,
     val resetHint: String? = null,
+)
+
+/**
+ * 最近一次扫描的页面摘要（解析诊断用；即使指标未匹配也能看到页面文本）。
+ */
+data class ScanSummary(
+    val title: String,
+    val url: String,
+    val lines: List<String>,
 )
 
 /**

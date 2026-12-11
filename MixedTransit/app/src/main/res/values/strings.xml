@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">混行</string>
+
+    <!-- 配置自检 -->
+    <string name="setup_title">高德 Key 配置自检</string>
+    <string name="setup_subtitle">先确认 Key 申请正确，再开始写业务代码</string>
+    <string name="setup_web_key">Web 服务 Key</string>
+    <string name="setup_android_key">Android 平台 Key</string>
+    <string name="setup_package">包名 Package</string>
+    <string name="setup_sha1">签名 SHA1</string>
+    <string name="setup_present">已配置</string>
+    <string name="setup_missing">未配置（请填入 local.properties）</string>
+    <string name="setup_action_check">用 Web Key 请求一次逆地理编码</string>
+    <string name="setup_action_map">显示地图并定位到上海</string>
+    <string name="setup_result_idle">尚未自检</string>
+    <string name="setup_result_running">请求中…</string>
+    <string name="setup_result_ok">成功：%1$s</string>
+    <string name="setup_result_failed">失败：%1$s</string>
+    <string name="setup_map_missing_key">未配置 Android Key，地图将白屏</string>
+
+    <!-- 隐私弹窗 -->
+    <string name="privacy_title">隐私保护提示</string>
+    <string name="privacy_message">本应用使用高德开放平台的地图与定位服务。首次启动需要向高德 SDK 告知隐私政策已展示并获得你的同意，否则地图将无法加载。\n\n仅在你发起路线查询和导航时才会获取位置信息。</string>
+    <string name="privacy_agree">同意并继续</string>
+    <string name="privacy_exit">退出</string>
+</resources>

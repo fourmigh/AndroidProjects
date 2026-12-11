@@ -306,14 +306,45 @@ fun PlatformEditScreen(
 
     if (showDiagnostics && existing != null) {
         val diagnostics = controller.diagnose(existing.id)
+        val summary = controller.scanSummary(existing.id)
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { showDiagnostics = false },
             title = { Text(stringResource(R.string.diagnostics_title)) },
             text = {
-                if (diagnostics.isEmpty()) {
+                if (diagnostics.isEmpty() && summary == null) {
                     Text(stringResource(R.string.diagnostics_empty))
                 } else {
                     Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                        summary?.let { info ->
+                            Text(
+                                stringResource(R.string.diagnostics_page_title, info.title),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = QuotaColors.current.textPrimary,
+                                fontSize = 11.sp,
+                            )
+                            Text(
+                                stringResource(R.string.diagnostics_page_url, info.url),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = QuotaColors.current.textSecondary,
+                                fontSize = 11.sp,
+                            )
+                            Text(
+                                stringResource(R.string.diagnostics_page_lines, minOf(info.lines.size, 50)),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = QuotaColors.current.textSecondary,
+                                fontSize = 11.sp,
+                            )
+                            info.lines.take(50).forEach { line ->
+                                Text(
+                                    line,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = QuotaColors.current.textSecondary,
+                                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                    fontSize = 10.sp,
+                                )
+                            }
+                            Spacer(Modifier.height(10.dp))
+                        }
                         diagnostics.forEach { diag ->
                             Text(
                                 stringResource(R.string.diagnostics_rule) + "： " + diag.label,

@@ -8,33 +8,36 @@
       "enabled": true,
       "loginKeywords": ["sign in", "log in"],
       "marketingKeywords": ["get started", "cheapest inference", "monthly subscription packages"],
-      "pageMarkerRegex": "(\\d+(?:\\.\\d+)?)\\s*%\\s*used",
-      "planNameRegex": "(?i)([A-Za-z][A-Za-z0-9 .+-]{1,24}?)\\s+usage\\s*[·•]||(?i)when\\s+your\\s+(.+?)\\s+usage\\s+resets",
+      "pageMarkerRegex": "(已用\\s*\\d+(?:\\.\\d+)?\\s*%|\\d+(?:\\.\\d+)?\\s*%\\s*used)",
+      "planNameRegex": "(?i)([A-Za-z][A-Za-z0-9 .+-]{1,24}?)\\s+\\d{1,2}月\\d{1,2}日||(?i)([A-Za-z][A-Za-z0-9 .+-]{1,24}?)\\s*已用||(?i)([A-Za-z][A-Za-z0-9 .+-]{1,24}?)\\s*订阅||(?i)([A-Za-z][A-Za-z0-9 .+-]{1,24}?)\\s+usage\\s*[·•]||(?i)when\\s+your\\s+(.+?)\\s+usage\\s+resets",
       "planLineRegex": null,
       "remainKey": null,
       "endKey": null,
-      "renewRegex": "(?i)renews?\\s+([A-Za-z]{3,9}\\.?\\s+\\d{1,2}(?:,\\s*\\d{4})?)",
+      "renewRegex": "(?i)(?:renews?\\s+([A-Za-z]{3,9}\\.?\\s+\\d{1,2}(?:,\\s*\\d{4})?)|(\\d{1,2}月\\d{1,2}日)\\s*续费|(\\d+天(?:\\d+小时)?)后?续费)",
       "metrics": [
         {
-          "label": "5-hour window",
+          "label": "5 小时窗口",
           "mode": "percent_inline",
-          "valueRegex": "(\\d+(?:\\.\\d+)?)\\s*%\\s*used",
-          "resetRegex": "(?i)resets?\\s+in\\s+\\S[^,;.\\n]*",
-          "lookAhead": 4
+          "valueRegex": null,
+          "resetRegex": "(?i)(resets?\\s+in\\s+\\S[^,;.\\n]*|\\d[^ \\n]*后重置)",
+          "lookAhead": 4,
+          "aliases": ["5小时窗口", "5小时窗口已用", "5 小时窗口已用", "5-hour window", "5-hour", "5h"]
         },
         {
-          "label": "Weekly",
+          "label": "每周",
           "mode": "percent_inline",
-          "valueRegex": "(\\d+(?:\\.\\d+)?)\\s*%\\s*used",
-          "resetRegex": "(?i)resets?\\s+in\\s+\\S[^,;.\\n]*",
-          "lookAhead": 4
+          "valueRegex": null,
+          "resetRegex": "(?i)(resets?\\s+in\\s+\\S[^,;.\\n]*|\\d[^ \\n]*后重置)",
+          "lookAhead": 4,
+          "aliases": ["每周额度", "每周额度已用", "Weekly", "Week", "7-day", "7 day"]
         },
         {
-          "label": "Monthly",
+          "label": "每月",
           "mode": "percent_inline",
-          "valueRegex": "(\\d+(?:\\.\\d+)?)\\s*%\\s*used",
-          "resetRegex": "(?i)resets?\\s+in\\s+\\S[^,;.\\n]*",
-          "lookAhead": 4
+          "valueRegex": null,
+          "resetRegex": "(?i)(resets?\\s+in\\s+\\S[^,;.\\n]*|\\d[^ \\n]*后重置)",
+          "lookAhead": 4,
+          "aliases": ["每月额度", "月度额度已用", "月度额度", "月度", "Monthly", "Month", "30-day", "30 day"]
         }
       ]
     },

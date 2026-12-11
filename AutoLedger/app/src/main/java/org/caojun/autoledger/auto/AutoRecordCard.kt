@@ -1,4 +1,4 @@
-package org.caojun.autoledger.auto
+﻿package org.caojun.autoledger.auto
 
 import android.content.Context
 import android.content.Intent
@@ -43,7 +43,7 @@ import org.caojun.apppicker.SelectedAppsStore
 import org.caojun.autoledger.R
 import org.caojun.autoledger.auto.batch.AlipayBatchService
 import org.caojun.autoledger.auto.batch.BatchImportStore
-import org.caojun.autoledger.wechat.WeChatBillAccessibilityService
+import org.caojun.autoledger.a11y.BillAccessibilityService
 import org.caojun.shizuku.automation.ShizukuUiAutomation
 import org.caojun.widgets.segmented.material3.SegmentedControl
 
@@ -56,7 +56,7 @@ fun AutoRecordCard(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var running by remember { mutableStateOf(AutoRecordService.isRunning(context)) }
-    var wechatEnabled by remember { mutableStateOf(isWeChatAccessibilityEnabled(context)) }
+    var wechatEnabled by remember { mutableStateOf(isBillAccessibilityEnabled(context)) }
     var batchRunning by remember { mutableStateOf(AlipayBatchService.isRunning(context)) }
     var showMonthPicker by remember { mutableStateOf(false) }
     var supportedApps by remember {
@@ -82,7 +82,7 @@ fun AutoRecordCard(
 
     LifecycleResumeEffect(Unit) {
         running = AutoRecordService.isRunning(context)
-        wechatEnabled = isWeChatAccessibilityEnabled(context)
+        wechatEnabled = isBillAccessibilityEnabled(context)
         batchRunning = AlipayBatchService.isRunning(context)
         supportedApps = SelectedAppsStore(context, AutoRecordService.PREFS_NAME)
             .load(AutoRecordService.DEFAULT_TARGETS)
@@ -163,7 +163,7 @@ fun AutoRecordCard(
                 }
             )
             Text(
-                text = stringResource(R.string.wechat_accessibility_title),
+                text = stringResource(R.string.bill_accessibility_title),
                 style = MaterialTheme.typography.bodyMedium
             )
             SegmentedControl(
@@ -175,7 +175,7 @@ fun AutoRecordCard(
                     } else {
                         scope.launch {
                             val component = "${context.packageName}/" +
-                                WeChatBillAccessibilityService::class.java.name
+                                BillAccessibilityService::class.java.name
                             val ok = runCatching {
                                 ShizukuUiAutomation(context).withSession { session ->
                                     session.setAccessibilityServiceEnabled(component, enable)
@@ -183,7 +183,7 @@ fun AutoRecordCard(
                             }.getOrNull() ?: false
                             if (ok) {
                                 delay(1000)
-                                wechatEnabled = isWeChatAccessibilityEnabled(context)
+                                wechatEnabled = isBillAccessibilityEnabled(context)
                                 if (wechatEnabled != enable) {
                                     openAccessibilitySettings(context)
                                 }
@@ -205,7 +205,7 @@ fun AutoRecordCard(
             )
             if (!wechatEnabled) {
                 Text(
-                    text = stringResource(R.string.wechat_accessibility_hint),
+                    text = stringResource(R.string.bill_accessibility_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error
                 )
@@ -270,7 +270,9 @@ fun AutoRecordCard(
                     OutlinedButton(
                         modifier = Modifier.weight(1f),
                         onClick = {
-                            if (!shizukuReady) {
+                            if (!ensureOverlay(context)) {
+                                // 先引导开启悬浮窗，避免批量被系统冻结。
+                            } else if (!shizukuReady) {
                                 Toast.makeText(
                                     context,
                                     R.string.alipay_batch_need_shizuku,
@@ -301,7 +303,9 @@ fun AutoRecordCard(
                     OutlinedButton(
                         modifier = Modifier.weight(1f),
                         onClick = {
-                            if (!shizukuReady) {
+                            if (!ensureOverlay(context)) {
+                                // 先引导开启悬浮窗，避免批量被系统冻结。
+                            } else if (!shizukuReady) {
                                 Toast.makeText(
                                     context,
                                     R.string.alipay_batch_need_shizuku,
@@ -359,7 +363,9 @@ fun AutoRecordCard(
                         TextButton(
                             modifier = Modifier.fillMaxWidth(),
                             onClick = {
-                                if (!isBatchSupported(selectedPkg)) {
+                                if (!ensureOverlay(context)) {
+                                    // 先引导开启悬浮窗，避免批量被系统冻结。
+                                } else if (!isBatchSupported(selectedPkg)) {
                                     Toast.makeText(
                                         context,
                                         context.getString(
@@ -400,6 +406,20 @@ fun AutoRecordCard(
     }
 }
 
+private fun ensureOverlay(context: Context): Boolean {
+    if (Settings.canDrawOverlays(context)) return true
+    runCatching {
+        context.startActivity(
+            Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                android.net.Uri.parse("package:${context.packageName}")
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }
+    Toast.makeText(context, R.string.alipay_batch_need_overlay, Toast.LENGTH_LONG).show()
+    return false
+}
+
 private fun openAccessibilitySettings(context: Context) {
     runCatching {
         context.startActivity(
@@ -409,12 +429,12 @@ private fun openAccessibilitySettings(context: Context) {
     }
 }
 
-private fun isWeChatAccessibilityEnabled(context: Context): Boolean {
+private fun isBillAccessibilityEnabled(context: Context): Boolean {
     val enabled = Settings.Secure.getString(
         context.contentResolver,
         Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
     ).orEmpty()
-    val component = "${context.packageName}/${WeChatBillAccessibilityService::class.java.name}"
+    val component = "${context.packageName}/${BillAccessibilityService::class.java.name}"
     return enabled.split(':').any { it.equals(component, ignoreCase = true) }
 }
 

@@ -2,6 +2,7 @@ package org.caojun.autoledger.auto.batch
 
 import java.time.YearMonth
 import kotlin.math.abs
+import org.caojun.autoledger.Diagnostics
 import org.caojun.autoledger.auto.UiBounds
 import org.caojun.autoledger.auto.UiNode
 
@@ -57,9 +58,32 @@ object AlipayBatchProfile {
     private val YEAR_MONTH_DASH = Regex("""(\d{4})[-/.](\d{1,2})(?!\d)""")
     private val MONTH_ONLY = Regex("""^(\d{1,2})\s*月(?:份)?(?:账单)?$""")
     private val MONTH_HEADING = Regex("""^(\d{1,2})\s*月(?:份)?(?:账单)?""")
+    private val ROW_FULL_DATE = Regex("""(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})""")
+    private val ROW_MONTH_DAY = Regex("""(?<![\d.])(\d{1,2})-(\d{1,2})(?![\d.])""")
+    private val ROW_MONTH_DAY_CN = Regex("""(\d{1,2})月(\d{1,2})日""")
+
+    /**
+     * 从账单列表行文本里取月份，用于判断是否已经滚出目标月。
+     * 支持 "12-09"、"12月11日"，不认 "11月-电费" 这类商户名。
+     */
+    fun rowMonth(text: String): Int? {
+        ROW_FULL_DATE.find(text)?.let {
+            val month = it.groupValues[2].toIntOrNull() ?: return@let
+            if (month in 1..12) return month
+        }
+        ROW_MONTH_DAY_CN.find(text)?.let {
+            val month = it.groupValues[1].toIntOrNull() ?: return@let
+            if (month in 1..12) return month
+        }
+        ROW_MONTH_DAY.find(text)?.let {
+            val month = it.groupValues[1].toIntOrNull() ?: return@let
+            if (month in 1..12) return month
+        }
+        return null
+    }
 
     fun findRows(root: UiNode, density: Float): List<BatchRow> {
-        val listBounds = findScrollable(root) ?: root.bounds ?: return emptyList()
+        val listBounds = root.bounds ?: findScrollable(root) ?: return emptyList()
         if (listBounds.width <= 0 || listBounds.height <= 0) return emptyList()
         if (isSummaryPage(root.allTexts().joinToString(" "))) return emptyList()
 
@@ -78,13 +102,19 @@ object AlipayBatchProfile {
         fun visit(node: UiNode) {
             val bounds = node.bounds
             if (bounds != null && bounds.width > 0 && bounds.height > 0 &&
-                listBounds.contains(bounds) && node.clickable
+                listBounds.contains(bounds) &&
+                (node.clickable || !node.contentDesc.isNullOrBlank())
             ) {
                 clickableNodes.add(node)
             }
             node.children.forEach(::visit)
         }
         visit(root)
+        Diagnostics.log(
+            "alipay_find_rows",
+            "clickable" to clickableNodes.size,
+            "texts" to root.allTexts().size
+        )
 
         for (node in clickableNodes) {
             val bounds = node.bounds ?: continue
@@ -185,8 +215,7 @@ object AlipayBatchProfile {
         return result
     }
 
-    internal fun parseMonth(text: String): YearMonth? {
-        YEAR_MONTH.find(text)?.let {
+    internal fun parseMonth(text: String): YearMonth? {        YEAR_MONTH.find(text)?.let {
             val year = it.groupValues[1].toIntOrNull() ?: return null
             val month = it.groupValues[2].toIntOrNull() ?: return null
             if (year in 2000..2100 && month in 1..12) return YearMonth.of(year, month)

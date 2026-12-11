@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <queries>
         <package android:name="moe.shizuku.privileged.api" />
@@ -19,6 +21,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTask"
             android:theme="@style/Theme.AutoLedger">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -38,16 +41,16 @@
             android:theme="@android:style/Theme.Material.Light.NoActionBar" />
 
         <service
-            android:name=".wechat.WeChatBillAccessibilityService"
+            android:name=".a11y.BillAccessibilityService"
             android:exported="true"
-            android:label="@string/wechat_accessibility_label"
+            android:label="@string/bill_accessibility_label"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />
             </intent-filter>
             <meta-data
                 android:name="android.accessibilityservice"
-                android:resource="@xml/wechat_bill_accessibility" />
+                android:resource="@xml/bill_accessibility" />
         </service>
 
         <service

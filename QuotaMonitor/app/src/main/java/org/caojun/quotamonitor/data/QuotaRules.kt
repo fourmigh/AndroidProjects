@@ -6,6 +6,7 @@ import org.caojun.quotamonitor.model.PlatformConfig
 import org.caojun.quotamonitor.model.QuotaItem
 import org.caojun.quotamonitor.model.QuotaSnapshot
 import org.caojun.quotamonitor.model.RuleDiagnostic
+import org.caojun.quotamonitor.model.ScanSummary
 import org.caojun.quotamonitor.model.Source
 import org.json.JSONArray
 import org.json.JSONObject
@@ -38,11 +39,6 @@ object QuotaRules {
 
         // 页面特征校验
         val joined = lines.joinToString("\n")
-        val marker = config.pageMarkerRegex?.takeIf { it.isNotBlank() }
-        if (marker != null) {
-            val re = runCatching { Regex(marker) }.getOrNull() ?: return null
-            if (!re.containsMatchIn(joined)) return null
-        }
 
         val items = LinkedHashMap<String, QuotaItem>()
         val chosen = mutableListOf<Candidate>()
@@ -59,9 +55,7 @@ object QuotaRules {
             for (i in 0 until bars.length()) {
                 val bar = bars.optJSONObject(i) ?: continue
                 val barLabel = bar.optString("label")
-                val rule = config.metrics.firstOrNull {
-                    labelsMatch(it.label, barLabel)
-                } ?: continue
+                val rule = config.metrics.firstOrNull { ruleMatches(it, barLabel) } ?: continue
                 val now = bar.optDouble("now", Double.NaN)
                 if (now.isNaN()) continue
                 val max = bar.optDouble("max", Double.NaN)
@@ -86,11 +80,13 @@ object QuotaRules {
             lines.firstOrNull { it.startsWith(key) && it.length <= 60 }
         }
 
-        // 续费日期（如 OpenCode 的 "Renews Dec 25"）→ “剩余 N天 · 结束于 YYYY-MM-DD”
-        val renewDate = config.renewRegex?.takeIf { it.isNotBlank() }
+        // 续费日期/时长（如 OpenCode 的 "Renews Dec 25"、"12月25日续费"、"13天18小时后续费"）
+        val renewText = config.renewRegex?.takeIf { it.isNotBlank() }
             ?.let { pattern -> runCatching { Regex(pattern) }.getOrNull()?.find(joined) }
-            ?.groupValues?.getOrNull(1)?.trim()
-            ?.let { parseRenewDate(it) }
+            ?.groupValues?.drop(1)
+            ?.firstOrNull { it.isNotBlank() }
+            ?.trim()
+        val renewDate = renewText?.let { parseRenewDate(it) }
 
         return QuotaSnapshot(
             planName = planName,
@@ -112,7 +108,24 @@ object QuotaRules {
         val cleaned = text.trim().replace(Regex("\\s+"), " ")
         if (cleaned.isEmpty()) return null
 
-        val monthDayFormats = listOf("MMM d", "M月d日")
+        // 时长形式："13天18小时"（续费倒计时），直接换算结束日期
+        Regex("""(\d+)天(?:(\d+)小时)?""").find(cleaned)?.let { m ->
+            val days = m.groupValues[1].toLongOrNull() ?: return@let
+            val end = today.plusDays(days)
+            return cleaned to end.toString()
+        }
+
+        // 中文日期："12月25日"
+        Regex("""(\d{1,2})月(\d{1,2})日""").find(cleaned)?.let { m ->
+            val month = m.groupValues[1].toIntOrNull() ?: return@let
+            val day = m.groupValues[2].toIntOrNull() ?: return@let
+            val monthDay = runCatching { MonthDay.of(month, day) }.getOrNull() ?: return@let
+            var date = monthDay.atYear(today.year)
+            if (date.isBefore(today)) date = monthDay.atYear(today.year + 1)
+            return daysUntil(today, date)
+        }
+
+        val monthDayFormats = listOf("MMM d")
         for (pattern in monthDayFormats) {
             val formatter = DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH)
             val monthDay = runCatching { MonthDay.parse(cleaned, formatter) }.getOrNull() ?: continue
@@ -175,6 +188,7 @@ object QuotaRules {
                     item = result.item.copy(label = c.item.label, resetHint = c.item.resetHint),
                     valueOffset = line - c.idx,
                     clean = c.clean,
+                    matchedLength = c.matchedLength,
                 )
             )
             lastLine = line
@@ -189,6 +203,8 @@ object QuotaRules {
         val item: QuotaItem,
         val valueOffset: Int,
         val clean: Boolean,
+        /** 命中的名称长度（主名称/别名中最长命中），越长越可信 */
+        val matchedLength: Int,
     ) {
         val valueLine: Int get() = idx + valueOffset
     }
@@ -204,7 +220,7 @@ object QuotaRules {
     ): Candidate? {
         if (rule.label.isBlank()) return null
         val indexes = lines.indices.filter { i ->
-            lines[i].length <= 100 && labelsMatch(rule.label, lines[i])
+            lines[i].length <= 100 && ruleMatches(rule, lines[i])
         }
         var bestClean: Candidate? = null
         var bestAny: Candidate? = null
@@ -213,13 +229,23 @@ object QuotaRules {
             val result = extractFromWindow(rule, window) ?: continue
             val offset = result.valueOffset
             val hasHeadingBetween = (1 until offset).any { k -> isHeadingLike(window[k]) }
-            val candidate = Candidate(rule, idx, result.item, offset, !hasHeadingBetween)
-            if (bestAny == null || offset < bestAny.valueOffset) bestAny = candidate
-            if (candidate.clean && (bestClean == null || offset < bestClean.valueOffset)) {
-                bestClean = candidate
-            }
+            val matchedLength = (listOf(rule.label) + rule.aliases)
+                .filter { labelsMatch(it, lines[idx]) }
+                .maxOfOrNull { it.replace(" ", "").length } ?: 0
+            val candidate = Candidate(rule, idx, result.item, offset, !hasHeadingBetween, matchedLength)
+            if (better(candidate, bestAny)) bestAny = candidate
+            if (candidate.clean && better(candidate, bestClean)) bestClean = candidate
         }
         return bestClean ?: bestAny
+    }
+
+    /** 更可信的候选：先比名称命中长度（越长越具体），再比距离数值的远近。 */
+    private fun better(candidate: Candidate, current: Candidate?): Boolean {
+        if (current == null) return true
+        if (candidate.matchedLength != current.matchedLength) {
+            return candidate.matchedLength > current.matchedLength
+        }
+        return candidate.valueOffset < current.valueOffset
     }
 
     /**
@@ -265,7 +291,10 @@ object QuotaRules {
                 val regex = rule.valueRegex?.takeIf { it.isNotBlank() }
                     ?.let { runCatching { Regex(it) }.getOrNull() }
                     ?: Regex("""(\d+(?:\.\d+)?)\s*%""")
-                val m = regex.find(windowText) ?: return null
+                // 兼容 "29% used" / "29%" / "used 29%" 等写法
+                val m = regex.find(windowText)
+                    ?: Regex("""(?i)used\D{0,8}(\d+(?:\.\d+)?)""").find(windowText)
+                    ?: return null
                 val raw = m.groupValues.getOrNull(1)?.takeIf { it.isNotBlank() }
                 val value = raw?.toDoubleOrNull() ?: m.value.toDoubleOrNull() ?: return null
                 WindowResult(
@@ -363,6 +392,16 @@ object QuotaRules {
         for (i in 0 until arr.length()) {
             arr.optString(i).takeIf { it.isNotBlank() }?.let { add(it) }
         }
+    }
+
+    /** 最近一次扫描的页面摘要（解析诊断用，指标未匹配时也能看到页面文本）。 */
+    fun scanSummary(scanJson: String): ScanSummary? {
+        val scan = runCatching { JSONObject(scanJson) }.getOrNull() ?: return null
+        return ScanSummary(
+            title = scan.optString("title", ""),
+            url = scan.optString("url", ""),
+            lines = parseLines(scan),
+        )
     }
 
     private fun detectPlanName(config: PlatformConfig, joined: String, lines: List<String>): String? {
@@ -508,7 +547,7 @@ object QuotaRules {
     /** 是否命中配置里的指标名（双向包含、忽略大小写与空格）。 */
     fun isKnownLabel(config: PlatformConfig, label: String): Boolean {
         if (label.isBlank()) return false
-        return config.metrics.any { labelsMatch(it.label, label) }
+        return config.metrics.any { ruleMatches(it, label) }
     }
 
     private fun labelsMatch(ruleLabel: String, text: String): Boolean {
@@ -520,9 +559,16 @@ object QuotaRules {
         return b.contains(a)
     }
 
-    /** DOM 精准数据优先，网络数据仅补充已知指标的项。 */
+    /** 指标规则（含别名）是否命中页面文本。 */
+    private fun ruleMatches(rule: MetricRule, text: String): Boolean =
+        labelsMatch(rule.label, text) || rule.aliases.any { labelsMatch(it, text) }
+
+    /** DOM 精准数据优先，网络数据仅补充已知指标的项（网络标签会归一到配置主名称）。 */
     fun merge(networkItems: List<QuotaItem>, dom: QuotaSnapshot?, config: PlatformConfig): QuotaSnapshot? {
-        val known = networkItems.filter { isKnownLabel(config, it.label) }
+        val known = networkItems.mapNotNull { net ->
+            val rule = config.metrics.firstOrNull { ruleMatches(it, net.label) } ?: return@mapNotNull null
+            net.copy(label = rule.label)
+        }
         if (dom == null) {
             if (known.isEmpty()) return null
             return QuotaSnapshot(items = known, source = Source.NETWORK)
@@ -531,8 +577,7 @@ object QuotaRules {
         val merged = LinkedHashMap<String, QuotaItem>()
         dom.items.forEach { merged.putIfAbsent(it.label, it) }
         known.forEach { net ->
-            val duplicate = merged.keys.any { labelsMatch(it, net.label) }
-            if (!duplicate && merged.size < 60) merged.putIfAbsent(net.label, net)
+            if (merged.size < 60) merged.putIfAbsent(net.label, net)
         }
         return dom.copy(items = merged.values.toList(), source = Source.DOM)
     }

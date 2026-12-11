@@ -49,16 +49,16 @@ class QuotaRuleEngineTest {
         val s = snap!!
         assertEquals(3, s.items.size)
 
-        val fiveHour = s.items.first { it.label == "5-hour window" }
+        val fiveHour = s.items.first { it.label == "5 小时窗口" }
         assertEquals(29.0, fiveHour.percent!!, 0.01)
         assertEquals("29", fiveHour.percentText)
         assertEquals("Resets in 2h 15m", fiveHour.resetHint)
 
-        val weekly = s.items.first { it.label == "Weekly" }
+        val weekly = s.items.first { it.label == "每周" }
         assertEquals(11.0, weekly.percent!!, 0.01)
         assertEquals("Resets in 6d 18h", weekly.resetHint)
 
-        val monthly = s.items.first { it.label == "Monthly" }
+        val monthly = s.items.first { it.label == "每月" }
         assertEquals(65.0, monthly.percent!!, 0.01)
         assertEquals("Resets in 16d 2h", monthly.resetHint)
 
@@ -341,7 +341,7 @@ class QuotaRuleEngineTest {
         )
         val merged = QuotaRules.merge(network, dom, cfg)!!
         assertEquals(Source.DOM, merged.source)
-        val fiveHour = merged.items.first { it.label == "5-hour window" }
+        val fiveHour = merged.items.first { it.label == "5 小时窗口" }
         assertEquals(29.0, fiveHour.percent!!, 0.01)
         assertEquals(3, merged.items.size)
     }
@@ -405,7 +405,7 @@ class QuotaRuleEngineTest {
             assertTrue(d.matchedIndex >= 0)
             assertNotNull(d.value)
         }
-        assertEquals("29%", diag.first { it.label == "5-hour window" }.value)
+        assertEquals("29%", diag.first { it.label == "5 小时窗口" }.value)
     }
 
     @Test
@@ -436,9 +436,9 @@ class QuotaRuleEngineTest {
         val snap = QuotaRules.parseDom(config("opencode"), scan)
         assertNotNull(snap)
         val s = snap!!
-        assertEquals(39.0, s.items.first { it.label == "5-hour window" }.percent!!, 0.01)
-        assertEquals(59.0, s.items.first { it.label == "Weekly" }.percent!!, 0.01)
-        assertEquals(89.0, s.items.first { it.label == "Monthly" }.percent!!, 0.01)
+        assertEquals(39.0, s.items.first { it.label == "5 小时窗口" }.percent!!, 0.01)
+        assertEquals(59.0, s.items.first { it.label == "每周" }.percent!!, 0.01)
+        assertEquals(89.0, s.items.first { it.label == "每月" }.percent!!, 0.01)
     }
 
     @Test
@@ -473,9 +473,9 @@ class QuotaRuleEngineTest {
         assertNotNull(snap)
         val s = snap!!
         assertEquals(3, s.items.size)
-        assertEquals(3.0, s.items.first { it.label == "5-hour window" }.percent!!, 0.01)
-        assertEquals(3.0, s.items.first { it.label == "Weekly" }.percent!!, 0.01)
-        assertEquals(35.0, s.items.first { it.label == "Monthly" }.percent!!, 0.01)
+        assertEquals(3.0, s.items.first { it.label == "5 小时窗口" }.percent!!, 0.01)
+        assertEquals(3.0, s.items.first { it.label == "每周" }.percent!!, 0.01)
+        assertEquals(35.0, s.items.first { it.label == "每月" }.percent!!, 0.01)
     }
 
     @Test
@@ -560,6 +560,123 @@ class QuotaRuleEngineTest {
         assertNotNull(volc)
         assertEquals("剩余时间", volc!!.remainKey)
         assertNull(PlatformStore.matchTemplate(defaults(), "https://unknown.example.com/usage"))
+    }
+
+    @Test
+    fun `template upgrade replaces legacy english metrics`() {
+        val template = defaults().first { it.id == "opencode" }
+        val legacy = listOf(
+            MetricRule(label = "5-hour window"),
+            MetricRule(label = "Weekly"),
+            MetricRule(label = "Monthly"),
+        )
+        val upgraded = PlatformStore.upgradeMetrics(legacy, template.metrics)
+        // 旧英文指标被整组替换为新的中文主名称（含英文别名）
+        assertEquals(template.metrics, upgraded)
+        assertTrue(upgraded.any { it.label == "每月" })
+
+        // 用户自定义的额外指标不应被覆盖
+        val custom = legacy + MetricRule(label = "自定义指标")
+        assertEquals(custom, PlatformStore.upgradeMetrics(custom, template.metrics))
+    }
+
+    @Test
+    fun `opencode new chinese go tab parses with renew duration`() {
+        val scan = """
+            {"url":"https://opencode.ai/console/wrk_01KVSWTVW2EVFFVW5E7GXR93Q6",
+             "title":"活动 | OpenCode Console","hasPassword":false,"loginLike":false,"bars":[],
+             "lines":["Go Plus 订阅","人人都用得起的编程模型 · 连接 Go","13天18小时后续费",
+                      "管理订阅","用量限制","用量 >",
+                      "5 小时窗口","已用 3%","2小时54分钟后重置",
+                      "每周","已用 24%","2天16小时后重置",
+                      "每月","已用 45%","13天18小时后重置",
+                      "Go","Go Plus · 你的套餐"]}
+        """.trimIndent()
+        val snap = QuotaRules.parseDom(config("opencode"), scan)
+        assertNotNull(snap)
+        val s = snap!!
+        assertEquals(3, s.items.size)
+        assertEquals(3.0, s.items.first { it.label == "5 小时窗口" }.percent!!, 0.01)
+        assertEquals(24.0, s.items.first { it.label == "每周" }.percent!!, 0.01)
+        assertEquals(45.0, s.items.first { it.label == "每月" }.percent!!, 0.01)
+        assertEquals("Go Plus", s.planName)
+        // 续费显示为时长：13天18小时（结束日期为今天 + 13 天）
+        assertEquals("13天18小时", s.remainText)
+        assertEquals(LocalDate.now().plusDays(13).toString(), s.endText)
+    }
+
+    @Test
+    fun `opencode new chinese activity tab parses with renewal date`() {
+        val scan = """
+            {"url":"https://opencode.ai/console/wrk_01KVSWTVW2EVFFVW5E7GXR93Q6",
+             "title":"活动 | OpenCode Console","hasPassword":false,"loginLike":false,"bars":[],
+             "lines":["活动 > 我的用量","我的用量",
+                      "查看你的请求、tokens 用量、费用和月度预算。","本月",
+                      "Go Plus 12月25日续费","管理",
+                      "5 小时窗口","已用 3%","2小时55分钟后重置",
+                      "每周","已用 24%","2天16小时后重置",
+                      "每月","已用 45%","13天18小时后重置",
+                      "余额","US$0.00","余额已用完"]}
+        """.trimIndent()
+        val snap = QuotaRules.parseDom(config("opencode"), scan)
+        assertNotNull(snap)
+        val s = snap!!
+        assertEquals(3, s.items.size)
+        assertEquals(3.0, s.items.first { it.label == "5 小时窗口" }.percent!!, 0.01)
+        assertEquals(24.0, s.items.first { it.label == "每周" }.percent!!, 0.01)
+        assertEquals(45.0, s.items.first { it.label == "每月" }.percent!!, 0.01)
+        assertEquals("Go Plus", s.planName)
+        // 日期形式：12月25日 → 结束于当年 12-25（若已过则次年）
+        val expected = QuotaRules.parseRenewDate("12月25日", LocalDate.now())
+        assertNotNull(expected)
+        assertEquals(expected!!.first, s.remainText)
+        assertEquals(expected.second, s.endText)
+    }
+
+    @Test
+    fun `renew parsing supports duration text`() {
+        val today = LocalDate.of(2026, 12, 11)
+        assertEquals("13天18小时" to "2026-12-24", QuotaRules.parseRenewDate("13天18小时", today))
+        assertEquals("14天" to "2026-12-25", QuotaRules.parseRenewDate("12月25日", today))
+    }
+
+    @Test
+    fun `metric aliases match renamed page labels`() {
+        // 页面把 Weekly 改成 7-day、Monthly 改成 30-day 时仍能识别
+        val scan = """
+            {"url":"https://opencode.ai/console","title":"","hasPassword":false,"loginLike":false,"bars":[],
+             "lines":["5-hour window","3% used","7-day","7% used","30-day","35% used"]}
+        """.trimIndent()
+        val snap = QuotaRules.parseDom(config("opencode"), scan)
+        assertNotNull(snap)
+        val s = snap!!
+        assertEquals(3, s.items.size)
+        assertEquals(3.0, s.items.first { it.label == "5 小时窗口" }.percent!!, 0.01)
+        assertEquals(7.0, s.items.first { it.label == "每周" }.percent!!, 0.01)
+        assertEquals(35.0, s.items.first { it.label == "每月" }.percent!!, 0.01)
+    }
+
+    @Test
+    fun `page marker mismatch does not reject parsing`() {
+        // 新版页面可能不再写 "% used"，pageMarker 失配也不应直接判定失败
+        val scan = """
+            {"url":"https://opencode.ai/console","title":"","hasPassword":false,"loginLike":false,"bars":[],
+             "lines":["5-hour window","used 3%","Weekly","used 7%","Monthly","used 35%"]}
+        """.trimIndent()
+        val snap = QuotaRules.parseDom(config("opencode"), scan)
+        assertNotNull(snap)
+        val s = snap!!
+        assertEquals(3, s.items.size)
+        assertEquals(3.0, s.items.first { it.label == "5 小时窗口" }.percent!!, 0.01)
+    }
+
+    @Test
+    fun `scan summary exposes page text even without matches`() {
+        val summary = QuotaRules.scanSummary(openCodeQuotaScan)
+        assertNotNull(summary)
+        assertEquals("Console", summary!!.title)
+        assertTrue(summary.lines.contains("Limits"))
+        assertTrue(summary.lines.size > 3)
     }
 
     @Test

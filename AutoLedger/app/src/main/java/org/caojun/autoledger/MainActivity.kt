@@ -21,11 +21,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,11 +55,14 @@ import org.caojun.shotocr.classification.repository.CategoryRepository
 import org.caojun.autoledger.auto.AutoRecordCard
 import org.caojun.autoledger.auto.AutoRecordService
 import org.caojun.autoledger.auto.PaymentAppHeuristics
+import org.caojun.autoledger.auto.batch.AlipayBatchService
 import org.caojun.autoledger.launch.ShizukuReturn
 
 private const val SHIZUKU_PERMISSION_REQUEST_CODE = 1001
 
 class MainActivity : ComponentActivity() {
+
+    private val batchResult = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -66,10 +71,24 @@ class MainActivity : ComponentActivity() {
         Diagnostics.init(this)
         AccountingManager.init(this)
         CategoryRepository.init(this)
+        if (savedInstanceState == null) {
+            batchResult.value = intent?.getStringExtra(AlipayBatchService.EXTRA_BATCH_RESULT)
+        }
         setContent {
             MaterialTheme {
-                MainScreen()
+                MainScreen(
+                    batchResult = batchResult.value,
+                    onDismissResult = { batchResult.value = null }
+                )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getStringExtra(AlipayBatchService.EXTRA_BATCH_RESULT)?.let {
+            batchResult.value = it
         }
     }
 
@@ -86,7 +105,10 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun MainScreen() {
+fun MainScreen(
+    batchResult: String? = null,
+    onDismissResult: () -> Unit = {}
+) {
     val context = LocalContext.current
     var shizukuState by remember { mutableStateOf(ShizukuLauncher.state(context)) }
     val shizukuReady = shizukuState == ShizukuState.READY
@@ -133,8 +155,7 @@ fun MainScreen() {
         }
     }
 
-    Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-        Column(
+    Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
@@ -248,5 +269,28 @@ fun MainScreen() {
                 Text(stringResource(R.string.supported_apps))
             }
         }
+    }
+
+    if (batchResult != null) {
+        AlertDialog(
+            onDismissRequest = onDismissResult,
+            title = { Text(stringResource(R.string.alipay_batch_result_title)) },
+            text = { Text(batchResult) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDismissResult()
+                        context.startActivity(Intent(context, BillListActivity::class.java))
+                    }
+                ) {
+                    Text(stringResource(R.string.view_records))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissResult) {
+                    Text(stringResource(R.string.alipay_batch_ok))
+                }
+            }
+        )
     }
 }

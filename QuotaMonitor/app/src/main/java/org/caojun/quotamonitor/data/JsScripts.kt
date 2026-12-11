@@ -76,10 +76,34 @@ object JsScripts {
 })();
 """
 
+    /** 页面加载后轻推一下：滚动到底再回顶，触发懒加载内容渲染（不阻塞扫描） */
+    val LOAD_NUDGE_SCRIPT: String = """
+(function(){
+  try {
+    var y = window.scrollY || 0;
+    window.scrollTo(0, (document.body ? document.body.scrollHeight : 10000));
+    setTimeout(function(){ try { window.scrollTo(0, y); } catch (e) {} }, 800);
+  } catch (e) {}
+  return 'ok';
+})()
+"""
+
     /** 页面加载完成后扫描 DOM（evaluateJavascript 执行，返回 JSON 字符串） */
     val DOM_SCAN_SCRIPT: String = """
 (function(){
   var res = { url: '', title: '', hasPassword: false, loginLike: false, bars: [], lines: [] };
+  var seen = {};
+  function addLines(text) {
+    if (!text) { return; }
+    var arr = String(text).split('\n');
+    for (var i = 0; i < arr.length && res.lines.length < 600; i++) {
+      var s = arr[i].trim();
+      if (!s || s.length > 140) { continue; }
+      if (seen[s]) { continue; }
+      seen[s] = true;
+      res.lines.push(s);
+    }
+  }
   try {
     res.url = location.href || '';
     res.title = document.title || '';
@@ -103,15 +127,20 @@ object JsScripts {
       }
       res.bars.push({ label: label, now: parseFloat(now), max: max ? parseFloat(max) : null });
     }
-    var text = document.body ? (document.body.innerText || '') : '';
-    var raw = text.split('\n');
-    var seen = {};
-    for (var j = 0; j < raw.length && res.lines.length < 600; j++) {
-      var s = raw[j].trim();
-      if (!s || s.length > 140) { continue; }
-      if (seen[s]) { continue; }
-      seen[s] = true;
-      res.lines.push(s);
+    // 1) 可见文本
+    addLines(document.body ? (document.body.innerText || '') : '');
+    // 2) 兜底：textContent 能包含 CSS 隐藏 / 未布局的 DOM 文本
+    addLines(document.body ? (document.body.textContent || '') : '');
+    // 3) 同源 iframe 内容
+    var frames = document.querySelectorAll('iframe');
+    for (var f = 0; f < frames.length; f++) {
+      try {
+        var doc = frames[f].contentDocument;
+        if (doc && doc.body) {
+          addLines(doc.body.innerText || '');
+          addLines(doc.body.textContent || '');
+        }
+      } catch (e) {}
     }
   } catch (e) {}
   try { AndroidBridge.onDomScan(JSON.stringify(res)); } catch (e) {}

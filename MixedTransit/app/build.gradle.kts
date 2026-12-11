@@ -1,0 +1,107 @@
+import java.util.Properties
+
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
+}
+
+val keystoreProperties = Properties().apply {
+    val file = rootProject.file("../keystore/keystore.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+
+// 高德 Key 从 local.properties 读取，不进 git（见 README「申请 Key」一节）
+//   amap.web.key=xxx       Web 服务 Key：算路 / POI / 逆地理编码
+//   amap.android.key=xxx   Android 平台 Key：地图 / 定位 / 搜索 SDK
+val localProps = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+val amapWebKey: String = localProps.getProperty("amap.web.key", "")
+val amapAndroidKey: String = localProps.getProperty("amap.android.key", "")
+
+android {
+    namespace = "org.caojun.mixedtransit"
+    compileSdk = libs.versions.compileSdk.get().toInt()
+
+    defaultConfig {
+        applicationId = "org.caojun.mixedtransit"
+        minSdk = libs.versions.minSdk.get().toInt()
+        targetSdk = libs.versions.targetSdk.get().toInt()
+        versionCode = 1
+        versionName = "0.1"
+
+        // 高德 Android SDK Key 通过 meta-data com.amap.api.v2.apikey 注入
+        manifestPlaceholders["amapKey"] = amapAndroidKey
+        // Web 服务 Key 注入 BuildConfig，供算路请求使用
+        buildConfigField("String", "AMAP_WEB_KEY", "\"$amapWebKey\"")
+
+        ndk {
+            // 工作区约定：只带 arm64-v8a
+            abiFilters += "arm64-v8a"
+        }
+    }
+
+    signingConfigs {
+        create("shared") {
+            storeFile = rootProject.file(
+                keystoreProperties.getProperty("storeFile", "../keystore/shared.p12")
+            )
+            storePassword = keystoreProperties.getProperty("storePassword", "android")
+            keyAlias = keystoreProperties.getProperty("keyAlias", "shared")
+            keyPassword = keystoreProperties.getProperty("keyPassword", "android")
+        }
+    }
+
+    buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("shared")
+        }
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("shared")
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.toVersion(libs.versions.javaVersion.get())
+        targetCompatibility = JavaVersion.toVersion(libs.versions.javaVersion.get())
+    }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+
+    packaging {
+        resources {
+            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        }
+    }
+}
+
+dependencies {
+    implementation(platform(libs.compose.bom))
+
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.bundles.compose.ui)
+
+    implementation(libs.kotlinx.coroutines.android)
+
+    // 3D 地图 + 定位 + 搜索（已包含 so，无需再手动拷 libs）
+    implementation(libs.amap.sdk)
+
+    debugImplementation(libs.compose.tooling)
+
+    testImplementation(libs.junit)
+    // 单元测试中 android.jar 的 org.json 是未实现的桩类，用真实实现替换
+    testImplementation(libs.org.json)
+}

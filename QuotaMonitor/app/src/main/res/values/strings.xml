@@ -59,6 +59,7 @@
     <string name="msg_page_load_failed">页面加载失败：%1$s</string>
     <string name="msg_network_error">网络错误</string>
     <string name="msg_quota_not_found">未识别到额度数据；请点「打开网页」登录并确认额度卡片后重试</string>
+    <string name="msg_page_changed">页面结构可能已改版，未能匹配到已配置指标；可点「重新识别」更新规则</string>
 
     <!-- 平台配置 -->
     <string name="settings_title">平台配置</string>
@@ -142,6 +143,9 @@
     <string name="action_diagnostics">解析详情</string>
     <string name="diagnostics_title">解析详情（最近一次扫描）</string>
     <string name="diagnostics_empty">暂无扫描数据：请先刷新仪表盘或打开网页后再查看</string>
+    <string name="diagnostics_page_title">页面标题：%1$s</string>
+    <string name="diagnostics_page_url">页面 URL：%1$s</string>
+    <string name="diagnostics_page_lines">扫描到的页面文本（前 %1$d 行）</string>
     <string name="diagnostics_rule">指标</string>
     <string name="diagnostics_matched">匹配行（第 %1$d 行）</string>
     <string name="diagnostics_window">匹配窗口</string>

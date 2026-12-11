@@ -44,6 +44,7 @@ OnDeviceOcr / OnDeviceTranslate / OnDeviceLlm（provider，模型与推理，独
 | `PlayerKit/` | 播放器库 | 独立播放器工程；`:player` 模块提供 Media3 播放、默认播放器设置、播放方式菜单、观看历史、视频缓存与离线下载 |
 | `ShizukuKit/` | 提权库 | 工作区级 Shizuku 公共层：`shizuku`（状态/权限网关 + `ShizukuLauncher` + UserService 宿主）、`shizuku-automation`（dump / 截图 / tap / swipe / 前台包名）、`shizuku-return`（`ShizukuReturnHost`：启动 Shizuku 后自动返回）、`waiting-overlay`（Android 15+ 后台启动豁免用的轻量悬浮窗）；被 ShotOCR / AutoOcrTask / ShizukuLedger / QuickSettings 引用，详见其 [README.md](ShizukuKit/README.md) |
 | `QuickSettings/` | 独立 App | 快捷设置：无线调试一键开关（Shizuku 一次性授权 `WRITE_SECURE_SETTINGS`，之后不依赖 Shizuku）、mDNS 显示 `adb connect` 端口与配对命令、30+ 常用设置项搜索直达 + 系统搜索兜底；详见其 [README.md](QuickSettings/README.md) |
+| `MixedTransit/` | 独立 App | 混行：同城混合出行规划（地铁/公交 + 首末段骑行；高德开放平台 Web API 算路 + 自研分段导航，无导航 SDK）；详见其 [README.md](MixedTransit/README.md) |
 | `keystore/` | 签名资产 | `shared.p12` + `keystore.properties`，各 App 共用同一证书（便于 debug / release 互相覆盖升级）；已 gitignore，不要提交 |
 | `install.bat` | 脚本 | 对工作区里的工程执行 gradle 安装到设备，支持 `release` / `clean` 参数 |
 | `download-models.bat` | 脚本 | `download-models <工程名>`：按工程内 `.url` 文件下载模型到对应位置，已存在则跳过，支持断点续传；`HF_MIRROR` 可指定 HuggingFace 镜像 |
@@ -114,6 +115,7 @@ project(":widgets-segmented-widgettheme").projectDir = file("../ComposeWidgets/s
    .\install.bat QuotaMonitor
    .\install.bat WebFilm
    .\install.bat QuickSettings
+   .\install.bat MixedTransit
    ```
 
 3. **独立构建**（每个工程是独立 Gradle 构建）：
@@ -160,4 +162,5 @@ project(":widgets-segmented-widgettheme").projectDir = file("../ComposeWidgets/s
 - [HowManyHanzi/README.md](HowManyHanzi/README.md) — 汉字识字量自测 App 的功能、离线数据管线与构建方式
 - [WebFilm/README.md](WebFilm/README.md) — 茶杯狐网页壳的功能、站点适配与构建方式
 - [ComposeWidgets/README.md](ComposeWidgets/README.md) — 独立 Compose 控件工程与配色约定
+- [MixedTransit/README.md](MixedTransit/README.md) — 混行：高德 Key 申请步骤、配置自检与混合出行方案设计
 - [PlayerKit/README.md](PlayerKit/README.md) — 独立播放器工程：Media3、默认播放器、观看历史

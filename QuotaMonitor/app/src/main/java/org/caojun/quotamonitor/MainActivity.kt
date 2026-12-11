@@ -78,6 +78,7 @@ private fun AppRoot(controller: QuotaController) {
                     controller = controller,
                     onOpenConsole = { screen = Screen.Console(it) },
                     onOpenSettings = { screen = Screen.Settings },
+                    onRecognize = { screen = Screen.Recognize(it) },
                 )
             }
 

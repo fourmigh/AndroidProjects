@@ -34,10 +34,10 @@ class PlatformStore(context: Context) {
         return upgraded
     }
 
-    /** 用内置模板覆盖“解析结构”字段；用户自定义的指标不受影响。 */
+    /** 用内置模板覆盖“解析结构”字段与指标规则；用户自定义的额外指标不受影响。 */
     private fun upgradeWithTemplate(config: PlatformConfig, template: PlatformConfig?): PlatformConfig {
         if (template == null) return config
-        return config.copy(
+        val structural = config.copy(
             planNameRegex = template.planNameRegex ?: config.planNameRegex,
             planLineRegex = template.planLineRegex ?: config.planLineRegex,
             pageMarkerRegex = template.pageMarkerRegex ?: config.pageMarkerRegex,
@@ -45,6 +45,7 @@ class PlatformStore(context: Context) {
             endKey = template.endKey ?: config.endKey,
             renewRegex = template.renewRegex ?: config.renewRegex,
         )
+        return structural.copy(metrics = upgradeMetrics(config.metrics, template.metrics))
     }
 
     fun saveAll(configs: List<PlatformConfig>) {
@@ -91,6 +92,25 @@ class PlatformStore(context: Context) {
             }
         }
 
+        /**
+         * 指标规则升级：如果现有指标都能对应到模板指标（按主名称或别名），
+         * 就用模板指标整组替换（获得新的主名称/别名/正则）；
+         * 若用户自己加过模板之外的指标，则保留原指标，避免误删。
+         */
+        fun upgradeMetrics(
+            current: List<MetricRule>,
+            template: List<MetricRule>,
+        ): List<MetricRule> {
+            if (current.isEmpty() || template.isEmpty()) return if (current.isEmpty()) template else current
+            val templateNames = template.flatMap { listOf(it.label) + it.aliases }
+            fun matches(name: String): Boolean = templateNames.any { t ->
+                t.replace(" ", "").contains(name.replace(" ", ""), ignoreCase = true) ||
+                    name.replace(" ", "").contains(t.replace(" ", ""), ignoreCase = true)
+            }
+            val allKnown = current.all { matches(it.label) }
+            return if (allKnown) template else current
+        }
+
         fun parseConfigs(arr: JSONArray): List<PlatformConfig> {
             val list = mutableListOf<PlatformConfig>()
             for (i in 0 until arr.length()) {
@@ -127,6 +147,7 @@ class PlatformStore(context: Context) {
                         valueRegex = o.optStringOrNull("valueRegex"),
                         resetRegex = o.optStringOrNull("resetRegex"),
                         lookAhead = o.optInt("lookAhead", 6).coerceIn(1, 20),
+                        aliases = o.optStringList("aliases"),
                     )
                 )
             }
@@ -154,6 +175,7 @@ class PlatformStore(context: Context) {
                         put("valueRegex", m.valueRegex ?: JSONObject.NULL)
                         put("resetRegex", m.resetRegex ?: JSONObject.NULL)
                         put("lookAhead", m.lookAhead)
+                        put("aliases", JSONArray(m.aliases))
                     })
                 }
             })

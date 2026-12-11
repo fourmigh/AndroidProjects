@@ -15,11 +15,31 @@ import kotlin.concurrent.thread
  */
 class ShizukuAutomationService : IShizukuAutomation.Stub() {
 
+    init {
+        cleanupOldInstances()
+    }
+
+    private fun cleanupOldInstances() {
+        val myPid = android.os.Process.myPid()
+        runCatching {
+            val process = ProcessBuilder(
+                "sh",
+                "-c",
+                "for pid in \$(ps -A | grep 'org.caojun.autoledger:shizukuautomatio' | awk '{print \$2}'); " +
+                    "do [ \"\$pid\" != \"$myPid\" ] && kill -9 \"\$pid\"; done"
+            ).redirectErrorStream(true).start()
+            process.waitFor(3, TimeUnit.SECONDS)
+            Log.i(TAG, "cleanup old instances, myPid=$myPid")
+        }.onFailure { Log.w(TAG, "cleanup old instances failed", it) }
+    }
+
     override fun dumpUi(out: ParcelFileDescriptor): Int {
         val started = SystemClock.elapsedRealtime()
         val path = "/data/local/tmp/shizuku_ui_${System.nanoTime()}.xml"
         val file = File(path)
-        val code = runCommand(listOf("uiautomator", "dump", path))
+        val code = runCommand(
+            listOf("timeout", "-s", "KILL", "8", "uiautomator", "dump", path)
+        )
         if (code != 0) {
             Log.w(TAG, "dumpUi failed: exit=$code elapsedMs=${SystemClock.elapsedRealtime() - started}")
             file.delete()
@@ -52,7 +72,7 @@ class ShizukuAutomationService : IShizukuAutomation.Stub() {
             }
             val finished = process.waitFor(TIMEOUT_MS, TimeUnit.MILLISECONDS)
             if (!finished) {
-                process.destroy()
+                process.destroyForcibly()
             }
             drain.join(500)
             val exit = if (finished) process.exitValue() else -1
@@ -80,7 +100,7 @@ class ShizukuAutomationService : IShizukuAutomation.Stub() {
 
     override fun getForegroundPackage(): String? {
         val output = runShell(
-            "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | head -n 4"
+            "timeout 5 dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | head -n 4"
         )
         if (output.isNullOrBlank()) return null
         for (line in output.lineSequence()) {
@@ -127,7 +147,7 @@ class ShizukuAutomationService : IShizukuAutomation.Stub() {
                 .start()
             val output = process.inputStream.bufferedReader().use { it.readText() }
             val finished = process.waitFor(TIMEOUT_MS, TimeUnit.MILLISECONDS)
-            if (!finished) process.destroy()
+            if (!finished) process.destroyForcibly()
             output
         } catch (t: Throwable) {
             Log.w(TAG, "shell error: $command", t)
@@ -144,7 +164,7 @@ class ShizukuAutomationService : IShizukuAutomation.Stub() {
             }
             val finished = process.waitFor(TIMEOUT_MS, TimeUnit.MILLISECONDS)
             if (!finished) {
-                process.destroy()
+                process.destroyForcibly()
                 Log.w(TAG, "command timeout: $name")
             }
             drain.join(500)

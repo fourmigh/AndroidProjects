@@ -35,6 +35,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -71,6 +72,7 @@ fun DashboardScreen(
     controller: QuotaController,
     onOpenConsole: (String) -> Unit,
     onOpenSettings: () -> Unit,
+    onRecognize: (String) -> Unit,
 ) {
     val enabled = controller.configs.filter { it.enabled }
     Scaffold(
@@ -156,6 +158,7 @@ fun DashboardScreen(
                         state = controller.states[config.id] ?: PlatformState(),
                         onRefresh = { controller.refresh(config.id) },
                         onOpenConsole = { onOpenConsole(config.id) },
+                        onRecognize = { onRecognize(config.id) },
                     )
                 }
             }
@@ -171,6 +174,7 @@ private fun PlatformCard(
     state: PlatformState,
     onRefresh: () -> Unit,
     onOpenConsole: () -> Unit,
+    onRecognize: () -> Unit,
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -322,6 +326,11 @@ private fun PlatformCard(
                             },
                         ),
                     )
+                }
+            }
+            if (state.status == SyncStatus.ERROR) {
+                TextButton(onClick = onRecognize) {
+                    Text(stringResource(R.string.action_recognize), color = QuotaColors.current.accent)
                 }
             }
         }

@@ -248,6 +248,10 @@ class QuotaController(private val context: Context) {
         return QuotaRules.diagnose(config, scan)
     }
 
+    /** 最近一次扫描的页面摘要（标题 / URL / 文本行）。 */
+    fun scanSummary(id: String): org.caojun.quotamonitor.model.ScanSummary? =
+        scanJson(id)?.let { QuotaRules.scanSummary(it) }
+
     fun draftScanJson(): String? = scanJson(DRAFT_ID)
 
     /** 某平台最近一次加载到的网页标题。 */
@@ -382,6 +386,7 @@ class QuotaController(private val context: Context) {
         override fun onPageFinished(view: WebView?, url: String?) {
             super.onPageFinished(view, url)
             val s = sessions[id] ?: return
+            scheduleNudge(id, s.gen, NUDGE_DELAY_MS)
             scheduleScan(id, s.gen, FIRST_SCAN_DELAY_MS)
         }
 
@@ -433,6 +438,15 @@ class QuotaController(private val context: Context) {
     }
 
     // ------------------------------------------------------------ 提取流水线
+
+    private fun scheduleNudge(id: String, gen: Int, delayMs: Long) {
+        scope.launch {
+            delay(delayMs)
+            val s = sessions[id] ?: return@launch
+            if (s.gen != gen) return@launch
+            webViews[id]?.evaluateJavascript(JsScripts.LOAD_NUDGE_SCRIPT, null)
+        }
+    }
 
     private fun scheduleScan(id: String, gen: Int, delayMs: Long) {
         scope.launch {
@@ -543,8 +557,12 @@ class QuotaController(private val context: Context) {
         }
 
         val url = s.scanUrl.ifBlank { webViews[id]?.url ?: "" }
-        val looksLogin = QuotaRules.looksLikeLogin(config, url, s.scanHasPassword, s.scanLoginLike, s.scanLines) ||
-            QuotaRules.looksLikeMarketing(config, s.scanLines)
+        val quotaHints = QUOTA_HINT_REGEX.containsMatchIn(s.scanLines.joinToString("\n"))
+        val explicitLogin = s.scanHasPassword || LOGIN_URL_REGEX.containsMatchIn(url)
+        val marketingPage = QuotaRules.looksLikeMarketing(config, s.scanLines)
+        // 只有明确登录页 / 营销页 / 无额度特征且页面像登录页时才判“需登录”；
+        // 页面明明有额度数字却解析失败 → 提示“页面可能已改版”，不再误报需登录。
+        val looksLogin = explicitLogin || marketingPage || (!quotaHints && s.scanLoginLike)
 
         states[id] = if (looksLogin) {
             st.copy(
@@ -555,7 +573,9 @@ class QuotaController(private val context: Context) {
         } else {
             st.copy(
                 status = SyncStatus.ERROR,
-                message = context.getString(R.string.msg_quota_not_found),
+                message = context.getString(
+                    if (quotaHints) R.string.msg_page_changed else R.string.msg_quota_not_found,
+                ),
                 progress = -1,
             )
         }
@@ -567,6 +587,9 @@ class QuotaController(private val context: Context) {
         const val FIRST_SCAN_DELAY_MS = 3_500L
         const val RETRY_SCAN_DELAY_MS = 5_000L
         const val MAX_SCAN_RETRY = 3
+        const val NUDGE_DELAY_MS = 1_200L
+        val LOGIN_URL_REGEX = Regex("(?i)(login|signin|sign-in|/auth|oauth)")
+        val QUOTA_HINT_REGEX = Regex("(?i)(\\d+(?:\\.\\d+)?\\s*%|used|limit|quota|remaining|额度|限额|用量)")
     }
 }
 
@@ -591,6 +614,7 @@ private fun configToJson(config: PlatformConfig): JSONObject = JSONObject().appl
                 put("valueRegex", m.valueRegex ?: JSONObject.NULL)
                 put("resetRegex", m.resetRegex ?: JSONObject.NULL)
                 put("lookAhead", m.lookAhead)
+                put("aliases", JSONArray(m.aliases))
             })
         }
     })
