@@ -17,6 +17,12 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // SPAKE2（ADB 无线调试配对）只发布在 JitPack。
+        maven("https://jitpack.io") {
+            content {
+                includeGroup("com.github.MuntashirAkon.spake2-java")
+            }
+        }
     }
 }
 

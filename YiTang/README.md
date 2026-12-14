@@ -1,0 +1,596 @@
+# 混行 YiTang
+
+> 同城混合出行规划 App：**地铁/公交 + 首末段骑行**，一个 App 里查出多模式路线并分段导航。
+>
+> 高德开放平台只提供「单模式」算路接口（驾车 / 公交 / 步行 / 骑行各算各的），
+> 没有现成的「地铁+骑行」联合算路接口，所以本项目的**核心价值在自己拼方案**：
+
+```
+transit(O, D)                     高德公交算路，自带首末段步行
+  ├─ 首段步行 O → 上车站   ──替换──► ride(O, 地铁站出入口)
+  ├─ 末段步行 下车站 → D   ──替换──► ride(地铁站出入口, D)
+  └─ 生成 4 个变体 → 按等效时间评分 → 去重 → 返回 3~5 条方案
+```
+
+| 阶段 | 状态 |
+|---|---|
+| 1. 高德 Key 申请与配置自检 | ✅ 两个 Key 已申请并实测通过，字段结构见第六节 |
+| 2. Web API 客户端 + 公交/骑行响应解析 | ✅ 解析层测试全绿，字段结构见第六节 |
+| 3. 混合方案生成、替换规则、评分、去重 | ✅ 98 个测试全绿（含 12 个真实网络集成测试） |
+| 4. 起终点选择 / 方案列表 / 地图分段渲染 | ⬜ 当前阶段 |
+| 5. 分段导航（骑行步行轻量导航 + 地铁乘车引导） | ⬜ |
+
+技术栈：Kotlin + Compose，版本与工作区 `QuotaMonitor` 对齐
+（AGP 9.4.1 / Kotlin 2.2.10 / compileSdk 37 / minSdk 26 / Compose BOM 2026.09），
+签名复用 `keystore/shared.p12`，只打包 `arm64-v8a`。
+
+---
+
+# 一、去哪个网页申请什么
+
+## 0. 一张表总览
+
+| # | 去哪 | 做什么 | 产出 | 填到哪 |
+|---|---|---|---|---|
+| 1 | [lbs.amap.com](https://lbs.amap.com/) → 右上「注册」 | 注册高德开放平台账号（支持手机号 / 淘宝 / 支付宝） | 账号 | — |
+| 2 | [console.amap.com/dev/user/permission](https://console.amap.com/dev/user/permission) | **个人开发者实名认证**（未认证时创建 Key 会被拦） | 认证状态 | — |
+| 3 | [console.amap.com/dev/key/app](https://console.amap.com/dev/key/app) →「创建新应用」 | 建一个应用，名字填 `混行` | 应用容器 | — |
+| 4 | 同上 →「添加 Key」，服务选 **Web服务** | 申请 **Web 服务 Key** | 32 位 Key | `local.properties` → `amap.web.key` |
+| 5 | 同上 →「添加 Key」，服务选 **Android平台SDK** | 申请 **Android 平台 Key**（要填 SHA1 + 包名） | 32 位 Key | `local.properties` → `amap.android.key` |
+| 6 | 本机 keytool（命令见下） | 取签名证书 SHA1 | SHA1 | 申请 Android Key 时填入 |
+
+**为什么是两个 Key**：Web 服务 Key 走 HTTP 接口（算路、POI、逆地理），按服务类型区分；
+Android Key 绑定「包名 + SHA1」给 SDK 用（地图、定位、搜索）。两者不能混用，
+用错会报 `INVALID_USER_SCODE` 或 `USERKEY_PLAT_NOMATCH`。
+
+> 高德规定 **1 个 Key 只能用于 1 个应用**。本工程包名固定为 `org.caojun.yitang`，
+> 如果之后拆多个 App，要为每个包名单独建 Key。
+
+## 1. 注册账号
+
+打开 <https://lbs.amap.com/>，右上角「注册」，用手机号注册即可。
+
+## 2. 个人开发者实名认证（容易被漏掉）
+
+<https://console.amap.com/dev/user/permission>
+
+未认证时，控制台创建 Key 会提示需要先认证。个人实名认证走支付宝 / 人脸，
+几分钟能完成。认证后个人开发者可以拿到各接口的免费日配额（配额在
+[控制台-流量分析-配额管理](https://console.amap.com/dev/flow/manage) 查看）。
+
+## 3. 创建应用
+
+<https://console.amap.com/dev/key/app> → 左上「创建新应用」→ 应用名填 **混行** → 提交。
+
+## 4. 申请 Web 服务 Key
+
+同一页面，应用右侧「添加 Key」：
+
+- **Key 名称**：`mixedtransit-web`
+- **服务平台**：选 **Web 服务**（不是 Android 平台）
+- 提交后得到 32 位 Key，这就是 `amap.web.key`。
+
+用于的接口（后续阶段会用到）：
+
+| 接口 | 文档 | 用途 |
+|---|---|---|
+| `v5/direction/transit/integrated` | [路径规划2.0](https://lbs.amap.com/api/webservice/guide/api/newroute) | 公交/地铁方案，含 `segments` 分段、`duration`（**含等车**）、`transit_fee` |
+| `v5/direction/bicycling` | 同上 | 首末段骑行接驳 |
+| `v5/direction/walking` | 同上 | 步行兜底方案 |
+| `v3/place/around` | [搜索POI](https://lbs.amap.com/api/webservice/guide/api-advanced/search) | 找地铁站：`types=150500`；**地铁站出入口 `types=150501`** |
+| `v3/geocode/regeo` | [地理/逆地理编码](https://lbs.amap.com/api/webservice/guide/api/georegeo) | 坐标转地址、拿城市 citycode |
+
+## 5. 申请 Android 平台 Key
+
+同页面再次「添加 Key」：
+
+- **Key 名称**：`mixedtransit-android`
+- **服务平台**：选 **Android平台SDK**
+- **Package**：`org.caojun.yitang`
+- **发布版安全码 SHA1** 和 **调试版安全码 SHA1**：都填下面这一串
+- 勾选服务条款 → 提交。
+
+### SHA1 怎么取（本工程已经帮你取好了）
+
+工作区所有 App 共用 `keystore/shared.p12`，debug 与 release 指向同一证书，
+所以**调试版和发布版 SHA1 是同一个值**：
+
+```
+BC:13:42:65:36:A5:B9:15:0D:FB:5F:E4:D8:31:4D:75:B9:A7:72:6C
+```
+
+如果换了证书，自己重新取一次：
+
+```powershell
+keytool -list -v -keystore keystore\shared.p12 -alias shared -storepass android -storetype PKCS12
+```
+
+输出里的 `SHA1:` 一栏即是要填的值（`-storepass android` 是 `keystore/keystore.properties`
+里的密码，该文件已 gitignore，不会泄露）。
+
+> 如果你用的是 Android Studio 默认 debug 证书，SHA1 在
+> `C:\Users\<你>\.android\debug.keystore`，密码默认 `android`，
+> 那种 Key 只能给 debug 包用，**不能**填到本工程（本工程签名不是默认 debug 证书）。
+
+## 6. 把 Key 填进 `local.properties`
+
+`local.properties` 已被根 `.gitignore` 忽略，Key 不会进 git。打开
+`YiTang/local.properties`（没有就新建），追加两行：
+
+```properties
+sdk.dir=E\:\\Android\\Sdk
+
+amap.web.key=你的Web服务Key
+amap.android.key=你的Android平台Key
+```
+
+`app/build.gradle.kts` 会读取它们：
+
+- `amap.android.key` → 通过 `manifestPlaceholders` 注入
+  `AndroidManifest.xml` 的 `<meta-data android:name="com.amap.api.v2.apikey">`
+- `amap.web.key` → 注入 `BuildConfig.AMAP_WEB_KEY`
+
+> 换机器或重新 clone 后 `local.properties` 不在，要重新填一遍（这是预期行为）。
+
+---
+
+# 二、验证 Key 是否申请对了
+
+```powershell
+cd YiTang
+.\gradlew.bat :app:assembleDebug
+```
+
+安装到 arm64 真机后打开「混行」，首页会显示四行自检状态：
+
+| 自检项 | 通过标准 |
+|---|---|
+| Web 服务 Key | 绿点 `OK` |
+| Android 平台 Key | 绿点 `OK` |
+| 包名 Package | 显示 `org.caojun.yitang` |
+| 签名 SHA1 | 与上面那串一致 |
+
+然后点 **「用 Web Key 请求一次逆地理编码」**（打的是上海人民广场）：
+
+- 返回 `HTTP 200 · status=1 · 上海市黄浦区人民广场…` → **Web Key 正确**
+- 返回 `status=0 · info=INVALID_USER_KEY` → Key 填错或没选「Web服务」类型
+- 返回 `status=0 · info=USERKEY_PLAT_NOMATCH` → 服务平台类型选错了
+- 返回 `status=0 · info=DAILY_QUERY_OVER_LIMIT` → 当日配额用尽
+- 返回 `status=0 · info=USERKEY_PLAT_NOMATCH` 或 `INVALID_USER_SCODE` → 见下方排错表
+
+再点 **「申请定位与通知权限」**、同意隐私弹窗后，页面下方会显示地图：
+
+- **地图能渲染出上海人民广场** → **Android Key 正确**（Key 错时地图白屏）
+- 定位蓝点出现 → 定位权限与 SDK 正常
+
+## 常见错误码
+
+| info / 现象 | 原因 | 处理 |
+|---|---|---|
+| `INVALID_USER_KEY` | Key 不存在或抄错 | 对照控制台重新复制 |
+| `USERKEY_PLAT_NOMATCH` | 用 Android Key 打 Web 接口（或反过来） | 换成对应类型的 Key |
+| `INVALID_USER_SCODE` | SHA1 / 包名与申请时不一致 | 确认填的是 `shared.p12` 的 SHA1、包名是 `org.caojun.yitang` |
+| `DAILY_QUERY_OVER_LIMIT` | 当日配额用尽 | 看 [配额管理](https://console.amap.com/dev/flow/manage)，个人免费额度有限，**组合方案一次搜索要 10~30 次调用，必须做缓存与预筛** |
+| 地图白屏、无任何报错 | 隐私合规接口没调用，或 Android Key 错 | 首次启动必须同意隐私弹窗；再核对 Key |
+| `MISSING_USER_APPKEY` | manifest meta-data 没注入 | 确认 `local.properties` 里 key 名是 `amap.android.key`，且改完要重新 build |
+| so 报错 / 只支持 arm64 | 本工程 `abiFilters` 只带 arm64-v8a | 用 arm64 真机，x86 模拟器跑不了（工作区约定） |
+
+---
+
+# 三、相关文档链接
+
+| 内容 | 链接 |
+|---|---|
+| 控制台（应用 / Key / 配额） | <https://console.amap.com/dev/key/app> |
+| 个人开发者认证 | <https://console.amap.com/dev/user/permission> |
+| 流量与配额查询 | <https://console.amap.com/dev/flow/manage> |
+| Android 地图 SDK · 获取 Key | <https://lbs.amap.com/api/android-sdk/guide/create-project/get-key> |
+| Android 地图 SDK · Gradle 集成 | <https://lbs.amap.com/api/android-sdk/guide/create-project/android-studio-create-project> |
+| Android 地图 SDK · 隐私合规 / 混淆规则 | <https://lbs.amap.com/api/android-sdk/guide/create-project/dev-attention> |
+| Web 服务 · 路径规划 2.0（公交/骑行/步行） | <https://lbs.amap.com/api/webservice/guide/api/newroute> |
+| Web 服务 · 搜索 POI（找地铁站） | <https://lbs.amap.com/api/webservice/guide/api-advanced/search> |
+| Android URI API（可选：分段调起高德 App） | <https://lbs.amap.com/api/uri-api/guide/travel/route> |
+| 隐私权政策 | <https://lbs.amap.com/home/privacy> |
+
+依赖坐标（已在 `gradle/libs.versions.toml` 固定版本，来自 Maven Central）：
+
+```kotlin
+implementation("com.amap.api:3dmap-location-search:11.3.100_loc11.3.101_sea9.8.1")
+```
+
+该合并包**同时包含 3D 地图 + 定位 + 搜索**，自带 so，不需要手动下载 jar/aar 拷进 `libs/`。
+不要与 `com.amap.api:navi`（导航 SDK）同时引入——本项目第一版用自研轻量导航，不引导航 SDK。
+
+---
+
+# 四、构建与运行
+
+```powershell
+cd YiTang
+.\gradlew.bat :app:assembleDebug     # 构建
+.\gradlew.bat :app:testDebugUnitTest # 单元测试
+```
+
+或用工作区脚本：`..\install.bat YiTang`
+
+> APK 只带 `arm64-v8a`，x86 模拟器无法运行。
+
+---
+
+# 五、合规与限制（重要）
+
+1. **只用开放平台 API**，不抓包、不逆向高德地图 App 的私有接口。
+2. **Web Key 放在客户端理论上可被反编译提取**。个人自用可接受；
+   若要分发 APK 或开源，改成自建轻量代理（签名 + 限流 + 缓存）再暴露接口。
+3. **隐私合规是硬要求**：`MapsInitializer.updatePrivacyShow/Agree`、
+   `ServiceSettings.updatePrivacyShow/Agree` 必须在构造 `MapView` / `PoiSearch` 之前调用，
+   否则地图白屏。本工程已在 `MainActivity` 里用首次启动弹窗处理。
+4. **共享单车没有开放实时数据**：只能规划骑行路线，不能保证地铁站有车，
+   产品文案不得承诺「有车可骑」。
+5. **公交/地铁段没有官方导航 SDK**：只能做乘车引导 + 到站提醒；
+   地铁内 GPS 不可用，到站提醒以「手动确认」为主，定位只是辅助。
+6. **公交数据可能临时改线**：算路时传 `date` / `time`，界面提示「以现场为准」。
+7. **商用/上架**需另行确认高德商用授权、地图审图号与测绘合规；本项目定位是个人自用。
+
+---
+
+# 六、接口实测速查（上海，2026-12 已验证）
+
+两个 Key 均已申请并验证通过，以下字段结构来自真实响应，**与官方文档有出入的地方以本节为准**。
+
+> Key 本身写在 `local.properties`（已 gitignore），不要贴进本文件。
+
+## 6.1 公交/地铁 `v5/direction/transit/integrated`
+
+```
+route.transits[]
+├─ cost.duration        总时长，秒，含等车时间 ← 2948
+├─ cost.transit_fee     票价，字符串 ← "7.0"
+├─ distance / walking_distance
+└─ segments[]
+   ├─ walking           首末段及换乘步行
+   │  ├─ cost.duration / distance / origin / destination
+   │  └─ steps[] → instruction, distance, polyline.polyline   ← polyline 是对象！
+   ├─ bus               ⚠️ 地铁也走这个字段，不走 railway
+   │  └─ buslines[]
+   │     ├─ type        判断依据：「地铁线路」/ 公交线路
+   │     ├─ name        地铁2号线(浦东1号2号航站楼--蟠祥路·国家会计学院)
+   │     ├─ cost.duration / distance
+   │     ├─ departure_stop / arrival_stop  → name + location
+   │     ├─ via_num     乘坐站数
+   │     ├─ via_stops[] → name + location   ← 中间站全给，可做「剩余几站」
+   │     ├─ station_start_time / station_end_time   首末班车 ← 0537 / 2330
+   │     └─ start_time / end_time  实测常为空
+   ├─ railway           ⚠️ 只承载跨城火车，不是地铁
+   │  └─ name, trip, time, spaces, distance, departure_stop, arrival_stop, type
+   └─ taxi              打车段（price / polyline / startpoint…）
+```
+
+**最容易写错的一点**：地铁分段在 `segments[].bus.buslines[]` 里，`type` 才是「地铁线路」。
+`segments[].railway` 只有跨城火车（如 `Z172(上海-哈尔滨西)`、`G7024(上海-南京)`）。
+按 `railway` 判地铁会导致所有方案都识别不出地铁。
+
+**第二点**：`walking.steps[].polyline` 是 `{"polyline": "..."}` 对象；
+`bicycling.steps[].polyline` 是裸字符串。两者解析不能共用一个函数。
+
+## 6.2 骑行 `v5/direction/bicycling`
+
+```
+route.paths[]
+├─ duration             ⚠️ 在 path 顶层，不在 cost 里 ← 1628（实测）
+├─ distance
+└─ steps[]
+   ├─ cost.duration     step 级时长在 cost 里 ← 44
+   ├─ instruction / road_name / step_distance / orientation
+   ├─ navi.action       右转 / 左转 …（轻量导航的转向提示来源）
+   └─ polyline          裸字符串 "lon,lat;lon,lat;…"
+```
+
+- 官方文档写「`show_fields=cost` 返回 duration」，实测 `cost` 为空，
+  duration 一直在 `path` 顶层。**按文档取 `cost.duration` 会拿到 null。**
+- **实测隐含速度只有 6.6~8 km/h**（4.5 km/h 是步行对照），比真实骑行慢不少。
+  短距离还会绕路：请求 500 m 直线，实际返回 2209 m 路径。
+  → 评分时不能直接信 API 时长，要按 `distance / 预设车速` 二次校验，
+  并且**短距离(<1 km)骑行接驳几乎肯定比步行慢**，替换阈值下限不能太低。
+
+## 6.3 步行 `v5/direction/walking`
+
+`path.cost.duration`、`path.distance`、`steps[].polyline.polyline`（同公交步行，是对象）。
+上海实测 2715 m / 2172 s ≈ 4.5 km/h。
+
+## 6.4 周边找地铁站 `v3/place/around?types=150500`
+
+- 返回会**混入 `typecode=150501` 出入口子项**，且真正的 `150500` 站点常被排到后面。
+  `offset=3` 时一条 150500 都没有，`offset=6` 才出现。
+  → **`offset` 给 ≥10，再按 `typecode` 过滤。**
+- 出入口 `150501` 恰好是骑行接驳要的终点（比站中心准），别当噪音丢掉。
+- 实测样例：`人民广场(地铁站) BV10024678`、`虹桥火车站地铁站A出口 BX10026266`。
+
+## 6.5 换乘策略实测
+
+| strategy | 含义 | 实测（人民广场→虹桥火车站） |
+|---|---|---|
+| 0 | 推荐 | 3 个方案，2948s / 3296s / 3552s；其中 2948s = 首段步行 910s + 地铁 1950s + 末段步行 88s |
+| 6 | **地铁图模式** | 1 个方案，**纯地铁 1950s，1 段，不含首末步行** |
+| 7 | 地铁优先 | 2 个方案，2948s |
+| 8 | 时间短 | 2 个方案，2948s |
+
+对比方式要注意：`strategy=6` 的 1950s **只是地铁核心**，不能直接和 `strategy=0`
+的 2948s 比大小（后者含 998s 首末步行）。正确用法是：
+
+```
+strategy=0  总 2948s  = 步行 998s + 地铁 1950s
+strategy=6  核心 1950s = 地铁 1950s  → 首末段自己用骑行补
+骑行接驳预算 = 2948 - 1950 - 3min 取还车缓冲 = 818s（13.6 分钟）
+只要两端骑行总耗时 < 818s，混合方案就比纯步行接驳快
+```
+
+也就是说 `strategy=6` 把「地铁核心」和「接驳」解耦了，**这正是混合出行算法要的形态**。
+
+`strategy=6` 的硬性要求（实测踩过的坑）：
+- 必须同时传 `originpoi` + `destinationpoi`，且**都是地铁站的 150500 POI id**；
+- `origin` / `destination` 坐标要与该 POI 对应，不能一个是站、一个是别的地方；
+- 参数不满足时返回 `status=0 · info=INVALID_PARAMS`，
+  参数都对但两端没地铁时返回 `status=1 · transits=0`（**不是报错，是无解**）。
+
+→ 第二阶段「地铁核心 + 首末骑行接驳」就用 `strategy=6`：
+先 `types=150500` 找两端候选站，再对站对调 `strategy=6`，比 `strategy=0` 更快更纯。
+
+## 6.6 请求量与配额参考
+
+一次完整搜索（`strategy=0` 三方案 + 每方案 2 次骑行替换）约 **7 次调用**；
+若叠加 `strategy=6` 站对枚举（两端各 6 站 × 2 接口）会涨到 **30+ 次**。
+个人免费日配额有限，**必须做本地预筛、结果缓存（5 min）、请求去重**。
+
+---
+
+# 七、后续开发计划
+
+## 已完成：阶段 2 — Web API 客户端与解析
+
+```
+app/src/main/java/org/caojun/mixedtransit/
+├── domain/Model.kt          Leg/Route/Stop/TransitLeg/TrainLeg/MetroStation 等领域模型
+└── data/
+    ├── AmapApi.kt           5 个接口的 URL 拼装 + HttpTransport 抽象
+    ├── AmapResult.kt        Ok/Err 归一化，isQuota/isKeyProblem 判断
+    ├── Json.kt              高德字段类型不稳（""/[]/数字混用）的安全取值
+    ├── Geo.kt               polyline 解析，兼容对象/裸字符串/空格分隔
+    ├── TransitParser.kt     公交/地铁/火车/打车分段
+    ├── PathParser.kt        骑行 + 步行
+    └── PoiParser.kt         地铁站 150500 / 出入口 150501
+app/src/test/java/.../
+├── Fixtures.kt              读取 test/resources 下的真实响应
+├── TransitParserTest.kt     16 个
+├── AmapApiTest.kt           11 个（假 transport，不走网络）
+├── PathParserTest.kt        7 个
+├── PoiParserTest.kt         7 个
+└── AmapIntegrationTest.kt   5 个（真实网络，约 6 次调用）
+app/src/test/resources/      7 份上海真实响应 fixture（strategy 0/5/6、跨城火车、骑行、步行、地铁站 POI）
+```
+
+设计要点：
+
+- **`HttpTransport` 是 fun interface**，单测注入假实现，URL 拼装与解析都能离线测；
+  `AmapHttpTransport` 才是真实 HttpURLConnection（8s 连接 / 15s 读取超时）。
+- **解析全部走 `Json.str/int/double/obj/arr`**，不直接 `getInt`——
+  高德同一字段会返回 `""`、`[]`、数字、字符串四种形态。
+- **`Geo.stepPolyline()` 先取对象再取裸字符串**，一个函数吃下步行与骑行两种格式。
+- **`AmapResult` 不抛异常**：网络失败 → `NETWORK_*`，body 畸形 → `MALFORMED_BODY`，
+  高德报错 → 原样透传 info；UI 层靠 `isQuota` / `isKeyProblem` 给不同提示。
+
+跑测试：
+
+```powershell
+cd YiTang
+.\gradlew.bat :app:testDebugUnitTest                    # 41 个离线单测 + 5 个集成测试
+.\gradlew.bat :app:testDebugUnitTest --tests "*ParserTest"   # 只跑离线单测，不耗配额
+```
+
+集成测试读 `local.properties` 的 `amap.web.key`，没 key 时自动 `assume` 跳过。
+
+## 已完成：阶段 3 — 混合方案生成
+
+```
+app/src/main/java/org/caojun/mixedtransit/
+├── domain/
+│   ├── AmapResult.kt          从 data 移过来：planner 不能反向依赖 data
+│   ├── RoutePlan.kt           Place / RouteDataSource / PlannerConfig / PlanResult / PlanTag
+│   ├── Scorer.kt              等效时间评分、去重键、打标签
+│   └── MixedRoutePlanner.kt   核心：两条基线 → 替换/插入 → 评分去重
+└── data/
+    └── AmapRouteDataSource.kt RouteDataSource 的高德实现（适配 Place → 坐标串 + citycode）
+app/src/test/java/.../
+├── PlannerFixtures.kt         假数据源 + 合成路线构造器
+├── MixedRoutePlannerTest.kt   26 个
+├── ScorerTest.kt              19 个
+└── PlannerIntegrationTest.kt  7 个（真实网络）
+```
+
+### 三种基线 + 一条决策树
+
+| 基线 | strategy | 作用 |
+|---|---|---|
+| 推荐 | 0 | 综合最优，首末是**步行段** → 骑行**替换** |
+| **最少换乘** | **2** | 用户明确「不要换乘」，这条负责拿到直达方案 |
+| 地铁图 | 6 | 纯地铁核心，无步行 → 骑行**插入**两端（两端需 150500 `poiId`） |
+
+关键是**没有换乘方案 ≠ 没有直达方案**。`strategy=0` 按综合最优可能只给换乘线，
+所以必须额外请求 `strategy=2`，否则「直达」根本不会出现在候选池里。
+
+```
+基线里有「干净直达」（0 换乘且无打车）？
+  ├─ 有 → 只给这些直达基线做首末骑行替换，不枚举（省请求）
+  └─ 没有 → ① 含打车的直达先做「打车 → 骑行」
+             ② 再枚举站点，找其他线路的「骑行 + 直达地铁」
+             └─ 枚举也没有 → 退化为给换乘基线做首末替换
+```
+
+> 判据必须是「**干净**直达」。如果只看 `transfers == 0`，高德返回的
+> 「14 号线 + 打车」会把枚举短路掉，导致「4 号线 + 骑行」这类其他线路方案消失。
+
+**站点枚举**是「骑到更合适的地铁站」的唯一途径：光在 `strategy=0` 给定的线路上换步行，
+永远换不出「另一个站 + 直达线」。枚举只在**完全没有直达**时才触发，避免平时多花配额。
+
+每条基线生成 3 个变体（START / END / START+END），加上原样共 4 条候选。
+`plan()` 总是先请求 0 和 2，所以 `transitCalls` 至少是 `[0, 2]`，有 poiId 时是 `[0, 2, 6]`。
+
+### 阈值（全部来自实测，见 `PlannerConfig`）
+
+- **`minWalkToReplaceM = 800`**：步行 <800m 不换骑行。实测 500m 直线骑行要绕 2209m。
+- **`maxRideM = 5000`**：骑行接驳超过 5km 不现实。
+- **`rideBufferS = 180`**：取还车、找车缓冲，判断「值不值」时加上。
+- **`rideSpeedKmh = 15`**：**不采信高德返回的骑行 duration**。实测它按 6.6~8 km/h 给，
+  3~5km 的接驳会算出 40+ 分钟，导致「地铁 + 骑行」永远输给换乘。
+  真实城市骑行约 12~15 km/h，统一按 15 km/h 估算（距离为 0 时才退回 API 值）。
+- **`baseAlternatives = 5`**：**别设太小**。实测「14 号线 + 打车」这种直达方案
+  可能排在第 4、5 位，只取 3 条就会漏掉，导致「明明有直达却查不出来」。
+  `AlternativeRoute` 是同一个请求的参数，加条数**不增加调用次数**。
+- **`taxiWaitS = 300`**：打车段参与比较时额外计等车时间。不加这一项，
+  3.5km 的骑行会因为只慢几十秒而被判成「不如打车」，14 号线 + 骑行就出不来。
+- **`replaceTaxiWithRide = true`**：高德常把「地铁 + 打车」当 0 换乘方案返回。
+  允许把首末打车段换成骑行，并**从总票价里扣掉车费**（¥21 → ¥6）。
+- **`excludeTaxiRoutes = true`**：替换之后**仍然含打车的方案直接剔除**，不进结果列表。
+  顺序很关键：先替换、后剔除。反过来先把「14 号线 + 打车」整条丢掉，
+  「14 号线 + 骑行」这个最优组合也就没了。
+- **`maxRideCalls = 12`**：一次规划最多发几个骑行请求，防配额被打爆。
+- **`stationRadiusM = 2000` / `maxStationsPerSide = 3`**：枚举半径与每侧站数上限。
+- **`minRideToStationM = 600` / `maxRideToStationM = 2500`**：骑到站的直线距离区间，
+  太近不值得骑、太远不现实。
+- **替换场景先用步行距离卡阈值**，**插入场景用直线距离预判**，
+  两者都在发请求**之前**判断，省掉注定失败的调用。
+
+### 排序与展示（全部列出，用户自选）
+
+- **默认按时长升序**，`topK = 20`，把所有可行方案都列出来，由用户自己挑。
+- `preferDirect = false`（默认）：不强制直达优先。
+  打开后才会「直达优先 + 含打车排最后」，适合「绝不换乘」的场景。
+- 列表页有 **「全部 / 只看直达」** 筛选，**默认全部**。
+- `transferPenaltyS = 600`：换乘罚 10 分钟（只影响等效时间/推荐标签，不影响默认排序）。
+- `rideRiskPenaltyS = 120`：骑行接驳的风险罚时。
+
+> 实测发现：高德会把「地铁 + 打车」算成 0 换乘。这种方案**不算直达**
+> （`DIRECT` 要求 0 换乘、有乘车段、且无 `TaxiLeg`）。
+>
+> 默认 `excludeTaxiRoutes = true`：先把它替换成骑行，**仍然含打车的方案直接不进结果**。
+> 只有显式关掉这个开关时，打车方案才会出现，并打上 `HAS_TAXI`（含打车）角标。
+>
+> 角标顺序固定为：推荐 → 含打车 → 直达 → 最快 → 少走路 → 少换乘 → 最省。
+
+### 端点选择
+
+骑行终点优先用**地铁出入口**（`TransitLeg.boardingEntrance`，来自 `departure_stop.entrance`），
+没有才退回站中心；下车端同理用 `alightingExit`。
+出入口比站中心准，实测两者能差 300m+。
+
+### 评分与标签
+
+```
+等效时间 = 总时长
+         + 步行秒 × walkTimeWeight(1.5)   // 步行 1 秒总共按 2.5 秒算
+         + 换乘次数 × 600s
+         + 票价(元) × 18s
+         + 有骑行接驳 ? 120s : 0
+```
+
+排序后去重（**去重要在 `take(topK)` 之前**，否则重复项挤占名额），再打标签：
+
+| 标签 | 规则 |
+|---|---|
+| `RECOMMENDED` | 固定给 `routes[0]`（默认排序下就是最快的那条） |
+| `DIRECT` | 0 换乘、有乘车段、**且无打车段**（纯步行或含打车都不算） |
+| `HAS_TAXI` | 含打车段。本应用主力是地铁+骑行，打车只作备选，必须显式标出 |
+| `FASTEST` | 时长最短，**并列都打** |
+| `LEAST_WALK` | 步行距离最少，并列都打 |
+| `FEWEST_TRANSFER` | 换乘最少，并列都打 |
+| `CHEAPEST` | 票价最低，并列都打 |
+
+> `RECOMMENDED` 是必须的：四个维度的最优可能全被同一条占掉，
+> 其余卡片会一个角标都没有（列表页出现「裸卡片」）。
+> 后几条在所有维度都不占优时**没有标签是正常的**，它们只是普通备选。
+
+### 去重键
+
+```
+乘车段 → 'T' + lineId + ':' + 上车站id + '-' + 下车站id
+火车段 → 'R' + 车次
+步行段 → 'W' + 距离/50      // 50m 分桶
+骑行段 → 'B' + 距离/50
+```
+
+步行与骑行的首字符不同，所以同一条基线的步行版与骑行版**不会**被误判为重复。
+
+### 真实网络结果
+
+**人民广场 → 虹桥火车站**（有直达）：
+
+```
+基线=3 方案=5 骑行请求=2 变体=2 跳过=4
+基线   2918s  等效 4541.0s
+骑行   2576s  等效 2954.0s      ← 等效时间降 1587s（约 26 分钟）
+首条：直达（地铁2号线），带 DIRECT 标签
+地铁段：首班 0537 末班 2330
+```
+
+**上海南站 → 五角场**（实测 0/2 两种策略都只有换乘，无直达）：
+
+```
+基线=2 方案=2 骑行请求=0 变体=0 跳过=6
+1换乘 3615s 等效 5758.5  标签[RECOMMENDED, FASTEST, FEWEST_TRANSFER, CHEAPEST]
+2换乘 4743s 等效 7174.5  标签[LEAST_WALK]
+```
+
+站点枚举查过了但没有直达线可达（上海南站 2.5km 内没有 10 号线），
+于是退化为换乘方案，且**不硬塞 DIRECT 标签**——这条线路物理上就没法不换乘。
+
+**大地保险大厦 → 久华佳苑**（用户实测反馈的线路）：
+
+```
+基线=3 方案=5 骑行请求=4 变体=4 跳过=0
+1换乘 4465s（74 分钟）等效 7598.5  [RECOMMENDED, LEAST_WALK]   ← 最快
+1换乘 4189s          等效 7670.5
+1换乘 4066s（68 分钟）等效 7678.0  [FASTEST]
+0换乘 5028s（84 分钟）等效 8970.0  [DIRECT, ...]              ← 不换乘，慢 10 分钟
+0换乘 5690s          等效 10577.0 [DIRECT, ...]
+```
+
+这条线路的关键发现：
+
+1. 高德 `strategy=0` 里那个「0 换乘」是 **地铁 14 号线 → 中宁路 → 打车 3.5km**，
+   不是纯地铁。旧版把它当直达展示，还会让「地铁+骑行」算出来 91 分钟。
+2. 改成「不采信 API 骑行时长、按 15km/h 估算」+ 「允许打车段换成骑行」之后，
+   直达+骑行降到 84 分钟，比换乘慢 10 分钟——**物理上不换乘就是要多花时间**。
+3. UI 默认筛选「只看直达」，所以用户第一眼看到的就是这个「14 号线 + 骑行」组合；
+   想看 74 分钟的换乘方案点「全部」。
+
+### 跑测试
+
+```powershell
+cd YiTang
+.\gradlew.bat :app:testDebugUnitTest                          # 115 个全跑（含 14 个真实网络集成测试）
+.\gradlew.bat :app:testDebugUnitTest -Pskip.integration=true  # 101 个离线单测，不耗配额
+```
+
+两个 `*IntegrationTest` 读 `local.properties` 的 `amap.web.key`，
+没 key 时 `assume` 自动跳过；`-Pskip.integration=true` 则由 `app/build.gradle.kts`
+转发成系统属性，测试侧 `Assume.assumeFalse` 直接跳过（结果里显示 skipped=14）。
+`--tests` 过滤若报 "No tests found"，先单独跑一次全量让 Gradle 重新编译测试代码。
+
+## 下一步：阶段 4 — UI
+
+按阶段推进，每步都能独立验证：
+
+1. ~~**Web API 客户端**（`data/`）~~ ✅ 见「阶段 2」
+2. ~~**混合方案生成**（`domain/`）~~ ✅ 见「阶段 3」
+3. **阶段 4：UI**（`ui/`）
+   - 起终点选择（当前位置 / 地图选点 / 关键字搜索，`AmapApi.searchPoi` 已就绪）
+   - 方案列表卡片：彩色分段条（`LegColors`）、时长、步行骑行距离、票价、换乘数
+   - 角标渲染 `PlanTag`，`RECOMMENDED` 用主色强调
+   - 地图分段着色：步行灰虚线 / 骑行橙 / 公交红 / 地铁蓝
+   - 起点用 `Place(cityCode=…)`，citycode 由逆地理编码拿并按城市缓存
+4. **阶段 5：分段导航**（`nav/`）
+   - 状态机：`Navigating(leg) → TransitBoarding → OnTransit → Alighting → Navigating(next)`
+   - 骑行/步行：点到折线投影算进度与剩余距离，偏航 > 200m 持续 3 次则重算该段
+   - 地铁段：乘车卡片 + 地理围栏到站提醒 + 手动「我已上车/我已到站」按钮
+   - `TransitLeg.stationCount` / `firstTrainTime` / `lastTrainTime` 已在解析层备好
+   - TTS 用系统 `TextToSpeech`，不引第三方

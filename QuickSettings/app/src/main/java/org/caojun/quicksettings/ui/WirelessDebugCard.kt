@@ -128,8 +128,9 @@ fun WirelessDebugCard(
                 TextButton(onClick = onOpenSystemPage) {
                     Text("打开系统无线调试页")
                 }
-                if (enabled) {
-                    TextButton(onClick = { copy(context, "adb disconnect", "adb disconnect") }) {
+                val disconnectCommand = state.disconnectCommand
+                if (enabled && disconnectCommand != null) {
+                    TextButton(onClick = { copy(context, "adb disconnect", disconnectCommand) }) {
                         Text("复制断开命令")
                     }
                 }

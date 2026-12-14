@@ -1,6 +1,6 @@
 # ShizukuKit
 
-工作区通用的 Shizuku 提权层，从 `ShotOCR` 里抽出来的独立库工程。
+工作区通用的 shell 提权层，从 `ShotOCR` 里抽出来的独立库工程。
 宿主（ShotOCR、AutoOcrTask、ShizukuLedger、QuickSettings 等）通过 `projectDir` 引用这里的模块，
 不复制代码、不依赖 ShotOCR 本身。
 
@@ -8,7 +8,7 @@
 
 | 模块 | 包名 | 作用 |
 |---|---|---|
-| `shizuku` | `org.caojun.shizuku` | Shizuku 状态/权限抽象、Rikka 实现、`ShizukuLauncher`、UserService 绑定宿主 |
+| `shizuku` | `org.caojun.shizuku` | 自研 shell 桥：状态/权限抽象、`ShizukuLauncher`、UserService 绑定宿主（不依赖 Shizuku App） |
 | `shizuku-automation` | `org.caojun.shizuku.automation` | 以 shell 身份执行固定的 UI 自动化：dump、截图、tap、swipe、返回、前台包名 |
 | `shizuku-return` | `org.caojun.shizuku.autoreturn` | `ShizukuReturnHost`：启动 Shizuku 后自动返回、通知兜底、权限请求标志 |
 | `waiting-overlay` | `org.caojun.shizuku.waitingoverlay` | 可选：轻量等待悬浮窗，满足 Android 15+ 后台启动 Activity 豁免 |
@@ -64,9 +64,8 @@ implementation(project(":shizuku-return"))     // 按需
 ```
 
 > 注意：被引用模块的 `build.gradle.kts` 使用**宿主工程**的 version catalog，
-> 宿主 `gradle/libs.versions.toml` 必须提供以下 alias：
-> `shizuku-api`、`shizuku-provider`、`kotlinx-coroutines-android`、`androidx-core-ktx`、`junit`。
-> ShotOCR / AutoOcrTask / ShizukuLedger 已具备。
+> 宿主 `gradle/libs.versions.toml` 需提供 `kotlinx-coroutines-android`、`androidx-core-ktx`、`junit`。
+> 已不再需要 `shizuku-api` / `shizuku-provider`。
 
 ## 版本
 
@@ -77,7 +76,7 @@ implementation(project(":shizuku-return"))     // 按需
 | AGP | 9.4.1 |
 | compileSdk | 37 |
 | minSdk | 26 |
-| Shizuku API | 13.1.5 |
+| 权限后端 | 自研 shell 桥（无 Rikka 依赖） |
 
 ## 使用方
 

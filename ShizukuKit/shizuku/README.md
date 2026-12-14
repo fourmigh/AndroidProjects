@@ -2,69 +2,117 @@
 
 `org.caojun.shizuku`
 
-Shizuku 的状态查询、权限申请和 UserService 绑定。模块的 `AndroidManifest.xml` 已声明
-`rikka.shizuku.ShizukuProvider`，宿主无需重复声明。
+自研的 shell 权限桥。**不再依赖 Rikka Shizuku App**，也不再依赖 `dev.rikka.shizuku:*`。
+它保留原有类名与接口，宿主无需改动调用点。
+
+## 原理
+
+```
+宿主 App (u0_aXXX)
+  ├─ RikkaShizukuUserServiceHost
+  │     └─ 等待 ShellBridgeHolder 里的 binder
+  └─ ShellBridgeProvider  ← IContentProvider.call("sendBinder") ← shell 进程
+                                                                │
+shell 进程 (UID 2000, app_process)                               │
+  ├─ ShellBridgeServer.main                                      │
+  ├─ ShellBridgeService (IShellBridge.Stub)                      │
+  └─ UserServiceLoader → 反射实例化宿主 APK 里的 UserService ────┘
+```
+
+1. 用 adb 以 shell 身份启动 `app_process`，加载宿主 APK 里的 `ShellBridgeServer`。
+2. 服务端通过反射调用 `IActivityManager.getContentProviderExternal` 拿到宿主导出的
+   `ShellBridgeProvider` 远程代理，再用 `IContentProvider.call("sendBinder")`
+   把 `IShellBridge` 的 binder 投递过去。
+   （不能直接用 `ContentResolver.call`：它要求调用方是已注册的 app 进程，
+   且会校验 opPackageName 与 UID 一致；`app_process` 两者都不满足。）
+3. 宿主绑定 UserService 时，服务端用 `Class.forName` 实例化宿主 APK 里的类并返回其 binder。
+4. `UserService` 运行在 shell 进程里，因此拥有 UID 2000 的权限。
 
 ## 类
 
 | 类 | 说明 |
 |---|---|
-| `ShizukuState` | 四种状态的枚举：未安装 / 未运行 / 未授权 / 就绪 |
-| `ShizukuLauncher` | 状态查询、打开 Shizuku、打开下载页、请求权限 |
+| `ShizukuState` | 四种状态：未安装 / 未运行 / 未授权 / 就绪（语义保留，阶段 A 不出现“未安装”） |
+| `ShizukuLauncher` | 状态查询入口 |
 | `ShizukuGateway` | 状态/权限抽象接口，便于单测注入假实现 |
-| `RikkaShizukuGateway` | 基于 `dev.rikka.shizuku:api` 的实现 |
+| `RikkaShizukuGateway` | 基于自研 shell 桥的实现（类名保留以兼容宿主） |
 | `ShizukuUserServiceHost` | 绑定 UserService 的抽象接口 |
-| `RikkaShizukuUserServiceHost` | 基于 `Shizuku.bindUserService` 的实现，自动解绑 |
+| `RikkaShizukuUserServiceHost` | 基于自研 shell 桥的实现（类名保留以兼容宿主） |
+| `ShellBridgeProvider` | 接收 shell 进程推来的 binder；只接受 shell/root |
+| `ShellBridgeHolder` | 宿主侧 binder 缓存与死亡监听 |
+| `server.ShellBridgeServer` | `app_process` 入口 |
+| `server.ShellBridgeService` | 服务端 AIDL 实现，校验调用方 UID |
+| `server.UserServiceLoader` | 反射实例化 UserService |
 
-## 状态与入口
+## 阶段 A：手动 adb 启动
 
-宿主 UI 的「未安装 / 未运行 / 未授权」分支直接用 `ShizukuLauncher`：
+### 1. 安装宿主 App
+
+正常安装 debug APK，例如：
+
+```powershell
+adb install -r AutoOcrTask\app\build\outputs\apk\debug\app-debug.apk
+```
+
+### 2. 推送并执行启动脚本
+
+```powershell
+adb push ShizukuKit\scripts\start-shellbridge.sh /data/local/tmp/
+adb shell sh /data/local/tmp/start-shellbridge.sh org.caojun.autoocrtask
+```
+
+脚本会：
+
+- 用 `pm path` 找到宿主 APK；
+- 用 `cmd package list packages -U` 找到宿主 UID；
+- 以 `CLASSPATH=<base.apk>` 启动 `org.caojun.shizuku.server.ShellBridgeServer`。
+
+### 3. 查看日志
+
+```powershell
+adb shell cat /data/local/tmp/shellbridge.log
+```
+
+正常应看到：
+
+```
+[ShellBridge] server starting uid=2000 authority=org.caojun.autoocrtask.shizuku
+[ShellBridge] push start -> org.caojun.autoocrtask.shizuku
+[ShellBridge] got provider: android.content.IContentProvider$Stub$Proxy
+[ShellBridge] push call returned reply=true
+binder pushed to org.caojun.autoocrtask.shizuku (reply=true)
+binder delivered after 1 attempt(s)
+```
+
+同时 Logcat 里应有 `ShellBridge: shell bridge binder received`。
+
+### 4. 在 App 里跑一次自动化
+
+打开 AutoOcrTask 的录屏/自动化功能，触发：
 
 ```kotlin
-when (ShizukuLauncher.state(context)) {
-    ShizukuState.NOT_INSTALLED -> ShizukuLauncher.openDownloadPage(context)
-    ShizukuState.NOT_RUNNING -> ShizukuLauncher.openApp(context)
-    ShizukuState.PERMISSION_DENIED -> ShizukuLauncher.requestPermission(context, REQUEST_CODE)
-    ShizukuState.READY -> Unit
+ShizukuUiAutomation(context).withSession { session ->
+    session.tap(x, y)
 }
 ```
 
-`openApp()` 优先 `getLaunchIntentForPackage`，失败退到应用详情页；`shizuku` 模块的 manifest
-已经声明了 Shizuku 包和 https 浏览器的 `<queries>`，宿主不用重复声明。
+成功即表示整条链路打通。
 
-## 状态与权限
+## 安全边界
 
-```kotlin
-val gateway: ShizukuGateway = RikkaShizukuGateway(context)
+- `ShellBridgeProvider` 的 `call()` 校验 `Binder.getCallingUid()` 必须是 shell(2000) 或 root(0)。
+- `ShellBridgeService` 校验调用方 UID：启动脚本传入 `hostUid` 时严格比对；
+  未传入时以第一次调用的 UID 为准，后续不一致直接 `SecurityException`。
+- 服务端只暴露 `bindUserService(className)`，不提供任意命令执行接口；
+  具体能做什么仍由宿主自己的 UserService 决定。
 
-if (!gateway.isInstalled()) {
-    // 未安装 Shizuku
-} else if (!gateway.isRunning()) {
-    // 已安装但未启动（需要用户打开 Shizuku 并激活）
-} else if (!gateway.isPermissionGranted()) {
-    gateway.requestPermission(REQUEST_CODE)
-}
-```
+## 已知限制（阶段 A）
 
-权限结果与 binder 状态监听：
-
-```kotlin
-val removePermissionListener = gateway.addPermissionResultListener { code, granted ->
-    if (code == REQUEST_CODE && granted) {
-        // 已授权
-    }
-}
-
-val removeDeadListener = gateway.addBinderDeadListener {
-    // Shizuku 进程退出
-}
-
-val removeReceivedListener = gateway.addBinderReceivedListenerSticky {
-    // Shizuku binder 可用（Sticky：注册时若已可用会立即回调）
-}
-```
-
-`addXxxListener` 都返回“移除监听”的函数，页面销毁时调用。
+- 需要电脑执行一次 adb 启动；App 内无线调试启动在阶段 B。
+- 服务端进程退出后需要重新执行启动脚本。
+- 宿主 APK 更新后，`base.apk` 路径变化，必须重启服务端。
+- `ShizukuLauncher.openApp()` / `openDownloadPage()` 阶段 A 直接返回 `false`，
+  宿主 UI 的“安装/打开 Shizuku”分支暂时无动作，阶段 C 统一改文案。
 
 ## 绑定 UserService
 
@@ -77,33 +125,18 @@ val result = host.withService(MyUserService::class.java) { binder ->
 }
 ```
 
-`withService` 是 `suspend` 函数，绑定成功后执行 `block`，离开时自动解绑；失败或超时返回 `null`。
+`UserService` 推荐直接继承 AIDL Stub（不依赖 Context）：
 
-## UserService 实现约定
+```kotlin
+class MyUserService : IMyService.Stub() {
+    override fun doSomething(): Int { ... }
+}
+```
 
-1. 在宿主 `app` 模块里实现 AIDL 接口：
+类名不能被 R8 重命名，宿主需保留：
 
-   ```kotlin
-   class MyUserService : IMyService.Stub() {
-       override fun doSomething(): Int { ... }
-   }
-   ```
-
-2. 也可写成一个 `android.app.Service`，在 `onBind` 返回 stub（需要 `Context` 时用这种写法，
-   例如读 `Settings.Global`）。
-3. Shizuku 通过 `ComponentName(appPackageName, serviceClass.name)` 反射创建实例，
-   **类名不能被 R8 重命名**，使用方在 `consumer-rules.pro` / `proguard-rules.pro` 里保留：
-
-   ```proguard
-   -keep class com.example.MyUserService { *; }
-   -keep class com.example.IMyService$Stub { *; }
-   -keep interface com.example.IMyService { *; }
-   ```
-
-4. UserService 以 shell（或 root）身份运行，命令/调用的权限边界由实现自己控制。
-
-## 注意
-
-- `RikkaShizukuUserServiceHost` 使用 `daemon(false)`：Shizuku 进程退出后 UserService 一并退出。
-- 绑定有几百毫秒开销，批量操作应在一个 session 内复用，不要每个动作绑定一次。
-- 本模块不执行任何 shell 命令；需要提权执行时，在宿主的 UserService 里实现。
+```proguard
+-keep class com.example.MyUserService { *; }
+-keep class com.example.IMyService$Stub { *; }
+-keep interface com.example.IMyService { *; }
+```

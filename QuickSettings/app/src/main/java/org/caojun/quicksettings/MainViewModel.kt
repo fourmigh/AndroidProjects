@@ -40,6 +40,14 @@ data class UiState(
             val host = localIp ?: endpoint.host
             return "adb pair $host:${endpoint.port}"
         }
+
+    /** 只断开这一台设备，避免电脑端残留重复条目。 */
+    val disconnectCommand: String?
+        get() {
+            val endpoint = connectEndpoint ?: return null
+            val host = localIp ?: endpoint.host
+            return "adb disconnect $host:${endpoint.port}"
+        }
 }
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -164,10 +172,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun startDiscovery() {
         discovery.start { endpoints ->
+            val localIp = _state.value.localIp
+            fun pick(pairing: Boolean): AdbEndpoint? {
+                val candidates = endpoints.filter { it.pairing == pairing }
+                return candidates.firstOrNull { localIp != null && it.host == localIp }
+                    ?: candidates.firstOrNull()
+            }
             _state.update {
                 it.copy(
-                    connectEndpoint = endpoints.firstOrNull { endpoint -> !endpoint.pairing },
-                    pairingEndpoint = endpoints.firstOrNull { endpoint -> endpoint.pairing },
+                    connectEndpoint = pick(pairing = false),
+                    pairingEndpoint = pick(pairing = true),
                 )
             }
         }
