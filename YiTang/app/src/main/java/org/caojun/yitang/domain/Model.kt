@@ -36,8 +36,30 @@ data class NavStep(
 
 enum class LegKind { WALK, RIDE, TRANSIT, TRAIN, TAXI }
 
-/** 公交工具类型，由 busline.type 映射。 */
-enum class Vehicle { METRO, BUS, BRT, TRAM, OTHER }
+/**
+ * 公交工具类型，由 busline.type 映射。
+ *
+ * [aliases] 是高德返回的原始类型名片段（「地铁线路」「快速公交系统」…），
+ * **声明顺序即匹配优先级**：
+ * - 「快速公交」也含「公交」，所以 BRT 必须排在 BUS 前；
+ * - 「无轨电车」「有轨电车」只含「轨」不含「轨道」，但电车仍要排在 METRO 前，
+ *   防止以后有人往 METRO 里加「轨」时误判。
+ */
+enum class Vehicle(val aliases: List<String>) {
+    METRO(listOf("地铁", "轨道")),
+    TRAM(listOf("无轨电车", "有轨电车")),
+    BRT(listOf("快速公交", "BRT")),
+    BUS(listOf("公交", "客车")),
+    OTHER(emptyList());
+
+    fun matches(lineType: String): Boolean = aliases.any { lineType.contains(it) }
+
+    companion object {
+        /** 由 busline.type 映射工具类型，未命中返回 [OTHER]。 */
+        fun of(lineType: String): Vehicle =
+            entries.firstOrNull { it.matches(lineType) } ?: OTHER
+    }
+}
 
 /**
  * 一条路线中的单段。[from] / [to] 对步行段名字可能为空，
@@ -68,7 +90,7 @@ data class PathLeg(
 ) : Leg {
     init {
         require(kind == LegKind.WALK || kind == LegKind.RIDE) {
-            "PathLeg 只能是 WALK 或 RIDE，实际 $kind"
+            "PathLeg must be WALK or RIDE, was $kind"
         }
     }
 }
@@ -191,20 +213,12 @@ data class MetroStation(
     val id: String,
     val name: String,
     val location: LatLng,
-    /** true = 出入口（150501），false = 站点（150500） */
-    val isEntrance: Boolean,
+    /** 站点或出入口 */
+    val kind: PoiKind,
     /** 出入口所属站点 id */
     val parentId: String = "",
-)
-
-/**
- * 由 busline.type 映射工具类型。
- * 「轨道交通2号线」「轨道1号线」这类也按地铁算。
- */
-fun vehicleOf(lineType: String): Vehicle = when {
-    lineType.contains("地铁") || lineType.contains("轨道") -> Vehicle.METRO
-    lineType.contains("无轨电车") || lineType.contains("有轨电车") -> Vehicle.TRAM
-    lineType.contains("快速公交") || lineType.contains("BRT") -> Vehicle.BRT
-    lineType.contains("公交") || lineType.contains("客车") -> Vehicle.BUS
-    else -> Vehicle.OTHER
+) {
+    /** 派生属性，调用方（planner、UI）不用关心 [PoiKind] 的枚举名 */
+    val isEntrance: Boolean get() = kind == PoiKind.ENTRANCE
 }
+

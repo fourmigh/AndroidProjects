@@ -37,12 +37,13 @@ import javax.net.ssl.X509ExtendedTrustManager
 class AdbKey internal constructor(
     val privateKey: RSAPrivateKey,
     val certificate: X509Certificate,
+    private val deviceName: String,
 ) {
 
     val publicKey: RSAPublicKey = certificate.publicKey as RSAPublicKey
 
     /** ADB 私有格式公钥 + " name\0"，配对和 A_AUTH 都用这个字节串。 */
-    val adbPublicKeyWithName: ByteArray by lazy { encodePublicKeyWithName(DEVICE_NAME) }
+    val adbPublicKeyWithName: ByteArray by lazy { encodePublicKeyWithName(deviceName) }
 
     /** TLS 上下文（客户端证书 + 信任所有服务端证书）。 */
     val sslContext: SSLContext by lazy { createSslContext() }
@@ -161,9 +162,6 @@ class AdbKey internal constructor(
         private const val KEY_FILE = "adbkey.pk8"
         private const val CERT_FILE = "adbkey.crt"
 
-        /** adb 授权列表里显示的名字。 */
-        private const val DEVICE_NAME = "shellbridge"
-
         private const val TOKEN_SIZE = 20
 
         /**
@@ -192,7 +190,9 @@ class AdbKey internal constructor(
             synchronized(this) {
                 cached?.let { return it }
                 val dir = File(context.filesDir, DIR_NAME).apply { mkdirs() }
-                val key = load(dir) ?: create(dir)
+                // 已配对设备列表里按这个名字显示，带上包名最后一段便于区分不同 App。
+                val deviceName = "shellbridge@" + context.packageName.substringAfterLast('.')
+                val key = load(dir, deviceName) ?: create(dir, deviceName)
                 cached = key
                 return key
             }
@@ -206,7 +206,7 @@ class AdbKey internal constructor(
             }
         }
 
-        private fun load(dir: File): AdbKey? {
+        private fun load(dir: File, deviceName: String): AdbKey? {
             val keyFile = File(dir, KEY_FILE)
             val certFile = File(dir, CERT_FILE)
             if (!keyFile.isFile || !certFile.isFile) return null
@@ -219,13 +219,13 @@ class AdbKey internal constructor(
                 check(certKey.modulus == privateKey.modulus) {
                     "certificate does not match private key"
                 }
-                AdbKey(privateKey, certificate)
+                AdbKey(privateKey, certificate, deviceName)
             }.onFailure {
                 Log.w(TAG, "load adb key failed, regenerating", it)
             }.getOrNull()
         }
 
-        private fun create(dir: File): AdbKey {
+        private fun create(dir: File, deviceName: String): AdbKey {
             val generator = KeyPairGenerator.getInstance("RSA")
             generator.initialize(MODULUS_SIZE * 8)
             val keyPair = generator.generateKeyPair()
@@ -243,7 +243,7 @@ class AdbKey internal constructor(
             }.onFailure { Log.w(TAG, "save adb key failed", it) }
 
             Log.i(TAG, "generated adb key, cn=${certificate.subjectDN}")
-            return AdbKey(keyPair.private as RSAPrivateKey, certificate)
+            return AdbKey(keyPair.private as RSAPrivateKey, certificate, deviceName)
         }
     }
 }

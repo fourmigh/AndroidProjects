@@ -10,6 +10,7 @@ import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.atomic.AtomicInteger
+import javax.net.ssl.SSLException
 import javax.net.ssl.SSLSocket
 
 /** 设备拒绝了签名，且不接受我们的公钥：需要先走无线调试配对。 */
@@ -60,14 +61,21 @@ internal class AdbClient(
             tlsSocket = key.sslContext.socketFactory
                 .createSocket(socket, host, port, true) as SSLSocket
             tlsSocket.soTimeout = READ_TIMEOUT_MS
-            tlsSocket.startHandshake()
-            Log.d(TAG, "tls handshake done")
+            try {
+                tlsSocket.startHandshake()
+                Log.d(TAG, "tls handshake done")
 
-            tlsInput = DataInputStream(tlsSocket.inputStream)
-            tlsOutput = DataOutputStream(tlsSocket.outputStream)
-            useTls = true
+                tlsInput = DataInputStream(tlsSocket.inputStream)
+                tlsOutput = DataOutputStream(tlsSocket.outputStream)
+                useTls = true
 
-            message = read()
+                message = read()
+            } catch (error: SSLException) {
+                // adbd 在 TLS 层就校验客户端证书；没配对过的密钥会收到
+                // certificate_unknown 警报（可能延迟到第一次读才抛），
+                // 等价于“需要先配对”。
+                throw AdbPairingRequiredException("tls rejected: ${error.message}")
+            }
         }
 
         if (message.command == AdbProtocol.A_AUTH) {
@@ -99,6 +107,22 @@ internal class AdbClient(
             throw IOException("unexpected adb message: ${message.toStringShort()}")
         }
         Log.d(TAG, "connected to adbd ${host}:$port")
+    }
+
+    /**
+     * 启动一个长期运行的 shell 命令，只等到 adbd 返回 A_OKAY 就返回。
+     *
+     * 用于 `app_process` 这类不会退出的服务：调用方必须保留这个 [AdbClient]，
+     * 连接一旦关闭，adbd 会结束 shell 会话并杀掉服务进程。
+     */
+    fun openShell(command: String) {
+        socket.soTimeout = READ_TIMEOUT_MS
+        val localId = nextLocalId.getAndIncrement()
+        write(AdbProtocol.openMessage(localId, "shell:$command"))
+        val message = read()
+        if (message.command != AdbProtocol.A_OKAY) {
+            throw IOException("cannot open shell stream: ${message.toStringShort()}")
+        }
     }
 
     /** 在 `shell:` 服务里执行命令，返回合并后的 stdout/stderr。 */

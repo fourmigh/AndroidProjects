@@ -1,5 +1,6 @@
 package org.caojun.yitang
 
+import org.caojun.yitang.domain.AmapErrorKind
 import org.caojun.yitang.domain.AmapResult
 import org.caojun.yitang.data.AmapApi
 import org.caojun.yitang.data.AmapHttpTransport
@@ -19,11 +20,16 @@ class AmapApiTest {
     private fun api(body: String, key: String = "TEST_KEY") = AmapApi(
         webKey = key,
         transport = HttpTransport { body },
+        minIntervalMs = 0,
     )
 
     private fun recording(body: String): Pair<AmapApi, MutableList<String>> {
         val urls = mutableListOf<String>()
-        val a = AmapApi(webKey = "K") { url -> urls.add(url); body }
+        val a = AmapApi(
+            webKey = "K",
+            transport = HttpTransport { url -> urls.add(url); body },
+            minIntervalMs = 0,
+        )
         return a to urls
     }
 
@@ -100,7 +106,7 @@ class AmapApiTest {
 
     @Test
     fun `HTTP 状态码错误与解析异常都归一为 Err`() {
-        val netFail = AmapApi("K") { throw IOException("connection refused") }
+        val netFail = AmapApi("K", HttpTransport { throw IOException("connection refused") }, 0)
         val r = netFail.transit("1,2", "3,4", "021")
         assertTrue(r is AmapResult.Err)
         assertTrue((r as AmapResult.Err).info.startsWith("NETWORK_"))
@@ -115,7 +121,7 @@ class AmapApiTest {
             .transit("1,2", "3,4", "021")
         assertTrue(r is AmapResult.Err)
         assertEquals("DAILY_QUERY_OVER_LIMIT", (r as AmapResult.Err).info)
-        assertTrue(r.isQuota)
+        assertEquals(AmapErrorKind.QUOTA, (r as AmapResult.Err).kind)
     }
 
     @Test

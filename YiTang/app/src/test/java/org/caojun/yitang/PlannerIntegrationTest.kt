@@ -2,6 +2,7 @@ package org.caojun.yitang
 
 import org.caojun.yitang.data.AmapApi
 import org.caojun.yitang.data.AmapRouteDataSource
+import org.caojun.yitang.domain.AmapErrorKind
 import org.caojun.yitang.domain.AmapResult
 import org.caojun.yitang.domain.LatLng
 import org.caojun.yitang.domain.LegKind
@@ -297,7 +298,7 @@ class PlannerIntegrationTest {
         val r = badPlanner.plan(origin, dest)
         assertTrue("应返回 Err", r is AmapResult.Err)
         val err = r as AmapResult.Err
-        assertTrue("应识别为 Key 问题，实际 ${err.info}", err.isKeyProblem)
+        assertEquals("应识别为 Key 问题，实际 ${err.info}", AmapErrorKind.KEY, err.kind)
         println("  错误透传：${err.info} (${err.infocode})")
     }
 }

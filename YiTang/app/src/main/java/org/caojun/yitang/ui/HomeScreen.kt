@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -42,15 +44,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
+import org.caojun.yitang.R
 import org.caojun.yitang.data.AmapLocationProvider
 import org.caojun.yitang.domain.Place
 import org.caojun.yitang.domain.Poi
+import org.caojun.yitang.domain.RideSettings
 
 private enum class Field { ORIGIN, DEST }
 
@@ -61,19 +69,24 @@ fun HomeScreen(
     origin: Place?,
     dest: Place?,
     planning: Boolean,
+    rideSettings: RideSettings,
+    onRideSettingsChange: (RideSettings) -> Unit,
     onOrigin: (Place?) -> Unit,
     onDest: (Place?) -> Unit,
     onSubmit: () -> Unit,
     onOpenSetup: () -> Unit,
 ) {
     var picker by remember { mutableStateOf<Field?>(null) }
+    val swapDescription = stringResource(R.string.home_swap_desc)
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("一趟") },
+                title = { Text(stringResource(R.string.app_name)) },
                 actions = {
-                    TextButton(onClick = onOpenSetup) { Text("Key 自检") }
+                    TextButton(onClick = onOpenSetup) {
+                        Text(stringResource(R.string.home_setup))
+                    }
                 },
             )
         },
@@ -86,26 +99,71 @@ fun HomeScreen(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 shape = RoundedCornerShape(14.dp),
             ) {
-                LocationRow(
-                    label = "起点",
-                    value = origin?.name?.ifEmpty { null } ?: "选择起点",
-                    filled = origin != null,
-                    onClick = { picker = Field.ORIGIN },
-                )
-                HorizontalDivider(
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                )
-                LocationRow(
-                    label = "终点",
-                    value = dest?.name?.ifEmpty { null } ?: "选择终点",
-                    filled = dest != null,
-                    onClick = { picker = Field.DEST },
-                )
+                Column {
+                    LocationRow(
+                        label = stringResource(R.string.home_origin),
+                        isOrigin = true,
+                        value = origin?.name?.ifEmpty { null } ?: stringResource(R.string.home_origin_hint),
+                        filled = origin != null,
+                        onClick = { picker = Field.ORIGIN },
+                    )
+
+                    // 分割线 + 右侧对调按钮：同一个 Box 内垂直居中，按钮圆心始终压在线上
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(30.dp)
+                            .padding(horizontal = 16.dp),
+                    ) {
+                        HorizontalDivider(
+                            modifier = Modifier.align(Alignment.Center),
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                // 用卡片底色遮住身后的分割线
+                                .background(MaterialTheme.colorScheme.surface)
+                                .border(
+                                    width = 1.dp,
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                                    shape = CircleShape,
+                                )
+                                .clickable(enabled = origin != null || dest != null) {
+                                    val o = origin
+                                    val d = dest
+                                    onOrigin(d)
+                                    onDest(o)
+                                }
+                                .semantics { contentDescription = swapDescription },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.home_swap_symbol),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+
+                    LocationRow(
+                        label = stringResource(R.string.home_dest),
+                        isOrigin = false,
+                        value = dest?.name?.ifEmpty { null } ?: stringResource(R.string.home_dest_hint),
+                        filled = dest != null,
+                        onClick = { picker = Field.DEST },
+                    )
+                }
             }
 
             Text(
-                text = "当前城市：${PlanController.CITY_NAME}（${PlanController.CITY_CODE}）",
+                text = stringResource(
+                    R.string.home_city,
+                    stringResource(R.string.city_name),
+                    PlanController.CITY_CODE,
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
             )
@@ -123,9 +181,9 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.onPrimary,
                     )
                     Spacer(Modifier.width(10.dp))
-                    Text("规划中…")
+                    Text(stringResource(R.string.home_planning))
                 } else {
-                    Text("查路线", fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.home_search), fontWeight = FontWeight.SemiBold)
                 }
             }
 
@@ -136,29 +194,44 @@ fun HomeScreen(
                 shape = RoundedCornerShape(12.dp),
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("支持", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                    Text("· 公交/地铁 + 首末段骑行（自动判断值不值得骑）",
-                        style = MaterialTheme.typography.bodySmall)
-                    Text("· 同一条路线给出多套方案，按等效时间排序",
-                        style = MaterialTheme.typography.bodySmall)
-                    Text("· 首末接驳优先用地铁出入口，比站中心更准",
-                        style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        stringResource(R.string.home_support_title),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        stringResource(R.string.home_support_1),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        stringResource(R.string.home_support_2),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        stringResource(R.string.home_support_3),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
             }
+
+            RideSettingsCard(
+                settings = rideSettings,
+                onChange = onRideSettingsChange,
+            )
         }
     }
 
     when (picker) {
         Field.ORIGIN -> PlacePickerDialog(
             controller = controller,
-            title = "选择起点",
+            title = stringResource(R.string.picker_origin),
             allowCurrentLocation = true,
             onPick = { onOrigin(it); picker = null },
             onDismiss = { picker = null },
         )
         Field.DEST -> PlacePickerDialog(
             controller = controller,
-            title = "选择终点",
+            title = stringResource(R.string.picker_dest),
             allowCurrentLocation = false,
             onPick = { onDest(it); picker = null },
             onDismiss = { picker = null },
@@ -170,6 +243,7 @@ fun HomeScreen(
 @Composable
 private fun LocationRow(
     label: String,
+    isOrigin: Boolean,
     value: String,
     filled: Boolean,
     onClick: () -> Unit,
@@ -186,7 +260,7 @@ private fun LocationRow(
                 .width(8.dp)
                 .height(8.dp)
                 .background(
-                    color = if (label == "起点") Color(0xFF2DA44E) else Color(0xFFCF222E),
+                    color = if (isOrigin) Color(0xFF2DA44E) else Color(0xFFCF222E),
                     shape = CircleShape,
                 ),
         )
@@ -203,11 +277,6 @@ private fun LocationRow(
             color = if (filled) MaterialTheme.colorScheme.onSurface
             else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
             modifier = Modifier.weight(1f),
-        )
-        Text(
-            "选择",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary,
         )
     }
 }
@@ -240,11 +309,13 @@ fun PlacePickerDialog(
         AmapLocationProvider(context).locateOnce { fix ->
             locating = false
             if (fix == null) {
-                locateError = "定位失败，请检查定位权限或稍后重试"
+                locateError = context.getString(R.string.picker_locate_failed)
             } else {
                 onPick(
                     Place(
-                        name = fix.address.ifEmpty { "当前位置" },
+                        name = fix.address.ifEmpty {
+                            context.getString(R.string.picker_current_location)
+                        },
                         location = fix.location,
                         cityCode = PlanController.CITY_CODE,
                     )
@@ -256,7 +327,7 @@ fun PlacePickerDialog(
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) locateNow() else locateError = "没有定位权限"
+        if (granted) locateNow() else locateError = context.getString(R.string.picker_no_permission)
     }
 
     fun startLocate() {
@@ -286,9 +357,9 @@ fun PlacePickerDialog(
                                 Modifier.width(16.dp).height(16.dp), strokeWidth = 2.dp
                             )
                             Spacer(Modifier.width(8.dp))
-                            Text("定位中…")
+                            Text(stringResource(R.string.picker_locating))
                         } else {
-                            Text("使用当前位置")
+                            Text(stringResource(R.string.picker_use_current))
                         }
                     }
                 }
@@ -297,7 +368,7 @@ fun PlacePickerDialog(
                     OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
-                        placeholder = { Text("搜索地点") },
+                        placeholder = { Text(stringResource(R.string.picker_search_hint)) },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                     )
@@ -313,7 +384,7 @@ fun PlacePickerDialog(
                                 color = MaterialTheme.colorScheme.onPrimary,
                             )
                         } else {
-                            Text("搜索")
+                            Text(stringResource(R.string.action_search))
                         }
                     }
                 }
@@ -347,7 +418,7 @@ fun PlacePickerDialog(
 
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = { controller.clearCandidates(); onDismiss() }) {
-                        Text("取消")
+                        Text(stringResource(R.string.action_cancel))
                     }
                 }
             }

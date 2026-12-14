@@ -11,7 +11,7 @@ import org.caojun.yitang.domain.Stop
 import org.caojun.yitang.domain.TaxiLeg
 import org.caojun.yitang.domain.TrainLeg
 import org.caojun.yitang.domain.TransitLeg
-import org.caojun.yitang.domain.vehicleOf
+import org.caojun.yitang.domain.Vehicle
 import org.json.JSONObject
 
 /**
@@ -91,7 +91,7 @@ internal object TransitParser {
             lineId = Json.str(line, "id"),
             lineName = Json.str(line, "name"),
             lineType = lineType,
-            vehicle = vehicleOf(lineType),
+            vehicle = Vehicle.of(lineType),
             viaStops = parseViaStops(line),
             viaNum = Json.int(line, "via_num"),
             firstTrainTime = Json.str(line, "station_start_time"),
@@ -132,8 +132,8 @@ internal object TransitParser {
     private fun parseTaxi(t: JSONObject): TaxiLeg {
         val poly = Json.obj(t, "polyline")
         return TaxiLeg(
-            from = Stop.of(Json.str(t, "startname"), Geo.point(Json.str(t, "startpoint")) ?: error("taxi 无起点")),
-            to = Stop.of(Json.str(t, "endname"), Geo.point(Json.str(t, "endpoint")) ?: error("taxi 无终点")),
+            from = Stop.of(Json.str(t, "startname"), Geo.point(Json.str(t, "startpoint")) ?: error("taxi without start point")),
+            to = Stop.of(Json.str(t, "endname"), Geo.point(Json.str(t, "endpoint")) ?: error("taxi without end point")),
             distanceM = Json.int(t, "distance"),
             durationS = Json.int(t, "drivetime"),
             polyline = Geo.polyline(Json.str(poly, "polyline")),

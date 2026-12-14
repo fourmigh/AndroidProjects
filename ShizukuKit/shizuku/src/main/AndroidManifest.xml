@@ -35,7 +35,6 @@
             android:exported="false"
             android:label="启动 Shizuku"
             android:launchMode="singleTop"
-            android:noHistory="true"
             android:theme="@android:style/Theme.DeviceDefault.Light.Dialog" />
     </application>
 

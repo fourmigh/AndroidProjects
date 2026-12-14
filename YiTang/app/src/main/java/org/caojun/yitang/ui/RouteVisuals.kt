@@ -1,11 +1,14 @@
 package org.caojun.yitang.ui
 
+import android.content.Context
 import androidx.compose.ui.graphics.Color
+import org.caojun.yitang.R
 import org.caojun.yitang.domain.Leg
 import org.caojun.yitang.domain.LegKind
 import org.caojun.yitang.domain.PlanTag
 import org.caojun.yitang.domain.TransitLeg
 import org.caojun.yitang.ui.theme.LegColors
+import java.util.Locale
 
 /** 分段配色：步行灰、骑行橙、地铁蓝、公交红、火车紫。 */
 fun legColor(leg: Leg): Color = when {
@@ -20,34 +23,51 @@ fun legColor(leg: Leg): Color = when {
 /** 步行用虚线，其余实线。 */
 fun legIsDotted(leg: Leg): Boolean = leg.kind == LegKind.WALK
 
-fun formatDuration(seconds: Int): String = when {
-    seconds <= 0 -> "—"
-    seconds < 60 -> "不足 1 分钟"
-    seconds < 3600 -> "${(seconds + 59) / 60} 分钟"
+/** 高德的时间字段是 HHMM 字符串，如 "0537" → "05:37"。空串返回空。 */
+fun formatHhmm(hhmm: String): String {
+    val t = hhmm.trim()
+    if (t.length != 4 || t.any { !it.isDigit() }) return t
+    return "${t.substring(0, 2)}:${t.substring(2, 4)}"
+}
+
+/** 票价，去掉多余的小数位：21.0 → "21"，7.5 → "7.5"。 */
+fun formatFare(fare: Double): String {
+    if (fare <= 0.0) return "0"
+    val rounded = Math.round(fare * 10) / 10.0
+    return if (rounded == rounded.toInt().toDouble()) rounded.toInt().toString()
+    else String.format(Locale.US, "%.1f", rounded)
+}
+
+fun durationText(context: Context, seconds: Int): String = when {
+    seconds <= 0 -> context.getString(R.string.duration_unknown)
+    seconds < 60 -> context.getString(R.string.duration_less_minute)
+    seconds < 3600 -> context.getString(R.string.duration_minutes, (seconds + 59) / 60)
     else -> {
         val h = seconds / 3600
         val m = (seconds % 3600 + 59) / 60
-        if (m == 0) "$h 小时" else "$h 小时 $m 分"
+        if (m == 0) context.getString(R.string.duration_hours, h)
+        else context.getString(R.string.duration_hours_minutes, h, m)
     }
 }
 
-fun formatDistance(meters: Int): String = when {
-    meters <= 0 -> "0 米"
-    meters < 1000 -> "$meters 米"
-    // 固定 Locale.US，避免在逗号小数点的语言环境下出现 "1,2 公里"
-    else -> String.format(java.util.Locale.US, "%.1f 公里", meters / 1000.0)
+fun distanceText(context: Context, meters: Int): String = when {
+    meters <= 0 -> context.getString(R.string.distance_zero)
+    meters < 1000 -> context.getString(R.string.distance_meters, meters)
+    else -> context.getString(R.string.distance_km, meters / 1000.0)
 }
 
-fun planTagLabel(tag: PlanTag): String = when (tag) {
-    PlanTag.RECOMMENDED -> "推荐"
-    PlanTag.DIRECT -> "直达"
-    PlanTag.HAS_TAXI -> "含打车"
-    PlanTag.FASTEST -> "最快"
-    PlanTag.LEAST_WALK -> "少走路"
-    PlanTag.FEWEST_TRANSFER -> "少换乘"
-    PlanTag.CHEAPEST -> "最省"
-}
+fun tagText(context: Context, tag: PlanTag): String = context.getString(
+    when (tag) {
+        PlanTag.RECOMMENDED -> R.string.tag_recommended
+        PlanTag.DIRECT -> R.string.tag_direct
+        PlanTag.HAS_TAXI -> R.string.tag_has_taxi
+        PlanTag.FASTEST -> R.string.tag_fastest
+        PlanTag.LEAST_WALK -> R.string.tag_least_walk
+        PlanTag.FEWEST_TRANSFER -> R.string.tag_fewest_transfer
+        PlanTag.CHEAPEST -> R.string.tag_cheapest
+    }
+)
 
-/** 方案里换乘次数对应的简短说明。 */
-fun transfersLabel(transfers: Int): String =
-    if (transfers <= 0) "直达" else "换乘 $transfers 次"
+fun transfersText(context: Context, transfers: Int): String =
+    if (transfers <= 0) context.getString(R.string.transfers_zero)
+    else context.getString(R.string.transfers_n, transfers)

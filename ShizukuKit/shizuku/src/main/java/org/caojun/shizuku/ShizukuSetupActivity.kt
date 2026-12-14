@@ -206,6 +206,8 @@ class ShizukuSetupActivity : Activity() {
      */
     private fun beginOverlayPairing() {
         if (!running.compareAndSet(false, true)) return
+        ShellBridgeDebugLog.reset(applicationContext)
+        ShellBridgeDebugLog.log("beginOverlayPairing")
         setWorking(true)
         pairingPanel.visibility = View.GONE
         retryButton.visibility = View.GONE
@@ -258,6 +260,7 @@ class ShizukuSetupActivity : Activity() {
     }
 
     private fun handleResult(result: ShellBridgeStarter.Result) {
+        ShellBridgeDebugLog.log("result: $result")
         when (result) {
             is ShellBridgeStarter.Result.Started -> {
                 setWorking(false)

@@ -1,9 +1,12 @@
 package org.caojun.yitang
 
+import org.caojun.yitang.domain.AmapErrorKind
 import org.caojun.yitang.domain.AmapResult
 import org.caojun.yitang.data.PoiParser
+import org.caojun.yitang.domain.PoiKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -55,6 +58,13 @@ class PoiParserTest {
         assertTrue(entrances.all { it.parentId == "BV10024678" })
         val entrance = entrances.first { it.id == "BX10026266" || it.name.contains("出入口") }
         assertEquals(121.475826, entrance.location.lng, 1e-6)
+    }
+
+    @Test
+    fun `typecode 映射到 PoiKind`() {
+        assertEquals(PoiKind.STATION, PoiKind.of("150500"))
+        assertEquals(PoiKind.ENTRANCE, PoiKind.of("150501"))
+        assertNull(PoiKind.of("150700"))
     }
 
     @Test
@@ -170,7 +180,7 @@ class PoiParserTest {
     @Test
     fun `普通POI搜索错误与空结果`() {
         assertTrue(PoiParser.parsePlaces("""{"status":"0","info":"INVALID_USER_KEY"}""")
-            .let { it is AmapResult.Err && it.isKeyProblem })
+            .let { it is AmapResult.Err && it.kind == AmapErrorKind.KEY })
         assertTrue(PoiParser.parsePlaces("bad json") is AmapResult.Err)
         val empty = PoiParser.parsePlaces("""{"status":"1","info":"OK","pois":[]}""") as AmapResult.Ok
         assertTrue(empty.value.isEmpty())

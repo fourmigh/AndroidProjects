@@ -159,7 +159,7 @@ internal fun metroStation(
     id = id,
     name = name,
     location = location,
-    isEntrance = false,
+    kind = org.caojun.yitang.domain.PoiKind.STATION,
 )
 
 /**

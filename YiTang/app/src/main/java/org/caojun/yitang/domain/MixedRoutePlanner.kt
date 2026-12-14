@@ -331,23 +331,67 @@ class MixedRoutePlanner(
             )
         }
 
-        /** 骑行段插到路线最前面。 */
-        fun prepend(route: Route, rideLeg: PathLeg): Route = Route.from(
-            legs = listOf(rideLeg) + route.legs,
-            durationS = route.durationS + rideLeg.durationS + config.rideBufferS,
-            distanceM = route.distanceM + rideLeg.distanceM,
-            fareYuan = route.fareYuan,
-            nightFlag = route.nightFlag,
-        )
+        /**
+         * 骑行段插到路线最前面。
+         *
+         * 公交方案的第一段通常是「站中心 → 上车站台」的步行，
+         * 而骑行已经把人送到入口，这段留着就会显示成「骑行 → 步行 → 地铁」。
+         * 所以丢掉它——**只丢首段**，中间换乘步行不能动。
+         */
+        fun prepend(route: Route, rideLeg: PathLeg): Route {
+            val legs = route.legs.toMutableList()
+            val first = legs.firstOrNull()
+            val dropFirst = first is PathLeg && first.kind == LegKind.WALK && legs.size > 1
+            if (dropFirst) legs.removeAt(0)
 
-        /** 骑行段追加到路线最后面。 */
-        fun append(route: Route, rideLeg: PathLeg): Route = Route.from(
-            legs = route.legs + rideLeg,
-            durationS = route.durationS + rideLeg.durationS + config.rideBufferS,
-            distanceM = route.distanceM + rideLeg.distanceM,
-            fareYuan = route.fareYuan,
-            nightFlag = route.nightFlag,
-        )
+            return Route.from(
+                legs = listOf(rideLeg) + legs,
+                durationS = (
+                    route.durationS
+                        - (if (dropFirst) (first as PathLeg).durationS else 0)
+                        + rideLeg.durationS
+                        + config.rideBufferS
+                    ).coerceAtLeast(0),
+                distanceM = (
+                    route.distanceM
+                        - (if (dropFirst) (first as PathLeg).distanceM else 0)
+                        + rideLeg.distanceM
+                    ).coerceAtLeast(0),
+                fareYuan = route.fareYuan,
+                nightFlag = route.nightFlag,
+            )
+        }
+
+        /**
+         * 骑行段追加到路线最后面。
+         *
+         * 公交方案的最后一段通常是「下车站台 → 站中心」的步行，
+         * 而骑行是从**该站出口**出发的，这段方向相反、纯属多余，
+         * 留着就会显示成「地铁 → 步行 → 骑行」。同样只丢末段。
+         */
+        fun append(route: Route, rideLeg: PathLeg): Route {
+            val legs = route.legs.toMutableList()
+            val last = legs.lastOrNull()
+            val dropLast = last is PathLeg && last.kind == LegKind.WALK && legs.size > 1
+            if (dropLast) legs.removeAt(legs.lastIndex)
+
+            return Route.from(
+                legs = legs + rideLeg,
+                durationS = (
+                    route.durationS
+                        - (if (dropLast) (last as PathLeg).durationS else 0)
+                        + rideLeg.durationS
+                        + config.rideBufferS
+                    ).coerceAtLeast(0),
+                distanceM = (
+                    route.distanceM
+                        - (if (dropLast) (last as PathLeg).distanceM else 0)
+                        + rideLeg.distanceM
+                    ).coerceAtLeast(0),
+                fareYuan = route.fareYuan,
+                nightFlag = route.nightFlag,
+            )
+        }
 
         /**
          * 按指定边生成变体；任一边不满足阈值就整体放弃（返回 null）。
@@ -371,7 +415,9 @@ class MixedRoutePlanner(
 
                 val rideRoute = fetchRide(endpoints.from, endpoints.to) ?: return null
                 val raw = rideRoute.legs.filterIsInstance<PathLeg>().firstOrNull() ?: return null
-                if (!isWorthRide(raw, edgeLeg, straightM)) return null
+                // 打车段不做「值不值得」比较：直接换成骑行。
+                // 距离上限仍由 toRideLeg 里的 maxRideM（用户自设）把关。
+                if (edgeLeg !is TaxiLeg && !isWorthRide(raw, edgeLeg, straightM)) return null
 
                 val rideLeg = toRideLeg(
                     rideRoute,
@@ -474,7 +520,22 @@ class MixedRoutePlanner(
         if (replaceable) {
             val idx = if (edge == Edge.START) 0 else legs.lastIndex
             val old = legs[idx]
-            legs[idx] = rideLeg
+
+            // 打车段前后往往还有一段「走到打车点」的步行。骑行是从打车起点出发的，
+            // 这段留着就会显示成「地铁 → 步行 → 骑行」，所以一并去掉。
+            var droppedWalk: PathLeg? = null
+            if (old is TaxiLeg) {
+                val walkIdx = if (edge == Edge.START) idx + 1 else idx - 1
+                val candidate = legs.getOrNull(walkIdx)
+                if (candidate is PathLeg && candidate.kind == LegKind.WALK) {
+                    droppedWalk = candidate
+                    legs.removeAt(walkIdx)
+                }
+            }
+
+            val target = if (edge == Edge.START) 0 else legs.lastIndex
+            legs[target] = rideLeg
+
             // 打车段被换掉时，票价里要扣掉车费
             val fare = if (old is TaxiLeg) {
                 (route.fareYuan - old.fareYuan).coerceAtLeast(0.0)
@@ -483,9 +544,19 @@ class MixedRoutePlanner(
             }
             return Route.from(
                 legs = legs,
-                durationS = (route.durationS - old.durationS + rideLeg.durationS + config.rideBufferS)
-                    .coerceAtLeast(0),
-                distanceM = (route.distanceM - old.distanceM + rideLeg.distanceM).coerceAtLeast(0),
+                durationS = (
+                    route.durationS
+                        - old.durationS
+                        - (droppedWalk?.durationS ?: 0)
+                        + rideLeg.durationS
+                        + config.rideBufferS
+                    ).coerceAtLeast(0),
+                distanceM = (
+                    route.distanceM
+                        - old.distanceM
+                        - (droppedWalk?.distanceM ?: 0)
+                        + rideLeg.distanceM
+                    ).coerceAtLeast(0),
                 fareYuan = fare,
                 nightFlag = route.nightFlag,
             )

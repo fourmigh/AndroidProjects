@@ -85,6 +85,18 @@ internal class PairingCodeOverlay(
             setTextColor(Color.BLACK)
             setHintTextColor(Color.GRAY)
             setPadding(0, dp(14), 0, dp(10))
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+            setOnEditorActionListener { _, actionId, event ->
+                val done = actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE ||
+                    (event?.keyCode == android.view.KeyEvent.KEYCODE_ENTER &&
+                        event.action == android.view.KeyEvent.ACTION_DOWN)
+                if (done) {
+                    submitButton.performClick()
+                    true
+                } else {
+                    false
+                }
+            }
         }
         root.addView(
             codeInput,

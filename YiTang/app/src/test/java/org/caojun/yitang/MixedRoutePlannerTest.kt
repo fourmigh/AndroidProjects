@@ -1,5 +1,6 @@
 package org.caojun.yitang
 
+import org.caojun.yitang.domain.AmapErrorKind
 import org.caojun.yitang.domain.AmapResult
 import org.caojun.yitang.domain.LatLng
 import org.caojun.yitang.domain.LegKind
@@ -437,17 +438,20 @@ class MixedRoutePlannerTest {
 
         val route = variant!!.route
         assertEquals("末段应为骑行", LegKind.RIDE, route.legs.last().kind)
+        // 打车前面那段「走到打车点」的步行应一并去掉
+        assertEquals("不应残留站内步行", 3, route.legs.size)
+        assertEquals(LegKind.TRANSIT, route.legs[1].kind)
         // 票价扣掉 15 元打车费：21 - 15 = 6
         assertEquals(6.0, route.fareYuan, 0.001)
-        // 时长：3266 - 840 + 360（1500m 按 15km/h）+ 180
-        assertEquals(2966, route.durationS)
+        // 3266 - 840(打车) - 94(站内步行) + 360(1500m 按 15km/h) + 180
+        assertEquals(2872, route.durationS)
         // 换成骑行后没有打车段，可以标直达
         assertTrue("应标直达", PlanTag.DIRECT in variant.tags)
     }
 
     @Test
-    fun `打车比骑行划算时不替换`() {
-        // 打车只要 120s/2 元，骑行 1500m 要 400s，显然不划算
+    fun `打车段无条件替换成骑行`() {
+        // 打车只要 120s/2 元，骑行 1500m 约 360s —— 即使更慢也要换
         val source = FakeRouteDataSource(
             byStrategy = mapOf(0 to listOf(
                 taxiTailRoute(taxiDurationS = 120, taxiFare = 2.0)
@@ -458,16 +462,14 @@ class MixedRoutePlannerTest {
             plan(source, config = PlannerConfig(excludeTaxiRoutes = false))
         )
 
-        val stillTaxi = result.routes.any { sr ->
-            sr.route.legs.any { it is org.caojun.yitang.domain.TaxiLeg }
+        val replaced = result.routes.firstOrNull { sr ->
+            sr.route.legs.none { it is org.caojun.yitang.domain.TaxiLeg } &&
+                sr.route.legs.any { it.kind == LegKind.RIDE }
         }
-        assertTrue("不划算时应保留打车段", stillTaxi)
-        // 保留打车的方案不该标直达
-        result.routes.filter {
-            it.route.legs.any { leg -> leg is org.caojun.yitang.domain.TaxiLeg }
-        }.forEach {
-            assertTrue("含打车不能标直达", PlanTag.DIRECT !in it.tags)
-        }
+        assertTrue(
+            "即使打车更划算，也应生成骑行替换方案",
+            replaced != null,
+        )
     }
 
     @Test
@@ -499,7 +501,15 @@ class MixedRoutePlannerTest {
             byStrategy = mapOf(0 to listOf(taxiTailRoute())),
             defaultRide = rideRoute(1500, 400),
         )
-        val result = ok(plan(source, config = PlannerConfig(excludeTaxiRoutes = false)))
+        val result = ok(
+            plan(
+                source,
+                config = PlannerConfig(
+                    excludeTaxiRoutes = false,
+                    replaceTaxiWithRide = false,
+                ),
+            )
+        )
 
         assertTrue(
             "关闭剔除后应能看到含打车的方案",
@@ -507,6 +517,119 @@ class MixedRoutePlannerTest {
                 sr.route.legs.any { it is org.caojun.yitang.domain.TaxiLeg }
             },
         )
+    }
+
+    // ---------- 枚举拼接：丢掉被替代的站内步行 ----------
+
+    @Test
+    fun `终点侧拼接后不残留站内步行`() {
+        // 终点附近约 1.1km 的站，落在 600~2500m 枚举区间内
+        val station = metroStation("D1", "终点附近站", LatLng(121.3300, 31.2000))
+        // 公交方案形态：步行(起点→上车) + 地铁 + 步行(下车→站中心)
+        val destSide = Route.from(
+            legs = listOf(
+                walkLeg(500, 400, SH_ORIGIN.location, SH_DEST.location),
+                transitLeg(lineId = "A", durationS = 600),
+                walkLeg(120, 96, SH_DEST.location, SH_DEST.location),
+            ),
+            durationS = 1096,
+            distanceM = 3620,
+            fareYuan = 5.0,
+            nightFlag = false,
+        )
+        val source = FakeRouteDataSource(
+            defaultRide = rideRoute(1500, 400),
+            stations = listOf(station),
+            transitOverride = { origin, destination, strategy ->
+                when {
+                    destination.name == station.name -> AmapResult.ok(listOf(destSide))
+                    origin.name == station.name -> AmapResult.ok(emptyList())
+                    strategy == 0 -> AmapResult.ok(listOf(transferRoute()))
+                    else -> AmapResult.ok(emptyList())
+                }
+            },
+        )
+
+        val result = ok(plan(source))
+        val appended = result.routes.firstOrNull { sr ->
+            sr.route.legs.map { it.kind } == listOf(LegKind.WALK, LegKind.TRANSIT, LegKind.RIDE)
+        }
+        assertNotNull("应生成「步行 + 地铁 + 骑行」", appended)
+        // 末段站内步行 96s/120m 应被扣掉
+        assertEquals(1096 - 96 + 360 + 180, appended!!.route.durationS)
+        assertEquals(500, appended.route.walkDistanceM)
+    }
+
+    @Test
+    fun `起点侧拼接后不残留站内步行`() {
+        val station = metroStation("O1", "起点附近站", LatLng(121.4857, 31.2304))
+        // 公交方案形态：步行(站中心→站台) + 地铁
+        val originSide = Route.from(
+            legs = listOf(
+                walkLeg(80, 64, station.location, SH_DEST.location),
+                transitLeg(lineId = "B", durationS = 700),
+            ),
+            durationS = 764,
+            distanceM = 3080,
+            fareYuan = 4.0,
+            nightFlag = false,
+        )
+        val source = FakeRouteDataSource(
+            defaultRide = rideRoute(1500, 400),
+            stations = listOf(station),
+            transitOverride = { origin, destination, strategy ->
+                when {
+                    origin.name == station.name -> AmapResult.ok(listOf(originSide))
+                    destination.name == station.name -> AmapResult.ok(emptyList())
+                    strategy == 0 -> AmapResult.ok(listOf(transferRoute()))
+                    else -> AmapResult.ok(emptyList())
+                }
+            },
+        )
+
+        val result = ok(plan(source))
+        val prepended = result.routes.firstOrNull { sr ->
+            sr.route.legs.map { it.kind } == listOf(LegKind.RIDE, LegKind.TRANSIT)
+        }
+        assertNotNull("应生成「骑行 + 地铁」", prepended)
+        // 首段站内步行 64s/80m 应被扣掉
+        assertEquals(764 - 64 + 360 + 180, prepended!!.route.durationS)
+        assertEquals(0, prepended.route.walkDistanceM)
+    }
+
+    @Test
+    fun `替换末段步行时保留中间换乘步行`() {
+        // 换乘方案：步行 + 地铁 + 换乘步行 + 地铁 + 末段长步行
+        val baseline = Route.from(
+            legs = listOf(
+                walkLeg(300, 240, SH_ORIGIN.location, SH_DEST.location),
+                transitLeg(lineId = "A", durationS = 500),
+                walkLeg(150, 120, SH_DEST.location, SH_DEST.location),
+                transitLeg(lineId = "B", durationS = 500),
+                walkLeg(1000, 800, SH_DEST.location, SH_DEST.location),
+            ),
+            durationS = 2160,
+            distanceM = 7000,
+            fareYuan = 6.0,
+            nightFlag = false,
+        )
+        val source = FakeRouteDataSource(
+            byStrategy = mapOf(0 to listOf(baseline)),
+            defaultRide = rideRoute(1500, 400),
+        )
+
+        val result = ok(plan(source))
+        val variant = result.routes.firstOrNull { sr ->
+            sr.route.legs.map { it.kind } == listOf(
+                LegKind.WALK, LegKind.TRANSIT, LegKind.WALK, LegKind.TRANSIT, LegKind.RIDE
+            )
+        }
+        assertNotNull("末段步行应被替换成骑行", variant)
+        assertTrue(
+            "中间换乘步行不应被删",
+            variant!!.route.legs[2].kind == LegKind.WALK,
+        )
+        assertEquals(150, variant.route.legs[2].distanceM)
     }
 
     // ---------- 缓存与配额 ----------
@@ -592,7 +715,7 @@ class MixedRoutePlannerTest {
         val r = plan(source)
         assertTrue(r is AmapResult.Err)
         assertEquals("INVALID_USER_KEY", (r as AmapResult.Err).info)
-        assertTrue(r.isKeyProblem)
+        assertEquals(AmapErrorKind.KEY, (r as AmapResult.Err).kind)
     }
 
     @Test

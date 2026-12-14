@@ -1,5 +1,6 @@
 package org.caojun.yitang
 
+import org.caojun.yitang.domain.AmapErrorKind
 import org.caojun.yitang.domain.AmapResult
 import org.caojun.yitang.data.AmapApi
 import org.caojun.yitang.domain.LegKind
@@ -172,7 +173,7 @@ class AmapIntegrationTest {
         val r = bad.transit("1,2", "3,4", "021")
         assertTrue("应返回 Err", r is AmapResult.Err)
         val err = r as AmapResult.Err
-        assertTrue("应识别为 Key 问题，实际 ${err.info}", err.isKeyProblem)
+        assertEquals("应识别为 Key 问题，实际 ${err.info}", AmapErrorKind.KEY, err.kind)
         println("  错误归一化：${err.info} (${err.infocode})")
     }
 

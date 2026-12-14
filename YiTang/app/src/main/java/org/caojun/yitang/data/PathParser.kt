@@ -25,7 +25,7 @@ import org.json.JSONObject
 internal object PathParser {
 
     fun parse(body: String, kind: LegKind): AmapResult<List<Route>> {
-        require(kind == LegKind.WALK || kind == LegKind.RIDE) { "kind 必须是 WALK 或 RIDE，实际 $kind" }
+        require(kind == LegKind.WALK || kind == LegKind.RIDE) { "kind must be WALK or RIDE, was $kind" }
         val root = runCatching { JSONObject(body) }.getOrNull()
             ?: return AmapResult.err("MALFORMED_BODY", "-1")
         if (!Json.isOk(root)) return AmapResult.err(Json.info(root), Json.infocode(root))

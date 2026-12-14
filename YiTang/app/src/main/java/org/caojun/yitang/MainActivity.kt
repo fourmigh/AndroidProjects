@@ -58,7 +58,13 @@ class MainActivity : ComponentActivity() {
                 var origin by remember { mutableStateOf<Place?>(null) }
                 var dest by remember { mutableStateOf<Place?>(null) }
 
-                val controller = remember { PlanController(AmapApi(BuildConfig.AMAP_WEB_KEY)) }
+                val controller = remember {
+                    PlanController(
+                        api = AmapApi(BuildConfig.AMAP_WEB_KEY),
+                        settingsStore = org.caojun.yitang.data.RideSettingsStore(this@MainActivity),
+                        context = this@MainActivity,
+                    )
+                }
                 DisposableEffect(Unit) {
                     onDispose { controller.dispose() }
                 }
@@ -77,6 +83,8 @@ class MainActivity : ComponentActivity() {
                             origin = origin,
                             dest = dest,
                             planning = controller.planState is PlanUiState.Loading,
+                            rideSettings = controller.rideSettings,
+                            onRideSettingsChange = { controller.updateRideSettings(it) },
                             onOrigin = { origin = it },
                             onDest = { dest = it },
                             onSubmit = {
@@ -92,8 +100,10 @@ class MainActivity : ComponentActivity() {
 
                         Screen.Routes -> RoutesScreen(
                             state = controller.planState,
-                            originLabel = origin?.name?.ifEmpty { null } ?: "起点",
-                            destLabel = dest?.name?.ifEmpty { null } ?: "终点",
+                            originLabel = origin?.name?.ifEmpty { null }
+                                ?: getString(R.string.home_origin),
+                            destLabel = dest?.name?.ifEmpty { null }
+                                ?: getString(R.string.home_dest),
                             onBack = {
                                 controller.resetPlan()
                                 screen = Screen.Home

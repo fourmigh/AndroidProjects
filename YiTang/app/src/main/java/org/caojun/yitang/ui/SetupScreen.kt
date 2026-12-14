@@ -1,8 +1,8 @@
 package org.caojun.yitang.ui
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -80,7 +81,7 @@ fun SetupScreen(
     ) {
         if (onBack != null) {
             OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) {
-                Text("返回")
+                Text(stringResource(R.string.action_back))
             }
         }
         Text(
@@ -101,7 +102,9 @@ fun SetupScreen(
         StatusRow(
             label = context.getString(R.string.setup_android_key),
             ok = androidKeyConfigured,
-            detail = if (androidKeyConfigured) "已注入 manifest meta-data" else null,
+            detail = if (androidKeyConfigured) {
+                context.getString(R.string.setup_android_key_detail)
+            } else null,
         )
         StatusRow(
             label = context.getString(R.string.setup_package),
@@ -120,7 +123,7 @@ fun SetupScreen(
                 running = true
                 result = context.getString(R.string.setup_result_running)
                 scope.launch {
-                    result = withContext(Dispatchers.IO) { checkWebKey(webKey) }
+                    result = withContext(Dispatchers.IO) { checkWebKey(context, webKey) }
                     running = false
                 }
             },
@@ -132,18 +135,18 @@ fun SetupScreen(
 
         OutlinedButton(
             onClick = {
+                // 只申请定位。通知权限等做分段导航时再申请：
+                // 当前版本没有前台服务和到站提醒，用不到通知。
                 permissionLauncher.launch(
                     arrayOf(
                         Manifest.permission.ACCESS_FINE_LOCATION,
                         Manifest.permission.ACCESS_COARSE_LOCATION,
-                    ) + if (Build.VERSION.SDK_INT >= 33) {
-                        arrayOf(Manifest.permission.POST_NOTIFICATIONS)
-                    } else emptyArray()
+                    )
                 )
             },
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Text("申请定位与通知权限")
+            Text(context.getString(R.string.setup_request_location))
         }
 
         Text(
@@ -166,7 +169,7 @@ fun SetupScreen(
 
         if (privacyApplied) {
             OutlinedButton(onClick = onDisposePrivacy, modifier = Modifier.fillMaxWidth()) {
-                Text("重置隐私同意状态（用于重新走一遍弹窗）")
+                Text(context.getString(R.string.setup_reset_privacy))
             }
         }
     }
@@ -205,7 +208,9 @@ private fun StatusRow(label: String, ok: Boolean, detail: String?) {
             }
             Spacer(Modifier.width(8.dp))
             Text(
-                text = if (ok) "OK" else "MISSING",
+                text = stringResource(
+                    if (ok) R.string.setup_status_ok else R.string.setup_status_missing
+                ),
                 style = MaterialTheme.typography.labelSmall,
                 color = if (ok) Color(0xFF2DA44E) else Color(0xFFCF222E),
             )
@@ -217,8 +222,8 @@ private fun StatusRow(label: String, ok: Boolean, detail: String?) {
  * 用 Web 服务 Key 请求一次逆地理编码，验证 Key 有效且服务已开通。
  * 上海人民广场坐标，返回结果直接展示原始 info 字段，便于排查错误码。
  */
-private fun checkWebKey(key: String): String {
-    if (key.isEmpty()) return "Web Key 为空"
+private fun checkWebKey(context: Context, key: String): String {
+    if (key.isEmpty()) return context.getString(R.string.setup_web_key_empty)
     val url = "https://restapi.amap.com/v3/geocode/regeo" +
         "?location=121.4737,31.2304&key=$key&extensions=base"
     return try {
@@ -234,10 +239,14 @@ private fun checkWebKey(key: String): String {
         val info = Regex("\"info\"\\s*:\\s*\"([^\"]*)\"").find(body)?.groupValues?.get(1)
         val addr = Regex("\"formatted_address\"\\s*:\\s*\"([^\"]*)\"").find(body)?.groupValues?.get(1)
         when (status) {
-            "1" -> "HTTP $code · status=1 · $addr"
-            else -> "HTTP $code · status=$status · info=$info"
+            "1" -> context.getString(R.string.setup_check_ok, code, addr ?: "")
+            else -> context.getString(R.string.setup_check_fail, code, status ?: "", info ?: "")
         }
     } catch (e: Exception) {
-        "HTTP 异常 · ${e.javaClass.simpleName}: ${e.message}"
+        context.getString(
+            R.string.setup_http_error,
+            e.javaClass.simpleName,
+            e.message ?: "",
+        )
     }
 }

@@ -8,7 +8,7 @@
 
 | 模块 | 包名 | 作用 |
 |---|---|---|
-| `shizuku` | `org.caojun.shizuku` | 自研 shell 桥：状态/权限抽象、`ShizukuLauncher`、UserService 绑定宿主（不依赖 Shizuku App） |
+| `shizuku` | `org.caojun.shizuku` | 自研 shell 桥：状态/权限抽象、`ShizukuLauncher`、App 内无线调试启动与配对、UserService 绑定宿主（不依赖 Shizuku App） |
 | `shizuku-automation` | `org.caojun.shizuku.automation` | 以 shell 身份执行固定的 UI 自动化：dump、截图、tap、swipe、返回、前台包名 |
 | `shizuku-return` | `org.caojun.shizuku.autoreturn` | `ShizukuReturnHost`：启动 Shizuku 后自动返回、通知兜底、权限请求标志 |
 | `waiting-overlay` | `org.caojun.shizuku.waitingoverlay` | 可选：轻量等待悬浮窗，满足 Android 15+ 后台启动 Activity 豁免 |
@@ -66,6 +66,17 @@ implementation(project(":shizuku-return"))     // 按需
 > 注意：被引用模块的 `build.gradle.kts` 使用**宿主工程**的 version catalog，
 > 宿主 `gradle/libs.versions.toml` 需提供 `kotlinx-coroutines-android`、`androidx-core-ktx`、`junit`。
 > 已不再需要 `shizuku-api` / `shizuku-provider`。
+
+`shizuku` 模块内置无线调试客户端，宿主还需要：
+
+- 在 `settings.gradle.kts` 的 `dependencyResolutionManagement` 里加 JitPack 仓库
+  （SPAKE2 依赖 `com.github.MuntashirAkon.spake2-java:spake2-java`）；
+- `shizuku` 的 manifest 已声明 `INTERNET`、`ACCESS_NETWORK_STATE`、
+  `CHANGE_WIFI_MULTICAST_STATE`，普通权限会自动授予；
+- 配对码输入使用悬浮窗，宿主需要 `SYSTEM_ALERT_WINDOW`（AutoOcrTask 的自动返回流程本来就需要）。
+
+> 配对按 App 的 ADB 密钥授权：每个宿主第一次启动都要配对一次；
+> 同一 App 覆盖安装、手机重启不需要重新配对。
 
 ## 版本
 

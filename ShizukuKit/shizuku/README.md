@@ -40,11 +40,61 @@ shell 进程 (UID 2000, app_process)                               │
 | `RikkaShizukuUserServiceHost` | 基于自研 shell 桥的实现（类名保留以兼容宿主） |
 | `ShellBridgeProvider` | 接收 shell 进程推来的 binder；只接受 shell/root |
 | `ShellBridgeHolder` | 宿主侧 binder 缓存与死亡监听 |
+| `ShizukuSetupActivity` | “启动 Shizuku”界面（连接 / 配对 / 进度） |
+| `ShellBridgeStarter` | App 内无线调试启动流程（mDNS → TLS → 配对 → 启动 → 等 binder） |
+| `PairingCodeOverlay` | 系统配对页面之上的配对码输入悬浮窗 |
+| `adb.AdbKey` | ADB 密钥与自签名证书（持久化在 `filesDir/shellbridge`） |
+| `adb.AdbClient` | 最小 ADB 客户端（CNXN / STLS / TLS / AUTH / shell） |
+| `adb.AdbPairing` | SPAKE2 + AES-GCM 配对 |
+| `adb.AdbMdns` | mDNS 发现无线调试端口（Android 14+ 用 `registerServiceInfoCallback`） |
 | `server.ShellBridgeServer` | `app_process` 入口 |
 | `server.ShellBridgeService` | 服务端 AIDL 实现，校验调用方 UID |
 | `server.UserServiceLoader` | 反射实例化 UserService |
 
-## 阶段 A：手动 adb 启动
+## 阶段 B：App 内无线调试启动（当前）
+
+宿主点击“启动 Shizuku”后，`ShizukuLauncher.openApp()` 打开 `ShizukuSetupActivity`，
+在 App 内完成：
+
+1. mDNS 发现 `_adb-tls-connect._tcp`，拿到无线调试端口；
+2. TLS 连接 adbd，用本 App 的 ADB 密钥做认证；
+3. 未配对时等待 `_adb-tls-pairing._tcp`，在系统配对页面之上弹悬浮窗输入配对码；
+4. 配对成功后重新连接，执行
+   `env CLASSPATH=<base.apk> app_process /system/bin org.caojun.shizuku.server.ShellBridgeServer ...`；
+5. 等待 `ShellBridgeProvider` 收到 binder。
+
+### 为什么配对码要输入到悬浮窗
+
+系统“使用配对码配对设备”页面一旦离开前台，配对端口就会关闭。
+所以输入框必须用 `TYPE_APPLICATION_OVERLAY` 浮在系统页面之上，系统页面保持 resumed。
+
+### 配对与授权
+
+- 配对是**按 App 的 ADB 密钥**授权的，不是按包名；
+- 每个 App 的密钥保存在自己的 `filesDir/shellbridge/`，所以**每个 App 第一次都要配对一次**；
+- 显示名格式为 `shellbridge@<包名最后一段>`，例如 `shellbridge@autoocrtask`、
+  `shellbridge@autoledger`，在系统“已配对的设备”里可以直接区分；
+- 同一 App 覆盖安装、手机重启不需要重新配对；
+- 卸载/清除数据、在“已配对设备”里移除对应条目后需要重新配对。
+
+### Android 16 的后台进程限制
+
+Android 16 的 adbd 在 shell 命令结束时会把后台子进程一起杀掉（`setsid`/`nohup` 也无效）。
+因此服务端作为**前台 shell 命令**运行，由 `AdbClient.openShell()` 保持连接。
+代价是：宿主进程被杀死/强制停止后，服务端也会退出；下次打开 App 点一次“启动 Shizuku”即可，
+不需要重新配对。
+
+### 调试日志
+
+debuggable 包的客户端日志写在 `files/shellbridge-debug.log`：
+
+```powershell
+adb shell run-as org.caojun.autoocrtask cat files/shellbridge-debug.log
+```
+
+服务端日志仍在 `/data/local/tmp/shellbridge.log`。
+
+## 手动 adb 启动（备用）
 
 ### 1. 安装宿主 App
 
@@ -78,13 +128,14 @@ adb shell cat /data/local/tmp/shellbridge.log
 ```
 [ShellBridge] server starting uid=2000 authority=org.caojun.autoocrtask.shizuku
 [ShellBridge] push start -> org.caojun.autoocrtask.shizuku
-[ShellBridge] got provider: android.content.IContentProvider$Stub$Proxy
-[ShellBridge] push call returned reply=true
-binder pushed to org.caojun.autoocrtask.shizuku (reply=true)
-binder delivered after 1 attempt(s)
+[ShellBridge] got provider: android.content.ContentProviderProxy
+[ShellBridge] push call returned reply=false
+[ShellBridge] entering looper
 ```
 
-同时 Logcat 里应有 `ShellBridge: shell bridge binder received`。
+`reply=false` 是正常成功路径：`ShellBridgeProvider.call()` 返回 `null`。
+
+同时宿主日志里应有 `ShellBridge: shell bridge binder received`。
 
 ### 4. 在 App 里跑一次自动化
 
@@ -106,13 +157,14 @@ ShizukuUiAutomation(context).withSession { session ->
 - 服务端只暴露 `bindUserService(className)`，不提供任意命令执行接口；
   具体能做什么仍由宿主自己的 UserService 决定。
 
-## 已知限制（阶段 A）
+## 已知限制
 
-- 需要电脑执行一次 adb 启动；App 内无线调试启动在阶段 B。
-- 服务端进程退出后需要重新执行启动脚本。
-- 宿主 APK 更新后，`base.apk` 路径变化，必须重启服务端。
-- `ShizukuLauncher.openApp()` / `openDownloadPage()` 阶段 A 直接返回 `false`，
-  宿主 UI 的“安装/打开 Shizuku”分支暂时无动作，阶段 C 统一改文案。
+- 每个 App 的 ADB 密钥独立，因此每个宿主第一次启动都要配对一次；
+  如需“一次配对、多 App 共用”，可改为同签名共享密钥或独立桥 App。
+- 宿主进程被杀死/强制停止后，服务端会随 ADB 会话退出；下次打开 App 点一次
+  “启动 Shizuku”即可，不需要重新配对。
+- 宿主 APK 更新后，`base.apk` 路径变化，需要重新启动服务端。
+- `openDownloadPage()` 返回 `false`（不再有外部下载页）。
 
 ## 绑定 UserService
 

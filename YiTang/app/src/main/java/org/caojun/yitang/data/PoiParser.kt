@@ -3,6 +3,7 @@ package org.caojun.yitang.data
 import org.caojun.yitang.domain.AmapResult
 import org.caojun.yitang.domain.MetroStation
 import org.caojun.yitang.domain.Poi
+import org.caojun.yitang.domain.PoiKind
 import org.json.JSONObject
 
 /**
@@ -16,9 +17,6 @@ import org.json.JSONObject
  */
 internal object PoiParser {
 
-    const val TYPE_STATION = "150500"
-    const val TYPE_ENTRANCE = "150501"
-
     fun parse(body: String): AmapResult<List<MetroStation>> {
         val root = runCatching { JSONObject(body) }.getOrNull()
             ?: return AmapResult.err("MALFORMED_BODY", "-1")
@@ -26,8 +24,7 @@ internal object PoiParser {
 
         val out = ArrayList<MetroStation>()
         Json.each(Json.arr(root, "pois")) { poi ->
-            val typecode = Json.str(poi, "typecode")
-            if (typecode != TYPE_STATION && typecode != TYPE_ENTRANCE) return@each
+            val kind = PoiKind.of(Json.str(poi, "typecode")) ?: return@each
             val location = Geo.point(Json.str(poi, "location")) ?: return@each
             val id = Json.str(poi, "id")
             if (id.isEmpty()) return@each
@@ -36,7 +33,7 @@ internal object PoiParser {
                     id = id,
                     name = Json.str(poi, "name"),
                     location = location,
-                    isEntrance = typecode == TYPE_ENTRANCE,
+                    kind = kind,
                     parentId = Json.str(poi, "parent"),
                 )
             )
@@ -46,11 +43,11 @@ internal object PoiParser {
 
     /** 只留站点（150500），按离 [center] 由近到远排序。 */
     fun stationsOnly(list: List<MetroStation>): List<MetroStation> =
-        list.filter { !it.isEntrance }
+        list.filter { it.kind == PoiKind.STATION }
 
     /** 只留出入口（150501）。 */
     fun entrancesOnly(list: List<MetroStation>): List<MetroStation> =
-        list.filter { it.isEntrance }
+        list.filter { it.kind == PoiKind.ENTRANCE }
 
     /**
      * 解析普通 POI 搜索结果（起终点选点用）。

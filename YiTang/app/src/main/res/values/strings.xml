@@ -1,6 +1,117 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">一趟</string>
+    <string name="city_name">上海</string>
+
+    <!-- 通用 -->
+    <string name="action_back">返回</string>
+    <string name="action_cancel">取消</string>
+    <string name="action_confirm">确定</string>
+    <string name="action_search">搜索</string>
+    <string name="action_retry">重试</string>
+    <string name="unit_meter">米</string>
+    <string name="unit_kilometer">公里</string>
+    <string name="unit_speed">km/h</string>
+
+    <!-- 首页 -->
+    <string name="home_setup">Key 自检</string>
+    <string name="home_origin">起点</string>
+    <string name="home_origin_hint">选择起点</string>
+    <string name="home_dest">终点</string>
+    <string name="home_dest_hint">选择终点</string>
+    <string name="home_swap_desc">对调起点和终点</string>
+    <string name="home_swap_symbol">⇅</string>
+    <string name="home_city">当前城市：%1$s（%2$s）</string>
+    <string name="home_planning">规划中…</string>
+    <string name="home_search">查路线</string>
+    <string name="home_support_title">支持</string>
+    <string name="home_support_1">· 公交/地铁 + 首末段骑行</string>
+    <string name="home_support_2">· 同一条路线给出多套方案，按等效时间排序</string>
+    <string name="home_support_3">· 首末接驳优先用地铁出入口，比站中心更准</string>
+
+    <!-- 地点选择 -->
+    <string name="picker_origin">选择起点</string>
+    <string name="picker_dest">选择终点</string>
+    <string name="picker_locating">定位中…</string>
+    <string name="picker_use_current">使用当前位置</string>
+    <string name="picker_locate_failed">定位失败，请检查定位权限或稍后重试</string>
+    <string name="picker_current_location">当前位置</string>
+    <string name="picker_no_permission">没有定位权限</string>
+    <string name="picker_search_hint">搜索地点</string>
+
+    <!-- 骑行参数 -->
+    <string name="ride_title">骑行参数</string>
+    <string name="ride_summary">%1$d 米 / %2$s 公里 / %3$d km/h</string>
+    <string name="ride_min_walk">步行超过</string>
+    <string name="ride_max">骑行最远</string>
+    <string name="ride_speed">骑行速度</string>
+    <string name="ride_restore">恢复默认</string>
+    <string name="ride_dialog_min_walk">步行超过（米）</string>
+    <string name="ride_dialog_max">骑行最远（公里）</string>
+    <string name="ride_dialog_speed">骑行速度（km/h）</string>
+    <string name="ride_invalid_number">请输入数字</string>
+    <string name="symbol_expand">▸</string>
+    <string name="symbol_collapse">▾</string>
+    <string name="symbol_decrease">−</string>
+    <string name="symbol_increase">+</string>
+
+    <!-- 路线列表 -->
+    <string name="routes_title">路线方案</string>
+    <string name="routes_loading">正在规划…</string>
+    <string name="routes_idle">还没有方案，返回上一页发起查询</string>
+    <string name="routes_empty">没有找到可行方案</string>
+    <string name="routes_error_code">错误码：%1$s</string>
+    <string name="routes_filter_all">全部 %1$d</string>
+    <string name="routes_filter_direct">只看直达 %1$d</string>
+    <string name="routes_card_walk">步行 %1$s</string>
+    <string name="routes_card_ride"> · 骑行 %1$s</string>
+    <string name="routes_card_legs"> · %1$d 段乘车</string>
+    <string name="routes_card_expand">▸ 详情</string>
+    <string name="routes_card_collapse">▾ 收起</string>
+    <string name="routes_fare">¥%1$s</string>
+    <string name="routes_origin_to_dest">%1$s → %2$s</string>
+
+    <!-- 分段详情 -->
+    <string name="leg_walk">步行</string>
+    <string name="leg_ride">骑行</string>
+    <string name="leg_transfer">站内换乘</string>
+    <string name="leg_taxi">打车</string>
+    <string name="leg_stations">乘 %1$d 站</string>
+    <string name="leg_first_train">首班 %1$s</string>
+    <string name="leg_last_train">末班 %1$s</string>
+    <string name="leg_about">约 %1$s</string>
+    <string name="leg_via_show">中间站 %1$d</string>
+    <string name="leg_via_hide">收起中间站</string>
+    <string name="leg_from_to">%1$s → %2$s</string>
+    <string name="meta_separator"> · </string>
+    <string name="list_separator"> → </string>
+
+    <!-- 时长与距离 -->
+    <string name="duration_unknown">—</string>
+    <string name="duration_less_minute">不足 1 分钟</string>
+    <string name="duration_minutes">%1$d 分钟</string>
+    <string name="duration_hours">%1$d 小时</string>
+    <string name="duration_hours_minutes">%1$d 小时 %2$d 分</string>
+    <string name="distance_zero">0 米</string>
+    <string name="distance_meters">%1$d 米</string>
+    <string name="distance_km">%1$.1f 公里</string>
+
+    <!-- 方案标签 -->
+    <string name="tag_recommended">推荐</string>
+    <string name="tag_direct">直达</string>
+    <string name="tag_has_taxi">含打车</string>
+    <string name="tag_fastest">最快</string>
+    <string name="tag_least_walk">少走路</string>
+    <string name="tag_fewest_transfer">少换乘</string>
+    <string name="tag_cheapest">最省</string>
+    <string name="transfers_zero">直达</string>
+    <string name="transfers_n">换乘 %1$d 次</string>
+
+    <!-- 地图标记 -->
+    <string name="marker_origin">起点</string>
+    <string name="marker_dest">终点</string>
+    <string name="map_people_square">人民广场</string>
+    <string name="map_key_ok">地图能加载 = Android Key 正确</string>
 
     <!-- 配置自检 -->
     <string name="setup_title">高德 Key 配置自检</string>
@@ -11,13 +122,30 @@
     <string name="setup_sha1">签名 SHA1</string>
     <string name="setup_present">已配置</string>
     <string name="setup_missing">未配置（请填入 local.properties）</string>
+    <string name="setup_android_key_detail">已注入 manifest meta-data</string>
     <string name="setup_action_check">用 Web Key 请求一次逆地理编码</string>
     <string name="setup_action_map">显示地图并定位到上海</string>
+    <string name="setup_request_location">申请定位权限</string>
+    <string name="setup_reset_privacy">重置隐私同意状态（用于重新走一遍弹窗）</string>
     <string name="setup_result_idle">尚未自检</string>
     <string name="setup_result_running">请求中…</string>
     <string name="setup_result_ok">成功：%1$s</string>
     <string name="setup_result_failed">失败：%1$s</string>
     <string name="setup_map_missing_key">未配置 Android Key，地图将白屏</string>
+    <string name="setup_status_ok">OK</string>
+    <string name="setup_status_missing">MISSING</string>
+    <string name="setup_check_ok">HTTP %1$d · status=1 · %2$s</string>
+    <string name="setup_check_fail">HTTP %1$d · status=%2$s · info=%3$s</string>
+    <string name="setup_web_key_empty">Web Key 为空</string>
+    <string name="setup_http_error">HTTP 异常 · %1$s: %2$s</string>
+
+    <!-- 错误提示 -->
+    <string name="error_place_not_found">没有找到这个地点</string>
+    <string name="error_key">高德 Key 无效或平台类型不匹配（%1$s）</string>
+    <string name="error_quota">今日配额已用尽，请明天再试（%1$s）</string>
+    <string name="error_network">网络请求失败，请检查网络（%1$s）</string>
+    <string name="error_malformed">接口返回异常，请稍后重试</string>
+    <string name="error_plan">规划失败：%1$s</string>
 
     <!-- 隐私弹窗 -->
     <string name="privacy_title">隐私保护提示</string>

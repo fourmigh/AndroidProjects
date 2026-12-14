@@ -10,19 +10,50 @@ package org.caojun.yitang.domain
 sealed interface AmapResult<out T> {
     data class Ok<T>(val value: T) : AmapResult<T>
     data class Err(val info: String, val infocode: String) : AmapResult<Nothing> {
-        /** 是否是配额用尽，UI 层据此给不同提示 */
-        val isQuota: Boolean get() = info.contains("OVER_LIMIT") || info.contains("DAILY")
-        /** 是否是 Key 配置问题 */
-        val isKeyProblem: Boolean get() = info.contains("USERKEY") || info.contains("INVALID_USER")
-        /** 是否是网络层失败（非高德返回） */
-        val isNetwork: Boolean get() = info.startsWith("NETWORK_")
-        /** 是否是响应体畸形 */
-        val isMalformed: Boolean get() = info == "MALFORMED_BODY"
+        /** 错误类别，UI 与重试逻辑都按它分支，不再各自 contains 字符串 */
+        val kind: AmapErrorKind = AmapErrorKind.of(info)
     }
 
     companion object {
         fun <T> ok(value: T): AmapResult<T> = Ok(value)
         fun err(info: String, infocode: String): AmapResult<Nothing> = Err(info, infocode)
+    }
+}
+
+/**
+ * 错误分类。匹配顺序即优先级，分支互斥后 UI 就不用再写 `when { err.isX && ... }`。
+ *
+ * [NETWORK] / [MALFORMED] 是本项目自造的 info（见 `AmapApi.call`），
+ * 其余都是高德原始错误码片段。
+ */
+enum class AmapErrorKind {
+    /** QPS 超限（`CUQPS_HAS_EXCEEDED_THE_LIMIT`），值得等一下重试 */
+    RATE_LIMIT,
+
+    /** Key 无效 / 平台不匹配 / SCCode 不对 */
+    KEY,
+
+    /** 当日或总量配额用尽 */
+    QUOTA,
+
+    /** 网络层失败 */
+    NETWORK,
+
+    /** 响应体畸形 */
+    MALFORMED,
+
+    /** 其他业务错误 */
+    OTHER;
+
+    companion object {
+        fun of(info: String): AmapErrorKind = when {
+            info.contains("CUQPS") -> RATE_LIMIT
+            info.contains("USERKEY") || info.contains("INVALID_USER") -> KEY
+            info.contains("OVER_LIMIT") || info.contains("DAILY") -> QUOTA
+            info.startsWith("NETWORK_") -> NETWORK
+            info == "MALFORMED_BODY" -> MALFORMED
+            else -> OTHER
+        }
     }
 }
 

@@ -1,5 +1,6 @@
 package org.caojun.yitang
 
+import org.caojun.yitang.domain.AmapErrorKind
 import org.caojun.yitang.domain.AmapResult
 import org.caojun.yitang.data.TransitParser
 import org.caojun.yitang.domain.LegKind
@@ -162,7 +163,7 @@ class TransitParserTest {
         assertTrue("应有无轨电车", types.contains(Vehicle.TRAM))
         assertFalse("不该有地铁", types.contains(Vehicle.METRO))
         assertFalse(routes.first().hasMetro)
-        // 无轨电车不能被 vehicleOf 误判成地铁（「无轨」含「轨」字）
+        // 无轨电车不能被 Vehicle.of 误判成地铁（「无轨」含「轨」字）
         val tram = legs.first { it.vehicle == Vehicle.TRAM }
         assertEquals("无轨电车", tram.lineType)
     }
@@ -235,7 +236,7 @@ class TransitParserTest {
         val r = TransitParser.parse("""{"status":"0","info":"INVALID_USER_KEY","infocode":"10001"}""")
         assertTrue(r is AmapResult.Err)
         assertEquals("INVALID_USER_KEY", (r as AmapResult.Err).info)
-        assertTrue(r.isKeyProblem)
+        assertEquals(AmapErrorKind.KEY, (r as AmapResult.Err).kind)
     }
 
     @Test

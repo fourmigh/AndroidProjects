@@ -1,6 +1,7 @@
 package org.caojun.yitang.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +24,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -37,8 +39,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import org.caojun.yitang.R
 import org.caojun.yitang.domain.PlanTag
 import org.caojun.yitang.domain.Route
 import org.caojun.yitang.domain.Scorer
@@ -56,16 +61,16 @@ fun RoutesScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("路线方案") },
+                title = { Text(stringResource(R.string.routes_title)) },
                 navigationIcon = {
-                    TextButton(onClick = onBack) { Text("返回") }
+                    TextButton(onClick = onBack) { Text(stringResource(R.string.action_back)) }
                 },
             )
         },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             when (state) {
-                PlanUiState.Idle -> CenterHint("还没有方案，返回上一页发起查询")
+                PlanUiState.Idle -> CenterHint(stringResource(R.string.routes_idle))
                 PlanUiState.Loading -> Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
@@ -73,7 +78,10 @@ fun RoutesScreen(
                 ) {
                     CircularProgressIndicator()
                     Spacer(Modifier.height(12.dp))
-                    Text("正在规划…", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        stringResource(R.string.routes_loading),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                 }
                 is PlanUiState.Error -> Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -87,16 +95,16 @@ fun RoutesScreen(
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "错误码：${state.info}",
+                        stringResource(R.string.routes_error_code, state.info),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
                     )
                     Spacer(Modifier.height(16.dp))
-                    Button(onClick = onRetry) { Text("重试") }
+                    Button(onClick = onRetry) { Text(stringResource(R.string.action_retry)) }
                 }
                 is PlanUiState.Success -> {
                     if (state.result.routes.isEmpty()) {
-                        CenterHint("没有找到可行方案")
+                        CenterHint(stringResource(R.string.routes_empty))
                     } else {
                         SuccessContent(
                             routes = state.result.routes,
@@ -125,13 +133,15 @@ private fun SuccessContent(
     val visible = if (directOnly && hasDirect) directRoutes else routes
 
     var selectedKey by remember(routes) { mutableStateOf<String?>(null) }
+    // 展开详情：同时只展开一条
+    var expandedKey by remember(routes) { mutableStateOf<String?>(null) }
     val resolvedKey = selectedKey ?: visible.firstOrNull()?.let { Scorer.dedupeKey(it.route) }
     val selectedRoute = visible.firstOrNull { Scorer.dedupeKey(it.route) == resolvedKey }?.route
         ?: visible.firstOrNull()?.route
 
     Column(Modifier.fillMaxSize()) {
         Text(
-            text = "$originLabel → $destLabel",
+            text = stringResource(R.string.routes_origin_to_dest, originLabel, destLabel),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
@@ -149,12 +159,12 @@ private fun SuccessContent(
                 FilterChip(
                     selected = !directOnly,
                     onClick = { directOnly = false },
-                    label = { Text("全部 ${routes.size}") },
+                    label = { Text(stringResource(R.string.routes_filter_all, routes.size)) },
                 )
                 FilterChip(
                     selected = directOnly,
                     onClick = { directOnly = true },
-                    label = { Text("只看直达 ${directRoutes.size}") },
+                    label = { Text(stringResource(R.string.routes_filter_direct, directRoutes.size)) },
                 )
             }
         }
@@ -165,10 +175,18 @@ private fun SuccessContent(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             items(visible, key = { Scorer.dedupeKey(it.route) }) { scored ->
+                val key = Scorer.dedupeKey(scored.route)
                 RouteCard(
                     scored = scored,
-                    selected = Scorer.dedupeKey(scored.route) == resolvedKey,
-                    onClick = { selectedKey = Scorer.dedupeKey(scored.route) },
+                    selected = key == resolvedKey,
+                    expanded = key == expandedKey,
+                    originLabel = originLabel,
+                    destLabel = destLabel,
+                    onClick = {
+                        selectedKey = key
+                        // 再点一次收起，点别的自动切换到那条
+                        expandedKey = if (expandedKey == key) null else key
+                    },
                 )
             }
         }
@@ -179,9 +197,13 @@ private fun SuccessContent(
 fun RouteCard(
     scored: ScoredRoute,
     selected: Boolean,
+    expanded: Boolean,
+    originLabel: String,
+    destLabel: String,
     onClick: () -> Unit,
 ) {
     val route = scored.route
+    val context = LocalContext.current
     Card(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
         colors = CardDefaults.cardColors(
@@ -199,24 +221,26 @@ fun RouteCard(
         shape = RoundedCornerShape(12.dp),
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier
+                .padding(14.dp)
+                .animateContentSize(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = formatDuration(route.durationS),
+                    text = durationText(context, route.durationS),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = transfersLabel(route.transfers),
+                    text = transfersText(context, route.transfers),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                 )
                 Spacer(Modifier.weight(1f))
                 Text(
-                    text = "¥${formatFare(route.fareYuan)}",
+                    text = context.getString(R.string.routes_fare, formatFare(route.fareYuan)),
                     style = MaterialTheme.typography.titleMedium,
                 )
             }
@@ -231,7 +255,7 @@ fun RouteCard(
                     )
                     scored.tags.sortedBy { order.indexOf(it) }.forEach { tag ->
                         TagChip(
-                            text = planTagLabel(tag),
+                            text = tagText(context, tag),
                             highlight = tag == PlanTag.RECOMMENDED,
                             warn = tag == PlanTag.HAS_TAXI,
                         )
@@ -242,9 +266,47 @@ fun RouteCard(
             SegmentBar(route)
 
             Row {
-                MetaText("步行 ${formatDistance(route.walkDistanceM)}")
-                if (route.rideDistanceM > 0) MetaText(" · 骑行 ${formatDistance(route.rideDistanceM)}")
-                MetaText(" · ${route.legs.count { it.onBoard }} 段乘车")
+                MetaText(
+                    context.getString(
+                        R.string.routes_card_walk,
+                        distanceText(context, route.walkDistanceM),
+                    )
+                )
+                if (route.rideDistanceM > 0) {
+                    MetaText(
+                        context.getString(
+                            R.string.routes_card_ride,
+                            distanceText(context, route.rideDistanceM),
+                        )
+                    )
+                }
+                MetaText(
+                    context.getString(
+                        R.string.routes_card_legs,
+                        route.legs.count { it.onBoard },
+                    )
+                )
+            }
+
+            if (expanded) {
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                )
+                RouteLegDetails(
+                    route = route,
+                    originLabel = originLabel,
+                    destLabel = destLabel,
+                )
+            }
+
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Text(
+                    text = stringResource(
+                        if (expanded) R.string.routes_card_collapse else R.string.routes_card_expand
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
             }
         }
     }
@@ -310,10 +372,3 @@ private fun CenterHint(text: String) {
         Text(text, style = MaterialTheme.typography.bodyMedium)
     }
 }
-
-private fun formatFare(fare: Double): String =
-    if (fare <= 0.0) "0" else {
-        val rounded = Math.round(fare * 10) / 10.0
-        if (rounded == rounded.toInt().toDouble()) rounded.toInt().toString()
-        else String.format("%.1f", rounded)
-    }

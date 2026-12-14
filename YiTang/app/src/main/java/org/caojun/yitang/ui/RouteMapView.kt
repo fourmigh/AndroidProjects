@@ -7,6 +7,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.viewinterop.AndroidView
 import com.amap.api.maps.AMap
 import com.amap.api.maps.CameraUpdateFactory
@@ -16,6 +17,7 @@ import com.amap.api.maps.model.LatLng
 import com.amap.api.maps.model.LatLngBounds
 import com.amap.api.maps.model.MarkerOptions
 import com.amap.api.maps.model.PolylineOptions
+import org.caojun.yitang.R
 import org.caojun.yitang.domain.Leg
 import org.caojun.yitang.domain.Route
 
@@ -28,6 +30,8 @@ import org.caojun.yitang.domain.Route
 @Composable
 fun RouteMapView(route: Route?, modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    val originLabel = stringResource(R.string.marker_origin)
+    val destLabel = stringResource(R.string.marker_dest)
     val mapView = remember { MapView(context).apply { onCreate(null) } }
     val aMap = remember(mapView) { mapView.map }
 
@@ -46,7 +50,7 @@ fun RouteMapView(route: Route?, modifier: Modifier = Modifier) {
             return@LaunchedEffect
         }
         route.legs.forEach { drawLeg(aMap, it) }
-        drawEndpoints(aMap, route)
+        drawEndpoints(aMap, route, originLabel, destLabel)
         fitBounds(aMap, route)
     }
 
@@ -63,20 +67,20 @@ private fun drawLeg(aMap: AMap, leg: Leg) {
     aMap.addPolyline(options)
 }
 
-private fun drawEndpoints(aMap: AMap, route: Route) {
+private fun drawEndpoints(aMap: AMap, route: Route, originLabel: String, destLabel: String) {
     val points = route.legs.flatMap { it.polyline }
     val start = points.firstOrNull() ?: return
     val end = points.lastOrNull() ?: return
     aMap.addMarker(
         MarkerOptions()
             .position(LatLng(start.lat, start.lng))
-            .title("起点")
+            .title(originLabel)
             .icon(BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_GREEN))
     )
     aMap.addMarker(
         MarkerOptions()
             .position(LatLng(end.lat, end.lng))
-            .title("终点")
+            .title(destLabel)
             .icon(BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_RED))
     )
 }

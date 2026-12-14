@@ -1,9 +1,11 @@
 package org.caojun.yitang.data
 
+import org.caojun.yitang.domain.AmapErrorKind
 import org.caojun.yitang.domain.AmapResult
 import org.caojun.yitang.domain.LegKind
 import org.caojun.yitang.domain.MetroStation
 import org.caojun.yitang.domain.Poi
+import org.caojun.yitang.domain.PoiKind
 import org.caojun.yitang.domain.Route
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -32,7 +34,7 @@ class AmapHttpTransport(
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-                ?: throw IOException("HTTP $code 无响应体")
+                ?: throw IOException("HTTP $code with empty body")
         } finally {
             conn.disconnect()
         }
@@ -49,7 +51,17 @@ class AmapHttpTransport(
 class AmapApi(
     private val webKey: String,
     private val transport: HttpTransport = AmapHttpTransport(),
+    /**
+     * 两次请求之间的最小间隔（毫秒）。
+     *
+     * 一次混合规划会连发 10+ 个请求（基线 + 站点枚举 + 骑行），
+     * 个人 Key 的 QPS 很低，不节流会直接撞 `CUQPS_HAS_EXCEEDED_THE_LIMIT`。
+     * 单测里传 0 关掉，避免拖慢测试。
+     */
+    private val minIntervalMs: Long = 250,
 ) {
+    private var lastRequestAt = 0L
+
     /** 公交/地铁算路。city 用 citycode，如上海 "021"。 */
     fun transit(
         origin: String,
@@ -119,7 +131,7 @@ class AmapApi(
     ): AmapResult<List<MetroStation>> = get(
         url("v3/place/around") {
             put("location", location)
-            put("types", "${PoiParser.TYPE_STATION}|${PoiParser.TYPE_ENTRANCE}")
+            put("types", "${PoiKind.STATION.code}|${PoiKind.ENTRANCE.code}")
             put("radius", radiusM.toString())
             put("offset", offset.toString())
             put("extensions", "base")
@@ -152,7 +164,27 @@ class AmapApi(
         return "https://restapi.amap.com/$path?$query"
     }
 
-    private fun <T> get(url: String, parse: (String) -> AmapResult<T>): AmapResult<T> =
+    private fun <T> get(url: String, parse: (String) -> AmapResult<T>): AmapResult<T> {
+        throttle()
+        val first = call(url, parse)
+        // 撞 QPS 上限时等一下重试一次，避免整条方案因为一次限流就丢了
+        if (first is AmapResult.Err && first.kind == AmapErrorKind.RATE_LIMIT) {
+            Thread.sleep(QPS_RETRY_DELAY_MS)
+            lastRequestAt = System.currentTimeMillis()
+            return call(url, parse)
+        }
+        return first
+    }
+
+    /** 保证两次请求至少间隔 [minIntervalMs]，防止突发流量触发限流。 */
+    private fun throttle() {
+        if (minIntervalMs <= 0) return
+        val wait = lastRequestAt + minIntervalMs - System.currentTimeMillis()
+        if (wait > 0) Thread.sleep(wait)
+        lastRequestAt = System.currentTimeMillis()
+    }
+
+    private fun <T> call(url: String, parse: (String) -> AmapResult<T>): AmapResult<T> =
         try {
             parse(transport.get(url))
         } catch (e: IOException) {
@@ -165,5 +197,8 @@ class AmapApi(
 
     companion object {
         const val BASE = "https://restapi.amap.com/"
+
+        /** 撞 QPS 后的重试间隔 */
+        private const val QPS_RETRY_DELAY_MS = 600L
     }
 }

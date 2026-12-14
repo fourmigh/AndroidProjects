@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.amap.api.maps.CameraUpdateFactory
@@ -23,6 +24,7 @@ import com.amap.api.maps.model.BitmapDescriptorFactory
 import com.amap.api.maps.model.LatLng
 import com.amap.api.maps.model.MarkerOptions
 import com.amap.api.maps.model.MyLocationStyle
+import org.caojun.yitang.R
 
 private val SHANGHAI = LatLng(31.2304, 121.4737)
 
@@ -64,13 +66,13 @@ fun MapSection() {
                 aMap.addMarker(
                     MarkerOptions()
                         .position(SHANGHAI)
-                        .title("人民广场")
+                        .title(context.getString(R.string.map_people_square))
                         .icon(BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_BLUE))
                 )
             },
         )
         Text(
-            text = "地图能加载 = Android Key 正确",
+            text = stringResource(R.string.map_key_ok),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier

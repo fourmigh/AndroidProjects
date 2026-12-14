@@ -1,5 +1,6 @@
 package org.caojun.yitang
 
+import org.caojun.yitang.domain.AmapErrorKind
 import org.caojun.yitang.domain.AmapResult
 import org.caojun.yitang.data.PathParser
 import org.caojun.yitang.domain.LegKind
@@ -99,7 +100,7 @@ class PathParserTest {
     @Test
     fun `错误与畸形响应返回 Err`() {
         assertTrue(PathParser.parse("""{"status":"0","info":"DAILY_QUERY_OVER_LIMIT"}""", LegKind.RIDE)
-            .let { it is AmapResult.Err && it.isQuota })
+            .let { it is AmapResult.Err && it.kind == AmapErrorKind.QUOTA })
         assertTrue(PathParser.parse("garbage", LegKind.RIDE) is AmapResult.Err)
         assertTrue(PathParser.parse("""{"status":"1","route":{"paths":[]}}""", LegKind.RIDE)
             .let { it is AmapResult.Ok && it.value.isEmpty() })
