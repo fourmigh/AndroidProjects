@@ -106,6 +106,16 @@ class AmapApiTest {
     }
 
     @Test
+    fun `城市搜索走行政区接口`() {
+        val (api, urls) = recording("""{"status":"1","info":"OK","districts":[]}""")
+        api.searchCity("苏州")
+        val url = urls.single()
+        assertTrue(url.contains("/v3/config/district?"))
+        assertTrue(url.contains("keywords=%E8%8B%8F%E5%B7%9E"))
+        assertTrue(url.contains("subdistrict=0"))
+    }
+
+    @Test
     fun `关键字搜索带 citylimit`() {
         val (api, urls) = recording(fixture("poi_metro_around.json"))
         api.searchPoi("人民广场", city = "021")

@@ -181,6 +181,12 @@ class AmapIntegrationTest {
     }
 
     @Test
+    fun `行政区查询能查到上海`() {
+        val cities = ok(api.searchCity("上海"))
+        assertTrue("应能查到上海", cities.any { it.code == "021" })
+    }
+
+    @Test
     fun `配额用尽时返回可识别的错误码`() {
         // 故意用错 key，验证错误归一化链路（不消耗真实配额）
         val bad = AmapApi("INVALID_KEY_FOR_TEST")

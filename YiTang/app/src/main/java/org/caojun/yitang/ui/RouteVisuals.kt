@@ -6,6 +6,7 @@ import org.caojun.yitang.R
 import org.caojun.yitang.domain.Leg
 import org.caojun.yitang.domain.LegKind
 import org.caojun.yitang.domain.PlanTag
+import org.caojun.yitang.domain.Route
 import org.caojun.yitang.domain.TransitLeg
 import org.caojun.yitang.ui.theme.LegColors
 import java.util.Locale
@@ -22,6 +23,17 @@ fun legColor(leg: Leg): Color = when {
 
 /** 步行用虚线，其余实线。 */
 fun legIsDotted(leg: Leg): Boolean = leg.kind == LegKind.WALK
+
+/** 方案的主要公共交通类型，用于列表卡片票价左边的文字胶囊。 */
+enum class TransportKind { METRO, BUS, METRO_BUS, TRAIN, WALK }
+
+fun transportKind(route: Route): TransportKind = when {
+    route.hasMetro && route.hasBus -> TransportKind.METRO_BUS
+    route.hasMetro -> TransportKind.METRO
+    route.hasBus -> TransportKind.BUS
+    route.hasTrain -> TransportKind.TRAIN
+    else -> TransportKind.WALK
+}
 
 /** 高德的时间字段是 HHMM 字符串，如 "0537" → "05:37"。空串返回空。 */
 fun formatHhmm(hhmm: String): String {

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">一趟</string>
-    <string name="city_name">上海</string>
+    <string name="city_name">上海市</string>
 
     <!-- 通用 -->
     <string name="action_back">返回</string>
@@ -22,12 +22,18 @@
     <string name="home_swap_desc">对调起点和终点</string>
     <string name="home_swap_symbol">⇅</string>
     <string name="home_city">当前城市：%1$s（%2$s）</string>
+    <string name="city_modify">修改</string>
+    <string name="city_title">选择城市</string>
+    <string name="city_search_hint">输入城市名，如 苏州</string>
+    <string name="city_use_current">使用当前位置</string>
+    <string name="city_not_found">没有找到这个城市</string>
     <string name="home_planning">规划中…</string>
     <string name="home_search">查路线</string>
-    <string name="home_support_title">支持</string>
-    <string name="home_support_1">· 公交/地铁 + 首末段骑行</string>
-    <string name="home_support_2">· 同一条路线给出多套方案，按等效时间排序</string>
-    <string name="home_support_3">· 首末接驳优先用地铁出入口，比站中心更准</string>
+    <string name="home_support_title">一趟的特点</string>
+    <string name="home_support_1">· 不换乘：只坐一趟公交或地铁，在离终点最近的一站下车，再骑到终点</string>
+    <string name="home_support_2">· 找不到一趟直达时，会骑到周边站点，拼「骑行 + 一趟直达」</string>
+    <string name="home_support_3">· 多方案全列出：按总时长升序，自己挑</string>
+    <string name="home_support_4">· 参数随你调：步行阈值、骑行最远、速度、站点枚举都能开关</string>
 
     <!-- 地点选择 -->
     <string name="picker_origin">选择起点</string>
@@ -88,6 +94,11 @@
     <string name="routes_card_collapse">▾ 收起</string>
     <string name="routes_fare">¥%1$s</string>
     <string name="routes_origin_to_dest">%1$s → %2$s</string>
+    <string name="transport_metro">地铁</string>
+    <string name="transport_bus">公交</string>
+    <string name="transport_metro_bus">地铁+公交</string>
+    <string name="transport_train">火车</string>
+    <string name="transport_walk">步行</string>
 
     <!-- 分段详情 -->
     <string name="leg_walk">步行</string>

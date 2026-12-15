@@ -2,6 +2,7 @@ package org.caojun.yitang.data
 
 import org.caojun.yitang.domain.AmapErrorKind
 import org.caojun.yitang.domain.AmapResult
+import org.caojun.yitang.domain.City
 import org.caojun.yitang.domain.LegKind
 import org.caojun.yitang.domain.TransitStop
 import org.caojun.yitang.domain.Poi
@@ -171,6 +172,15 @@ class AmapApi(
             put("extensions", "base")
         },
     ) { PoiParser.parsePlaces(it) }
+
+    /** 按关键字查城市，返回带 citycode 的候选（手动切换当前城市用）。 */
+    fun searchCity(keywords: String): AmapResult<List<City>> = get(
+        url("v3/config/district") {
+            put("keywords", keywords)
+            put("subdistrict", "0")
+            put("extensions", "base")
+        },
+    ) { CityParser.parse(it) }
 
     private fun url(path: String, params: MutableMap<String, String>.() -> Unit): String {
         val map = linkedMapOf<String, String>()

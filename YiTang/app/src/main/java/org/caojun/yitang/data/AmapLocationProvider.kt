@@ -18,7 +18,12 @@ import org.caojun.yitang.domain.LatLng
  */
 class AmapLocationProvider(private val context: Context) {
 
-    data class Fix(val location: LatLng, val address: String)
+    data class Fix(
+        val location: LatLng,
+        val address: String,
+        val cityName: String = "",
+        val cityCode: String = "",
+    )
 
     /**
      * 单次定位。[onResult] 在主线程回调，失败传 null。
@@ -61,6 +66,8 @@ class AmapLocationProvider(private val context: Context) {
                         Fix(
                             location = LatLng(loc.longitude, loc.latitude),
                             address = loc.address.orEmpty(),
+                            cityName = loc.city.orEmpty(),
+                            cityCode = loc.cityCode.orEmpty(),
                         )
                     )
                 } else {

@@ -7,6 +7,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,6 +58,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
 import org.caojun.yitang.R
 import org.caojun.yitang.data.AmapLocationProvider
+import org.caojun.yitang.domain.City
 import org.caojun.yitang.domain.Place
 import org.caojun.yitang.domain.Poi
 import org.caojun.yitang.domain.RideSettings
@@ -77,6 +80,7 @@ fun HomeScreen(
     onOpenSetup: () -> Unit,
 ) {
     var picker by remember { mutableStateOf<Field?>(null) }
+    var cityPicker by remember { mutableStateOf(false) }
     val swapDescription = stringResource(R.string.home_swap_desc)
 
     Scaffold(
@@ -158,15 +162,29 @@ fun HomeScreen(
                 }
             }
 
-            Text(
-                text = stringResource(
-                    R.string.home_city,
-                    stringResource(R.string.city_name),
-                    PlanController.CITY_CODE,
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { cityPicker = true }
+                    .padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(
+                        R.string.home_city,
+                        controller.city.name,
+                        controller.city.code,
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = stringResource(R.string.city_modify),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
 
             Button(
                 onClick = onSubmit,
@@ -187,37 +205,20 @@ fun HomeScreen(
                 }
             }
 
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.06f)
-                ),
-                shape = RoundedCornerShape(12.dp),
+            // 下方可滚动：一趟的特点（可折叠）+ 骑行参数（可折叠）
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        stringResource(R.string.home_support_title),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        stringResource(R.string.home_support_1),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Text(
-                        stringResource(R.string.home_support_2),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Text(
-                        stringResource(R.string.home_support_3),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
+                SupportCard()
+                RideSettingsCard(
+                    settings = rideSettings,
+                    onChange = onRideSettingsChange,
+                )
             }
-
-            RideSettingsCard(
-                settings = rideSettings,
-                onChange = onRideSettingsChange,
-            )
         }
     }
 
@@ -237,6 +238,57 @@ fun HomeScreen(
             onDismiss = { picker = null },
         )
         null -> Unit
+    }
+
+    if (cityPicker) {
+        CityPickerDialog(
+            controller = controller,
+            onDismiss = {
+                controller.clearCitySearch()
+                cityPicker = false
+            },
+        )
+    }
+}
+
+/** 「一趟的特点」卡片：默认收起，点标题展开。 */
+@Composable
+private fun SupportCard() {
+    var expanded by remember { mutableStateOf(false) }
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.06f)
+        ),
+        shape = RoundedCornerShape(12.dp),
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.home_support_title),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = stringResource(
+                        if (expanded) R.string.symbol_collapse else R.string.symbol_expand
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                )
+            }
+            if (expanded) {
+                Text(stringResource(R.string.home_support_1), style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.home_support_2), style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.home_support_3), style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.home_support_4), style = MaterialTheme.typography.bodySmall)
+            }
+        }
     }
 }
 
@@ -285,7 +337,7 @@ private fun LocationRow(
  * 地点选择弹窗：关键字搜索 + （起点可）用当前位置。
  *
  * 搜索与候选状态放在 [PlanController] 里，避免弹窗自己再建一套 API 与协程。
- * 城市固定上海；定位走 [AmapLocationProvider]，权限被拒时给提示而不是静默失败。
+ * 城市取当前城市（可定位或手动修改）；定位走 [AmapLocationProvider]，权限被拒时给提示而不是静默失败。
  */
 @Composable
 fun PlacePickerDialog(
@@ -311,13 +363,19 @@ fun PlacePickerDialog(
             if (fix == null) {
                 locateError = context.getString(R.string.picker_locate_failed)
             } else {
+                val cityName = fix.cityName.ifEmpty { controller.city.name }
+                val cityCode = fix.cityCode.ifEmpty { controller.city.code }
+                // 定位到的城市写回当前城市，首页城市行与后续搜索都会跟着变
+                if (fix.cityCode.isNotEmpty()) {
+                    controller.updateCity(City(cityName, cityCode))
+                }
                 onPick(
                     Place(
                         name = fix.address.ifEmpty {
                             context.getString(R.string.picker_current_location)
                         },
                         location = fix.location,
-                        cityCode = PlanController.CITY_CODE,
+                        cityCode = cityCode,
                     )
                 )
             }
@@ -408,7 +466,7 @@ fun PlacePickerDialog(
                                     Place(
                                         name = poi.name,
                                         location = poi.location,
-                                        cityCode = poi.cityCode.ifEmpty { PlanController.CITY_CODE },
+                                        cityCode = poi.cityCode.ifEmpty { controller.city.code },
                                     )
                                 )
                             }
@@ -442,6 +500,163 @@ private fun CandidateRow(poi: Poi, onClick: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
             )
+        }
+    }
+}
+
+/**
+ * 城市选择弹窗：按城市名搜索（高德行政区查询），或直接用当前位置识别。
+ * 选中后写回 [PlanController.city] 并持久化。
+ */
+@Composable
+private fun CityPickerDialog(
+    controller: PlanController,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    var query by remember { mutableStateOf("") }
+    var locating by remember { mutableStateOf(false) }
+    var locateError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) { controller.clearCitySearch() }
+
+    fun locateNow() {
+        locating = true
+        locateError = null
+        AmapLocationProvider(context).locateOnce { fix ->
+            locating = false
+            if (fix == null) {
+                locateError = context.getString(R.string.picker_locate_failed)
+            } else if (fix.cityCode.isEmpty()) {
+                locateError = context.getString(R.string.city_not_found)
+            } else {
+                controller.updateCity(
+                    City(fix.cityName.ifEmpty { fix.cityCode }, fix.cityCode)
+                )
+                onDismiss()
+            }
+        }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) locateNow() else locateError = context.getString(R.string.picker_no_permission)
+    }
+
+    fun startLocate() {
+        val granted = ContextCompat.checkSelfPermission(
+            context, Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) locateNow()
+        else permissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Card(shape = RoundedCornerShape(16.dp)) {
+            Column(
+                Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.city_title),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = {
+                            query = it
+                            locateError = null
+                            controller.clearCitySearch()
+                        },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        placeholder = { Text(stringResource(R.string.city_search_hint)) },
+                    )
+                    Button(
+                        onClick = { controller.searchCity(query) },
+                        enabled = !controller.citySearching && query.isNotBlank(),
+                    ) {
+                        if (controller.citySearching) {
+                            CircularProgressIndicator(
+                                Modifier.width(16.dp).height(16.dp),
+                                strokeWidth = 2.dp,
+                            )
+                        } else {
+                            Text(stringResource(R.string.action_search))
+                        }
+                    }
+                }
+                OutlinedButton(
+                    onClick = { startLocate() },
+                    enabled = !locating,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (locating) {
+                        CircularProgressIndicator(
+                            Modifier.width(16.dp).height(16.dp),
+                            strokeWidth = 2.dp,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.picker_locating))
+                    } else {
+                        Text(stringResource(R.string.city_use_current))
+                    }
+                }
+                locateError?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                controller.cityError?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                if (controller.cityCandidates.isNotEmpty()) {
+                    LazyColumn(Modifier.heightIn(max = 220.dp)) {
+                        items(controller.cityCandidates) { city ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        controller.updateCity(city)
+                                        onDismiss()
+                                    }
+                                    .padding(vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = city.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = city.code,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                                )
+                            }
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text(stringResource(R.string.action_cancel))
+                    }
+                }
+            }
         }
     }
 }

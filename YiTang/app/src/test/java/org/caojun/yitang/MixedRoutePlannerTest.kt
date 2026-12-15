@@ -1241,15 +1241,17 @@ class MixedRoutePlannerTest {
         assertEquals("第一辆公交应为 18路", "A", (route.legs[1] as TransitLeg).lineId)
         assertTrue("截断后应为 0 换乘", route.transfers == 0)
         assertTrue("应打直达标签", PlanTag.DIRECT in truncated.tags)
+        // 原方案 18路+962路 共 4 元；截断后只剩 18路，按 2 元/段重算
+        assertEquals("截断后票价应为 2 元", 2.0, route.fareYuan, 0.001)
         assertTrue(
             "骑行起点应是第一辆公交下车站",
             source.rideCallKeys.any { it.startsWith(firstBusTo.toAmap()) },
         )
         // 原换乘方案仍保留
-        assertTrue(
-            "原换乘方案应仍在结果里",
-            result.routes.any { sr -> sr.route.legs.count { it is TransitLeg } == 2 },
-        )
+        val original = result.routes.first { sr ->
+            sr.route.legs.count { it is TransitLeg } == 2
+        }
+        assertEquals("原换乘方案票价仍是 4 元", 4.0, original.route.fareYuan, 0.001)
     }
 
     @Test

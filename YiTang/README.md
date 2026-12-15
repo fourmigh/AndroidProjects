@@ -17,7 +17,7 @@ transit(O, D)                     高德公交算路，自带首末段步行
 |---|---|
 | 1. 高德 Key 申请与配置自检 | ✅ 两个 Key 已申请并实测通过，字段结构见第六节 |
 | 2. Web API 客户端 + 公交/骑行响应解析 | ✅ 解析层测试全绿，字段结构见第六节 |
-| 3. 混合方案生成、替换规则、评分、去重 | ✅ 175 个测试全绿（含 16 个真实网络集成测试） |
+| 3. 混合方案生成、替换规则、评分、去重 | ✅ 183 个测试全绿（含 17 个真实网络集成测试） |
 | 4. 起终点选择 / 方案列表 / 地图分段渲染 / 骑行参数 | ✅ 已完成，见「阶段 4」 |
 | 5. 分段导航（骑行步行轻量导航 + 地铁乘车引导） | ⬜ 下一步 |
 
@@ -81,6 +81,7 @@ Android Key 绑定「包名 + SHA1」给 SDK 用（地图、定位、搜索）�
 | `v5/direction/walking` | 同上 | 步行兜底方案 |
 | `v3/place/around` | [搜索POI](https://lbs.amap.com/api/webservice/guide/api-advanced/search) | 找地铁站：`types=150500`；**地铁站出入口 `types=150501`** |
 | `v3/geocode/regeo` | [地理/逆地理编码](https://lbs.amap.com/api/webservice/guide/api/georegeo) | 坐标转地址、拿城市 citycode |
+| `v3/config/district` | [行政区域查询](https://lbs.amap.com/api/webservice/guide/api/district) | 输入城市名查 citycode（手动切换当前城市） |
 
 ## 5. 申请 Android 平台 Key
 
@@ -369,16 +370,18 @@ app/src/main/java/org/caojun/yitang/
     ├── Geo.kt               polyline 解析，兼容对象/裸字符串/空格分隔
     ├── TransitParser.kt     公交/地铁/火车/打车分段
     ├── PathParser.kt        骑行 + 步行
-    └── PoiParser.kt         地铁站 150500 / 出入口 150501 / 公交站 150700
+    ├── PoiParser.kt         地铁站 150500 / 出入口 150501 / 公交站 150700
+    └── CityParser.kt        行政区查询 response → City(name, citycode)
 app/src/test/java/org/caojun/yitang/
 ├── Fixtures.kt              读取 test/resources 下的真实响应
 ├── TransitParserTest.kt     16 个
-├── AmapApiTest.kt           12 个（假 transport，不走网络）
+├── AmapApiTest.kt           13 个（假 transport，不走网络）
 ├── PathParserTest.kt        7 个
 ├── PoiParserTest.kt         13 个
+├── CityParserTest.kt        3 个（城市 citycode 解析与过滤）
 ├── VehicleTest.kt           5 个（type 词表与优先级）
 ├── AmapErrorKindTest.kt     5 个（错误码分类）
-└── AmapIntegrationTest.kt   7 个（真实网络）
+└── AmapIntegrationTest.kt   8 个（真实网络）
 app/src/test/resources/      7 份上海真实响应 fixture（strategy 0/5/6、跨城火车、骑行、步行、地铁站 POI）
 ```
 
@@ -396,7 +399,7 @@ app/src/test/resources/      7 份上海真实响应 fixture（strategy 0/5/6、
 
 ```powershell
 cd YiTang
-.\gradlew.bat :app:testDebugUnitTest                    # 解析层 58 个离线单测 + 7 个集成测试
+.\gradlew.bat :app:testDebugUnitTest                    # 解析层 62 个离线单测 + 8 个集成测试
 .\gradlew.bat :app:testDebugUnitTest --tests "*ParserTest"   # 只跑离线单测，不耗配额
 ```
 
@@ -492,7 +495,9 @@ app/src/test/java/org/caojun/yitang/
 - 不走「步行超过」阈值（和地铁站枚举一样直接拼接）；
 - 截断后首段步行 ≥ 阈值时还会生成「骑行 → 公交A → 骑行」；
 - 原换乘方案仍保留，截断方案 `transfers == 0`，会打上 `DIRECT` 标签；
-- 高德分段没有单段票价，截断方案暂保留原票价（偏保守）；
+- 高德只给整条方案的 `cost.transit_fee`（两条公交 4 元），没有单段票价：
+  截断后只剩公交段时按 **2 元/段封顶** 重算（4 元 → 2 元，原本更低则保留），
+  仍含地铁段时保留原总价（地铁按里程计价，无法按段拆）；
 - 一次公交规划的请求顺序：基线 `strategy=5` → 截断骑行 → 公交站枚举算路与骑行 → 常规首末替换。
 
 每条基线生成 3 个变体（START / END / START+END），加上原样共 4 条候选。
@@ -647,13 +652,13 @@ app/src/test/java/org/caojun/yitang/
 
 ```powershell
 cd YiTang
-.\gradlew.bat :app:testDebugUnitTest                          # 175 个全跑（含 16 个真实网络集成测试）
-.\gradlew.bat :app:testDebugUnitTest -Pskip.integration=true  # 159 个离线单测，不耗配额
+.\gradlew.bat :app:testDebugUnitTest                          # 183 个全跑（含 17 个真实网络集成测试）
+.\gradlew.bat :app:testDebugUnitTest -Pskip.integration=true  # 166 个离线单测，不耗配额
 ```
 
 两个 `*IntegrationTest` 读 `local.properties` 的 `amap.web.key`，
 没 key 时 `assume` 自动跳过；`-Pskip.integration=true` 则由 `app/build.gradle.kts`
-转发成系统属性，测试侧 `Assume.assumeFalse` 直接跳过（结果里显示 skipped=16）。
+转发成系统属性，测试侧 `Assume.assumeFalse` 直接跳过（结果里显示 skipped=17）。
 `--tests` 过滤若报 "No tests found"，先单独跑一次全量让 Gradle 重新编译测试代码。
 
 ## 已完成：阶段 4 — UI
@@ -674,18 +679,24 @@ app/src/main/java/org/caojun/yitang/
 │   └── PrivacyDialog.kt       首次启动隐私同意
 app/src/test/java/org/caojun/yitang/
 ├── LegDetailTest.kt           8 个（分段结构：站数、首末班、中间站、票价）
-└── RouteVisualsTest.kt        2 个（HHMM 与票价的纯数值格式化）
+└── RouteVisualsTest.kt        5 个（HHMM / 票价 / 交通工具类型）
 ```
 
 ### 界面要点
 
+- **首页布局**：起终点卡片、城市行、「查路线」按钮固定在上方；下方「一趟的特点」和「骑行参数」在独立滚动区里，两张卡片都默认收起、点标题展开，展开后不会把按钮顶出屏幕。
+- **当前城市**：默认上海市（021），`CityStore` 持久化；首页城市行可点击「修改」，
+  弹窗支持按城市名搜索（高德 `v3/config/district` 取 citycode）或「使用当前位置」自动识别；
+  选点用当前位置时也会把定位到的城市写回当前城市，之后 POI 搜索与算路 city1/city2 都用新 citycode。
 - **起终点一键对调**：分割线整条在左、按钮压在右端，两者放在同一个 30dp 高的 `Box` 里
   分别 `Center` / `CenterEnd` 对齐，所以按钮圆心永远落在分割线上，起点地名换行也不偏。
 - **方案卡片**：默认全部列出、按时长升序；点卡片展开详情，**同时只展开一条**；
+  票价左边有一个交通工具文字胶囊（地铁 / 公交 / 地铁+公交 / 火车 / 步行），
+  带对应配色与矢量图标；图标是通用地铁/公交图形，不是各地运营方商标。
   中间站默认收起，点「中间站 N」再展开。
 - **详情文本**：不推断方向，只显示线路名、上/下车站、出入口、乘坐站数、首末班、票价、时长。
 - **错误提示分流**：`AmapResult.Err.kind`（`AmapErrorKind`）分成 KEY / QUOTA / RATE_LIMIT / NETWORK / MALFORMED / OTHER，各给一句中文提示；QPS 重试与 UI 分支共用同一套判断。
-- **文案全部在 `res/values/strings.xml`**（146 条，按页面分组），代码里不写界面字面量。
+- **文案全部在 `res/values/strings.xml`**（157 条，按页面分组），代码里不写界面字面量。
   唯一保留的中文是 `Vehicle` 枚举的 `aliases`（`地铁`/`轨道`/`公交`…），
   它是高德 `busline.type` 的原始协议值，属于数据判定而不是文案，挪进资源会失效。
 - **骑行参数**：`SharedPreferences` 持久化，默认 地铁 / 800 米 / 5.0 公里 / 15 km/h，

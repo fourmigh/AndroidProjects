@@ -473,8 +473,9 @@ class MixedRoutePlanner(
                             - removed.sumOf { it.distanceM }
                             - skippedTransitM
                         ).coerceAtLeast(0),
-                    // 高德分段没有单段票价，保守保留原方案票价（宁可高估）
-                    fareYuan = base.fareYuan,
+                    // 高德只给整条方案的 transit_fee（两条公交换乘 4 元）。
+                    // 截断后只剩第一辆公交时按 2 元/段封顶，避免继续显示换乘总价。
+                    fareYuan = truncatedFare(base.fareYuan, kept),
                     nightFlag = base.nightFlag,
                 )
                 val appended = append(truncated, rideLeg)
@@ -485,6 +486,20 @@ class MixedRoutePlanner(
                 return out
             }
             return emptyList()
+        }
+
+        /**
+         * 截断后的票价估算。高德只给整条方案的 `transit_fee`（如两条公交 4 元），
+         * 拆不出单段价格，所以：
+         * - 仍含地铁段：保留原总价（地铁按里程计价，无法按段分）；
+         * - 只剩公交段：按 [BUS_FARE_PER_BOARDING_YUAN] 元/段封顶，原价更低时保留原价。
+         */
+        private fun truncatedFare(original: Double, kept: List<Leg>): Double {
+            if (kept.any { it is TransitLeg && it.isMetro }) return original
+            val busLegs = kept.count { it is TransitLeg && it.vehicle != Vehicle.METRO }
+            if (busLegs <= 0) return original
+            val estimated = BUS_FARE_PER_BOARDING_YUAN * busLegs
+            return if (original > 0) original.coerceAtMost(estimated) else estimated
         }
 
         /**
@@ -842,6 +857,9 @@ class MixedRoutePlanner(
 
         /** 截断第一辆公交时，按直线距离最多尝试几个候选下车站（骑行路径超上限就试下一个） */
         private const val MAX_TRUNCATE_STOPS = 3
+
+        /** 上海普通公交单次乘车估算票价（元），用于截断方案重算总价 */
+        private const val BUS_FARE_PER_BOARDING_YUAN = 2.0
 
         /**
          * 骑行时长估算。

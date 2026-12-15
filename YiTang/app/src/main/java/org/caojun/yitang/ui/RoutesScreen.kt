@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -25,6 +26,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -40,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -48,6 +51,7 @@ import org.caojun.yitang.domain.PlanTag
 import org.caojun.yitang.domain.Route
 import org.caojun.yitang.domain.Scorer
 import org.caojun.yitang.domain.ScoredRoute
+import org.caojun.yitang.ui.theme.LegColors
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -239,6 +243,8 @@ fun RouteCard(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                 )
                 Spacer(Modifier.weight(1f))
+                TransportBadge(transportKind(route))
+                Spacer(Modifier.width(8.dp))
                 Text(
                     text = context.getString(R.string.routes_fare, formatFare(route.fareYuan)),
                     style = MaterialTheme.typography.titleMedium,
@@ -333,6 +339,56 @@ fun SegmentBar(route: Route, modifier: Modifier = Modifier) {
             )
         }
     }
+}
+
+@Composable
+private fun TransportBadge(kind: TransportKind) {
+    val color = when (kind) {
+        TransportKind.METRO -> LegColors.Subway
+        TransportKind.BUS -> LegColors.Bus
+        TransportKind.METRO_BUS -> LegColors.Transfer
+        TransportKind.TRAIN -> LegColors.Transfer
+        TransportKind.WALK -> LegColors.Walk
+    }
+    val label = stringResource(
+        when (kind) {
+            TransportKind.METRO -> R.string.transport_metro
+            TransportKind.BUS -> R.string.transport_bus
+            TransportKind.METRO_BUS -> R.string.transport_metro_bus
+            TransportKind.TRAIN -> R.string.transport_train
+            TransportKind.WALK -> R.string.transport_walk
+        }
+    )
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(color.copy(alpha = 0.12f))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        when (kind) {
+            TransportKind.METRO, TransportKind.TRAIN ->
+                TransportGlyph(R.drawable.ic_transport_metro, color)
+            TransportKind.BUS -> TransportGlyph(R.drawable.ic_transport_bus, color)
+            TransportKind.METRO_BUS -> {
+                TransportGlyph(R.drawable.ic_transport_metro, color)
+                TransportGlyph(R.drawable.ic_transport_bus, color)
+            }
+            TransportKind.WALK -> TransportGlyph(R.drawable.ic_transport_walk, color)
+        }
+        Text(text = label, style = MaterialTheme.typography.labelSmall, color = color)
+    }
+}
+
+@Composable
+private fun TransportGlyph(resId: Int, color: Color) {
+    Icon(
+        painter = painterResource(resId),
+        contentDescription = null,
+        tint = color,
+        modifier = Modifier.size(12.dp),
+    )
 }
 
 @Composable

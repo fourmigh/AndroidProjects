@@ -13,9 +13,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.caojun.yitang.data.AmapApi
 import org.caojun.yitang.data.AmapRouteDataSource
+import org.caojun.yitang.data.CityStore
 import org.caojun.yitang.data.RideSettingsStore
 import org.caojun.yitang.domain.AmapErrorKind
 import org.caojun.yitang.domain.AmapResult
+import org.caojun.yitang.domain.City
 import org.caojun.yitang.domain.MixedRoutePlanner
 import org.caojun.yitang.domain.Place
 import org.caojun.yitang.domain.PlanResult
@@ -49,6 +51,12 @@ class PlanController(
     var rideSettings by mutableStateOf(settingsStore.load())
         private set
 
+    private val cityStore = CityStore(context)
+
+    /** 当前城市（默认上海 021），可通过定位或手动搜索修改，持久化在本地。 */
+    var city by mutableStateOf(cityStore.load())
+        private set
+
     var candidates by mutableStateOf<List<Poi>>(emptyList())
         private set
 
@@ -58,9 +66,31 @@ class PlanController(
     var searchError by mutableStateOf<String?>(null)
         private set
 
+    /** 城市搜索候选/状态（手动切换城市） */
+    var cityCandidates by mutableStateOf<List<City>>(emptyList())
+        private set
+
+    var citySearching by mutableStateOf(false)
+        private set
+
+    var cityError by mutableStateOf<String?>(null)
+        private set
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var planJob: Job? = null
     private var searchJob: Job? = null
+    private var citySearchJob: Job? = null
+
+    /** 更新当前城市并落盘。 */
+    fun updateCity(newCity: City) {
+        val name = newCity.name.trim()
+        val code = newCity.code.trim()
+        if (name.isEmpty() || code.isEmpty()) return
+        val normalized = City(name, code)
+        if (normalized == city) return
+        city = normalized
+        cityStore.save(normalized)
+    }
 
     /** 更新骑行参数，越界值会被钳制，并立即落盘。 */
     fun updateRideSettings(settings: RideSettings) {
@@ -102,7 +132,7 @@ class PlanController(
         searchError = null
         searchJob = scope.launch {
             val result = withContext(Dispatchers.IO) {
-                api.searchPoi(trimmed, city = CITY_CODE)
+                api.searchPoi(trimmed, city = city.code)
             }
             searching = false
             when (result) {
@@ -127,6 +157,42 @@ class PlanController(
         searchError = null
     }
 
+    /** 按城市名搜索城市（手动切换当前城市）。 */
+    fun searchCity(keyword: String) {
+        val trimmed = keyword.trim()
+        if (trimmed.isEmpty()) {
+            cityCandidates = emptyList()
+            cityError = null
+            return
+        }
+        citySearchJob?.cancel()
+        citySearching = true
+        cityError = null
+        citySearchJob = scope.launch {
+            val result = withContext(Dispatchers.IO) { api.searchCity(trimmed) }
+            citySearching = false
+            when (result) {
+                is AmapResult.Ok -> {
+                    cityCandidates = result.value
+                    if (result.value.isEmpty()) {
+                        cityError = context.getString(R.string.city_not_found)
+                    }
+                }
+                is AmapResult.Err -> {
+                    cityCandidates = emptyList()
+                    cityError = friendlyMessage(result)
+                }
+            }
+        }
+    }
+
+    fun clearCitySearch() {
+        citySearchJob?.cancel()
+        cityCandidates = emptyList()
+        citySearching = false
+        cityError = null
+    }
+
     fun resetPlan() {
         planJob?.cancel()
         planState = PlanUiState.Idle
@@ -145,10 +211,5 @@ class PlanController(
         // QPS 超限已由 AmapApi 内部重试一次，走到这里说明重试也没成功
         AmapErrorKind.RATE_LIMIT, AmapErrorKind.OTHER ->
             context.getString(R.string.error_plan, err.info)
-    }
-
-    companion object {
-        /** 第一版固定上海 */
-        const val CITY_CODE = "021"
     }
 }
