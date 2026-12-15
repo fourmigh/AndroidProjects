@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -36,9 +37,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +62,7 @@ import org.caojun.yitang.domain.Route
 import org.caojun.yitang.domain.Scorer
 import org.caojun.yitang.domain.ScoredRoute
 import org.caojun.yitang.ui.theme.LegColors
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -69,12 +73,46 @@ fun RoutesScreen(
     onBack: () -> Unit,
     onRetry: () -> Unit,
 ) {
+    var currentRoute by remember { mutableStateOf<Route?>(null) }
+    var fullscreenRoute by remember { mutableStateOf(false) }
+    val fullscreenDesc = stringResource(R.string.map_fullscreen)
+
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.routes_title)) },
                 navigationIcon = {
                     TextButton(onClick = onBack) { Text(stringResource(R.string.action_back)) }
+                },
+                actions = {
+                    val route = currentRoute
+                    if (state is PlanUiState.Success && route != null) {
+                        // 标题栏右侧小地图：与标题栏等高，点透明热区进入全屏
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .width(96.dp)
+                                .padding(horizontal = 4.dp)
+                                .clip(RoundedCornerShape(8.dp)),
+                        ) {
+                            RouteMapView(
+                                route = route,
+                                modifier = Modifier.matchParentSize(),
+                                fitPaddingDp = 6,
+                                interactive = false,
+                            )
+                            // MapView 会自己拦截触摸，必须在最上层盖一层透明点击层
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                    ) { fullscreenRoute = true }
+                                    .semantics { contentDescription = fullscreenDesc },
+                            )
+                        }
+                    }
                 },
             )
         },
@@ -121,9 +159,22 @@ fun RoutesScreen(
                             routes = state.result.routes,
                             originLabel = originLabel,
                             destLabel = destLabel,
+                            onSelectedRouteChange = { currentRoute = it },
                         )
                     }
                 }
+            }
+        }
+    }
+
+    if (fullscreenRoute) {
+        val route = currentRoute
+        if (route != null) {
+            MapFullscreenDialog(
+                title = stringResource(R.string.routes_origin_to_dest, originLabel, destLabel),
+                onDismiss = { fullscreenRoute = false },
+            ) {
+                RouteMapView(route = route, modifier = Modifier.fillMaxSize())
             }
         }
     }
@@ -135,6 +186,7 @@ private fun SuccessContent(
     routes: List<ScoredRoute>,
     originLabel: String,
     destLabel: String,
+    onSelectedRouteChange: (Route?) -> Unit,
 ) {
     val directRoutes = routes.filter { PlanTag.DIRECT in it.tags }
     val hasDirect = directRoutes.isNotEmpty()
@@ -146,15 +198,17 @@ private fun SuccessContent(
     var selectedKey by remember(routes) { mutableStateOf<String?>(null) }
     // 展开详情：同时只展开一条
     var expandedKey by remember(routes) { mutableStateOf<String?>(null) }
-    var fullscreenRoute by remember { mutableStateOf(false) }
     var fullscreenPoint by remember { mutableStateOf<MapPoint?>(null) }
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     val resolvedKey = selectedKey ?: visible.firstOrNull()?.let { Scorer.dedupeKey(it.route) }
     val selectedRoute = visible.firstOrNull { Scorer.dedupeKey(it.route) == resolvedKey }?.route
         ?: visible.firstOrNull()?.route
+    // 把当前选中方案交给上层：标题栏右侧小地图与全屏地图使用
+    LaunchedEffect(selectedRoute) { onSelectedRouteChange(selectedRoute) }
     val transferList = remember(selectedRoute) {
         selectedRoute?.let { transferPoints(it) }.orEmpty()
     }
-    val fullscreenDesc = stringResource(R.string.map_fullscreen)
 
     Column(Modifier.fillMaxSize()) {
         Text(
@@ -163,22 +217,6 @@ private fun SuccessContent(
             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
         )
-        Box {
-            RouteMapView(
-                route = selectedRoute,
-                modifier = Modifier.fillMaxWidth().height(240.dp),
-            )
-            // 透明点击层：点全程地图进入全屏（不拦截地图下方的手势也不需要交互）
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) { fullscreenRoute = true }
-                    .semantics { contentDescription = fullscreenDesc },
-            )
-        }
 
         if (transferList.isNotEmpty()) {
             LazyRow(
@@ -236,7 +274,8 @@ private fun SuccessContent(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
+            state = listState,
+            contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             items(visible, key = { Scorer.dedupeKey(it.route) }) { scored ->
@@ -250,20 +289,18 @@ private fun SuccessContent(
                     onClick = {
                         selectedKey = key
                         // 再点一次收起，点别的自动切换到那条
-                        expandedKey = if (expandedKey == key) null else key
+                        val nextExpanded = if (expandedKey == key) null else key
+                        expandedKey = nextExpanded
+                        if (nextExpanded != null) {
+                            val index = visible.indexOfFirst { Scorer.dedupeKey(it.route) == key }
+                            if (index >= 0) {
+                                scope.launch { listState.animateScrollToItem(index) }
+                            }
+                        }
                     },
                     onShowMap = { fullscreenPoint = it },
                 )
             }
-        }
-    }
-
-    if (fullscreenRoute && selectedRoute != null) {
-        MapFullscreenDialog(
-            title = stringResource(R.string.routes_origin_to_dest, originLabel, destLabel),
-            onDismiss = { fullscreenRoute = false },
-        ) {
-            RouteMapView(route = selectedRoute, modifier = Modifier.fillMaxSize())
         }
     }
 

@@ -56,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
+import org.caojun.yitang.BuildConfig
 import org.caojun.yitang.R
 import org.caojun.yitang.data.AmapLocationProvider
 import org.caojun.yitang.domain.City
@@ -88,8 +89,11 @@ fun HomeScreen(
             TopAppBar(
                 title = { Text(stringResource(R.string.app_name)) },
                 actions = {
-                    TextButton(onClick = onOpenSetup) {
-                        Text(stringResource(R.string.home_setup))
+                    // Key 自检只是开发调试入口，release 包不显示
+                    if (BuildConfig.DEBUG) {
+                        TextButton(onClick = onOpenSetup) {
+                            Text(stringResource(R.string.home_setup))
+                        }
                     }
                 },
             )

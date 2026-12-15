@@ -7,7 +7,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.amap.api.maps.AMap
 import com.amap.api.maps.CameraUpdateFactory
@@ -29,8 +31,14 @@ import org.caojun.yitang.domain.Route
  * 注意高德 `LatLng(lat, lng)` 与领域模型 `LatLng(lng, lat)` **参数顺序相反**。
  */
 @Composable
-fun RouteMapView(route: Route?, modifier: Modifier = Modifier) {
+fun RouteMapView(
+    route: Route?,
+    modifier: Modifier = Modifier,
+    fitPaddingDp: Int = 40,
+    interactive: Boolean = true,
+) {
     val context = LocalContext.current
+    val density = LocalDensity.current
     val originLabel = stringResource(R.string.marker_origin)
     val destLabel = stringResource(R.string.marker_dest)
     val mapView = remember { MapView(context).apply { onCreate(null) } }
@@ -44,7 +52,12 @@ fun RouteMapView(route: Route?, modifier: Modifier = Modifier) {
         }
     }
 
-    LaunchedEffect(route) {
+    LaunchedEffect(interactive) {
+        // 标题栏小地图不响应拖动/缩放，点击由外层透明热区打开全屏
+        aMap.uiSettings.setAllGesturesEnabled(interactive)
+    }
+
+    LaunchedEffect(route, fitPaddingDp) {
         aMap.clear()
         if (route == null) {
             aMap.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(SHANGHAI_LAT, SHANGHAI_LNG), 12f))
@@ -52,7 +65,8 @@ fun RouteMapView(route: Route?, modifier: Modifier = Modifier) {
         }
         route.legs.forEach { drawLeg(aMap, it) }
         drawEndpoints(aMap, route, originLabel, destLabel)
-        fitBounds(aMap, route)
+        val paddingPx = with(density) { fitPaddingDp.dp.roundToPx() }
+        fitBounds(aMap, route, paddingPx)
     }
 
     AndroidView(factory = { mapView }, modifier = modifier)
@@ -127,13 +141,13 @@ private fun drawEndpoints(aMap: AMap, route: Route, originLabel: String, destLab
     )
 }
 
-private fun fitBounds(aMap: AMap, route: Route) {
+private fun fitBounds(aMap: AMap, route: Route, paddingPx: Int) {
     val points = route.legs.flatMap { it.polyline }
     if (points.size < 2) return
     val builder = LatLngBounds.Builder()
     points.forEach { builder.include(LatLng(it.lat, it.lng)) }
     runCatching {
-        aMap.moveCamera(CameraUpdateFactory.newLatLngBounds(builder.build(), 120))
+        aMap.moveCamera(CameraUpdateFactory.newLatLngBounds(builder.build(), paddingPx))
     }
 }
 
