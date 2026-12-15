@@ -31,8 +31,8 @@ interface RouteDataSource {
     fun busStopsAround(center: LatLng, radiusM: Int, offset: Int): AmapResult<List<TransitStop>>
 }
 
-/** 方案类型：地铁（含地铁+公交混合）或纯公交（不乘地铁）。 */
-enum class TransportMode { METRO, BUS }
+/** 方案类型：地铁（含地铁+公交混合）、纯公交（不乘地铁）或两者都查放在一起比较。 */
+enum class TransportMode { METRO, BUS, ALL }
 
 /**
  * 混合方案生成的可调参数。
@@ -41,7 +41,9 @@ enum class TransportMode { METRO, BUS }
  * - [minWalkToReplaceM] = 800：实测 <1km 的骑行接驳几乎必输步行
  *   （请求 500m 直线，骑行实际要走 2209m）
  * - [rideSpeedKmh] = 15：API 只给 6.6~8 km/h，明显偏慢，要按真实车速复核
- * - [rideBufferS] = 180：取还车、找车、锁车的缓冲
+ *
+ * 首末步行只要达到 [minWalkToReplaceM] 且骑行没超过 [maxRideM] 就**直接**换成骑行，
+ * 不再比较「骑行比步行快不快」，也不额外加取还车缓冲（这些开关已从界面移除）。
  *
  * 带 `Enabled` 后缀的开关默认开启；关掉后对应的判断不参与结果，便于调试。
  */
@@ -56,11 +58,11 @@ data class PlannerConfig(
     val leastTransferAlternatives: Int = 5,
     /** 不乘地铁基线返回几条（strategy=5），公交模式使用。文档上限 10 */
     val busAlternatives: Int = 10,
-    /** 方案类型：地铁（0/2/6 基线 + 地铁站枚举）或公交（strategy=5 基线 + 公交站枚举） */
+    /** 方案类型：地铁（0/2/6 基线 + 地铁站枚举）、公交（strategy=5 基线 + 公交站枚举）或都查 */
     val transportMode: TransportMode = TransportMode.METRO,
     /**
      * 是否主动枚举周边站点，拼「骑行到站 + 直达」的组合：
-     * 地铁模式枚举地铁站，公交模式枚举公交站。
+     * 地铁模式枚举地铁站，公交模式枚举公交站，都查模式两者都做。
      */
     val enableStationEnumeration: Boolean = true,
     /**
@@ -81,8 +83,6 @@ data class PlannerConfig(
     val minWalkToReplaceM: Int = 800,
     /** 骑行接驳距离上限，超过就认为不现实 */
     val maxRideM: Int = 5000,
-    /** 取还车缓冲，判断「值不值」时加上 */
-    val rideBufferS: Int = 180,
     /** 复核骑行时长用的车速，km/h */
     val rideSpeedKmh: Double = 15.0,
     /** 开关：是否用「步行短于 [minWalkToReplaceM] 就不换骑行」拦一道 */
@@ -91,15 +91,11 @@ data class PlannerConfig(
     val maxRideEnabled: Boolean = true,
     /** 开关：是否按 [rideSpeedKmh] 重算骑行时长；关掉则用高德 API 返回的 duration */
     val rideSpeedEnabled: Boolean = true,
-    /** 开关：时长里是否计入 [rideBufferS] 取还车缓冲；关掉按 0 计 */
-    val rideBufferEnabled: Boolean = true,
-    /** 开关：是否比较「骑行 vs 步行/打车」谁更快；关掉则无条件替换首末步行 */
-    val compareRideEnabled: Boolean = true,
     /**
      * 一次规划最多发几个骑行算路请求，防止配额被打爆。
-     * 公交模式有「截断首辆公交 + 骑行」与站点枚举两路，给到 16 避免后面的候选被饿死。
+     * 「都查」会同时跑截断、公交站枚举、地铁站枚举三路，给到 24 避免后面的候选被饿死。
      */
-    val maxRideCalls: Int = 16,
+    val maxRideCalls: Int = 24,
     /**
      * 是否允许把路线首末的**打车段替换成骑行**。
      * 用户要的是「地铁 + 骑行」，不是「地铁 + 打车」，
@@ -114,12 +110,6 @@ data class PlannerConfig(
      * 「14 号线 + 骑行」这个最优组合也就没了。
      */
     val excludeTaxiRoutes: Boolean = true,
-    /**
-     * 打车段用于比较时额外计入的**等车时间**（秒）。
-     * 叫车、司机接驾、上车都要等，实测这段不比骑行取还车短。
-     * 不加这一项，3.5km 的骑行会因为只慢几十秒而被判成「不如打车」。
-     */
-    val taxiWaitS: Int = 300,
     /** 评分：步行每秒再罚多少秒（1.5 = 步行 1 秒按 2.5 秒算，含本身耗时） */
     val walkTimeWeight: Double = 1.5,
     /** 评分：每次换乘罚多少秒。用户明确不想换乘，所以罚得重 */

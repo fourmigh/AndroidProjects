@@ -18,21 +18,15 @@ data class RideSettings(
     val maxRideM: Int = 5000,
     /** 骑行估算速度，km/h（`rideSpeedEnabled` 关闭时改用高德时长） */
     val rideSpeedKmh: Int = 15,
-    /** 取还车缓冲，秒（`rideBufferEnabled` 关闭时按 0 计） */
-    val rideBufferS: Int = 180,
     /** 开关：步行超过 [minWalkM] 才换骑行 */
     val minWalkEnabled: Boolean = true,
     /** 开关：骑行最远不超过 [maxRideM] */
     val maxRideEnabled: Boolean = true,
     /** 开关：按 [rideSpeedKmh] 估算骑行时长 */
     val rideSpeedEnabled: Boolean = true,
-    /** 开关：时长计入 [rideBufferS] 取还车缓冲 */
-    val rideBufferEnabled: Boolean = true,
-    /** 开关：比较骑行与步行/打车谁更快；关掉则无条件替换首末步行 */
-    val compareRideEnabled: Boolean = true,
-    /** 开关：没有直达时枚举周边地铁站 */
+    /** 开关：没有直达时枚举周边站点 */
     val stationEnumEnabled: Boolean = true,
-    /** 方案类型：地铁 / 公交 二选一 */
+    /** 方案类型：地铁 / 公交 / 都查 */
     val transportMode: TransportMode = TransportMode.METRO,
 ) {
 
@@ -40,12 +34,9 @@ data class RideSettings(
         minWalkToReplaceM = minWalkM,
         maxRideM = maxRideM,
         rideSpeedKmh = rideSpeedKmh.toDouble(),
-        rideBufferS = rideBufferS,
         minWalkEnabled = minWalkEnabled,
         maxRideEnabled = maxRideEnabled,
         rideSpeedEnabled = rideSpeedEnabled,
-        rideBufferEnabled = rideBufferEnabled,
-        compareRideEnabled = compareRideEnabled,
         enableStationEnumeration = stationEnumEnabled,
         transportMode = transportMode,
     )
@@ -55,7 +46,6 @@ data class RideSettings(
         minWalkM = minWalkM.coerceIn(MIN_WALK_M, MAX_WALK_M),
         maxRideM = maxRideM.coerceIn(MIN_RIDE_M, MAX_RIDE_M),
         rideSpeedKmh = rideSpeedKmh.coerceIn(MIN_SPEED_KMH, MAX_SPEED_KMH),
-        rideBufferS = rideBufferS.coerceIn(MIN_BUFFER_S, MAX_BUFFER_S),
     )
 
     companion object {
@@ -65,8 +55,6 @@ data class RideSettings(
         const val MAX_RIDE_M = 100_000
         const val MIN_SPEED_KMH = 1
         const val MAX_SPEED_KMH = 60
-        const val MIN_BUFFER_S = 0
-        const val MAX_BUFFER_S = 1800
 
         val DEFAULT = RideSettings()
     }

@@ -79,19 +79,31 @@ class MixedRoutePlanner(
                     is AmapResult.Ok -> baseline += r.value
                 }
             }
+
+            // 都查：再取一份「不乘地铁」基线；失败不影响地铁结果
+            if (config.transportMode == TransportMode.ALL) {
+                when (val r = source.transit(
+                    origin, destination, STRATEGY_NO_METRO, config.busAlternatives
+                )) {
+                    is AmapResult.Err -> Unit
+                    is AmapResult.Ok -> baseline += r.value
+                }
+            }
         }
 
         // 多个 strategy 可能返回同一方案；再按方案类型过滤：
-        // 地铁模式保留含地铁的方案（混合也算），但排除纯公交；
-        // 公交模式只保留不含地铁的纯公交方案。
+        // 地铁模式保留含地铁的方案（混合也算）但排除纯公交；
+        // 公交模式只保留不含地铁的纯公交方案；都查模式两者都保留。
         val baselines = dedupe(baseline).filter { route ->
             when (config.transportMode) {
                 TransportMode.METRO -> route.hasMetro || !route.hasBus
                 TransportMode.BUS -> route.hasBus && !route.hasMetro
+                TransportMode.ALL -> true
             }
         }
-        // 公交模式即使基线为空，周边公交站枚举也可能拼出「骑行 + 公交」
-        val canEnumerateBus = config.transportMode == TransportMode.BUS && config.enableStationEnumeration
+        // 公交 / 都查即使基线为空，周边站点枚举也可能拼出方案
+        val canEnumerateBus = config.transportMode != TransportMode.METRO &&
+            config.enableStationEnumeration
         if (baselines.isEmpty() && !canEnumerateBus) {
             return AmapResult.ok(PlanResult(emptyList(), 0, 0, 0, 0))
         }
@@ -107,8 +119,9 @@ class MixedRoutePlanner(
             route.legs.none { it is TaxiLeg }
         }
 
-        if (config.transportMode == TransportMode.BUS) {
-            // 1) 换乘方案截断：只坐第一辆公交，下车站直接骑行到终点。
+        // 公交 / 都查 都会做：截断第一辆公交 + 公交站枚举
+        if (config.transportMode != TransportMode.METRO) {
+            // 1) 换乘方案截断：只坐第一辆公交，下车站（或中间最近站）直接骑行到终点。
             //    放在最前面，优先占用骑行请求预算。
             for (base in baselines) {
                 val truncated = session.firstTransitThenRide(base)
@@ -118,7 +131,6 @@ class MixedRoutePlanner(
                 }
             }
             // 2) 枚举终点/起点周边公交站，拼「骑行到站 + 一条公交线路」。
-            // 即使已有直达也枚举：用户要的是「坐一条公交到离终点最近的站再骑行」。
             if (config.enableStationEnumeration) {
                 val enumerated = session.enumerateBusStops()
                 if (enumerated.isNotEmpty()) {
@@ -126,6 +138,9 @@ class MixedRoutePlanner(
                     session.substitutions += enumerated.size
                 }
             }
+        }
+
+        if (config.transportMode == TransportMode.BUS) {
             if (cleanDirect.isNotEmpty()) {
                 cleanDirect.forEach { addVariants(session, it, variants) }
             } else {
@@ -134,7 +149,7 @@ class MixedRoutePlanner(
                     .forEach { addVariants(session, it, variants) }
             }
         } else if (cleanDirect.isNotEmpty()) {
-            // 地铁模式：已有干净直达，只给它们做首末骑行替换，不再花请求枚举
+            // 地铁 / 都查：已有干净直达，只给它们做首末骑行替换，不再花请求枚举地铁站
             cleanDirect.forEach { addVariants(session, it, variants) }
         } else {
             // 没有干净直达：
@@ -588,7 +603,6 @@ class MixedRoutePlanner(
                     route.durationS
                         - (if (dropFirst) (first as PathLeg).durationS else 0)
                         + rideLeg.durationS
-                        + config.effectiveRideBufferS
                     ).coerceAtLeast(0),
                 distanceM = (
                     route.distanceM
@@ -619,7 +633,6 @@ class MixedRoutePlanner(
                     route.durationS
                         - (if (dropLast) (last as PathLeg).durationS else 0)
                         + rideLeg.durationS
-                        + config.effectiveRideBufferS
                     ).coerceAtLeast(0),
                 distanceM = (
                     route.distanceM
@@ -654,15 +667,7 @@ class MixedRoutePlanner(
                 }
 
                 val rideRoute = fetchRide(endpoints.from, endpoints.to) ?: return null
-                val raw = rideRoute.legs.filterIsInstance<PathLeg>().firstOrNull() ?: return null
-                // 打车段不做「值不值得」比较：直接换成骑行。
-                // 步行/插入场景由 compareRideEnabled 控制是否比较。
-                if (config.compareRideEnabled && edgeLeg !is TaxiLeg &&
-                    !isWorthRide(raw, edgeLeg, straightM)
-                ) {
-                    return null
-                }
-
+                // 达到步行阈值且骑行不超「骑行最远」就直接换骑行，不再比较谁更快
                 val rideLeg = toRideLeg(
                     rideRoute,
                     from = endpoints.from,
@@ -793,7 +798,6 @@ class MixedRoutePlanner(
                         - old.durationS
                         - (droppedWalk?.durationS ?: 0)
                         + rideLeg.durationS
-                        + config.effectiveRideBufferS
                     ).coerceAtLeast(0),
                 distanceM = (
                     route.distanceM
@@ -809,45 +813,11 @@ class MixedRoutePlanner(
         if (edge == Edge.START) legs.add(0, rideLeg) else legs.add(rideLeg)
         return Route.from(
             legs = legs,
-            durationS = route.durationS + rideLeg.durationS + config.effectiveRideBufferS,
+            durationS = route.durationS + rideLeg.durationS,
             distanceM = route.distanceM + rideLeg.distanceM,
             fareYuan = route.fareYuan,
             nightFlag = route.nightFlag,
         )
-    }
-
-    /**
-     * 值不值得换成骑行。
-     *
-     * - 距离太远（> [PlannerConfig.maxRideM]）→ 否
-     * - 原段是步行：步行距离不够 800m → 否；否则比「骑行 + 缓冲」与「原步行」
-     * - 原段是打车：把车费按 [PlannerConfig.farePenaltySPerYuan] 折算进时间再比，
-     *   这样「骑 15 分钟省 15 元」可能比「打车 14 分钟」更划算
-     * - 无原段（插入）：用**直线距离**估算步行耗时来比，
-     *   不能用骑行路径距离——实测骑行会绕路（500m 直线绕成 2209m）
-     */
-    private fun isWorthRide(ride: PathLeg, edgeLeg: Leg?, straightLineM: Double): Boolean {
-        if (config.maxRideEnabled && ride.distanceM > config.maxRideM) return false
-        val rideSeconds = estimatedRideSeconds(ride.distanceM, ride.durationS, config)
-
-        val baselineSeconds: Double = when (edgeLeg) {
-            is PathLeg -> {
-                if (config.minWalkEnabled && edgeLeg.distanceM < config.minWalkToReplaceM) {
-                    return false
-                }
-                edgeLeg.durationS.toDouble()
-            }
-            is TaxiLeg -> edgeLeg.durationS +
-                edgeLeg.fareYuan * config.farePenaltySPerYuan +
-                config.taxiWaitS
-            else -> {
-                if (config.minWalkEnabled && straightLineM < config.minWalkToReplaceM) {
-                    return false
-                }
-                straightLineM / WALK_SPEED_MPS
-            }
-        }
-        return rideSeconds + config.effectiveRideBufferS < baselineSeconds
     }
 
     companion object {
@@ -860,8 +830,6 @@ class MixedRoutePlanner(
         /** 不乘地铁（公交模式），只返回普通公交/电车方案 */
         const val STRATEGY_NO_METRO = 5
 
-        /** 实测步行速度 4.5 km/h，用于估算「不骑车要走多久」 */
-        const val WALK_SPEED_MPS = 1.25
 
         /** 高德 `v3/place/around` 的 radius 上限（米） */
         const val MAX_AMAP_POI_RADIUS_M = 50_000
@@ -911,7 +879,3 @@ class MixedRoutePlanner(
         }
     }
 }
-
-/** 取还车缓冲：开关关掉时按 0 计，其余计算照常。 */
-private val PlannerConfig.effectiveRideBufferS: Int
-    get() = if (rideBufferEnabled) rideBufferS else 0

@@ -147,19 +147,22 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `骑行比步行慢时不替换`() {
-        // 步行 1000m/900s；骑行 4800m 按 15km/h = 1152s → 1152+180 > 900，不划算
+    fun `骑行比步行慢时也直接替换`() {
+        // 步行 900s，骑行 4800m ≈ 1152s，比步行慢；不再比较，只要达到阈值就替换
         val source = FakeRouteDataSource(
             byStrategy = mapOf(0 to listOf(threeLegRoute(firstWalkM = 1000, firstWalkS = 900))),
             defaultRide = rideRoute(4800, 900),
         )
         val result = ok(plan(source))
 
-        // 阈值过了所以发了请求，但被 isWorthRide 拒绝
         assertEquals(1, source.rideCallKeys.size)
-        assertEquals(0, result.substitutionCount)
-        assertEquals("三个边组合全失败", 3, result.skippedCount)
-        assertEquals(1, result.routes.size)
+        assertEquals(1, result.substitutionCount)
+        assertEquals("END 与 START+END 被阈值挡住", 2, result.skippedCount)
+        assertEquals(2, result.routes.size)
+        assertTrue(
+            "慢的骑行方案也应生成",
+            result.routes.any { sr -> sr.route.legs.first().kind == LegKind.RIDE },
+        )
     }
 
     @Test
@@ -178,7 +181,7 @@ class MixedRoutePlannerTest {
     @Test
     fun `替换后总时长按公式重算`() {
         // threeLegRoute 默认 lastWalkS=80、transitS=1000
-        // 基线 900+1000+80 = 1980s；换掉 900s 步行 → 1980-900+360+180 = 1620
+        // 基线 900+1000+80 = 1980s；换掉 900s 步行 → 1980-900+360 = 1440（无取还车缓冲）
         // 骑行 1500m 按 15km/h = 360s
         val source = FakeRouteDataSource(
             byStrategy = mapOf(0 to listOf(threeLegRoute(firstWalkM = 1000, firstWalkS = 900))),
@@ -190,7 +193,7 @@ class MixedRoutePlannerTest {
         assertEquals(1980, base.route.durationS)
 
         val variant = result.routes.first { it.route.legs.any { l -> l.kind == LegKind.RIDE } }
-        assertEquals(1620, variant.route.durationS)
+        assertEquals(1440, variant.route.durationS)
         // 距离：1000+5000+100=6100，换掉 1000m 步行 → 6100-1000+1500=6600
         assertEquals(6600, variant.route.distanceM)
         // 票价不变（骑行不额外花钱）
@@ -246,8 +249,8 @@ class MixedRoutePlannerTest {
         assertEquals(LegKind.RIDE, both.legs[0].kind)
         assertEquals(LegKind.TRANSIT, both.legs[1].kind)
         assertEquals(LegKind.RIDE, both.legs[2].kind)
-        // 时长 = 1000 + 360+180 + 360+180 = 2080（1500m 按 15km/h = 360s）
-        assertEquals(2080, both.durationS)
+        // 时长 = 1000 + 360 + 360 = 1720（1500m 按 15km/h = 360s，无取还车缓冲）
+        assertEquals(1720, both.durationS)
     }
 
     @Test
@@ -445,8 +448,8 @@ class MixedRoutePlannerTest {
         assertEquals(LegKind.TRANSIT, route.legs[1].kind)
         // 票价扣掉 15 元打车费：21 - 15 = 6
         assertEquals(6.0, route.fareYuan, 0.001)
-        // 3266 - 840(打车) - 94(站内步行) + 360(1500m 按 15km/h) + 180
-        assertEquals(2872, route.durationS)
+        // 3266 - 840(打车) - 94(站内步行) + 360(1500m 按 15km/h) = 2692（无取还车缓冲）
+        assertEquals(2692, route.durationS)
         // 换成骑行后没有打车段，可以标直达
         assertTrue("应标直达", PlanTag.DIRECT in variant.tags)
     }
@@ -557,8 +560,8 @@ class MixedRoutePlannerTest {
             sr.route.legs.map { it.kind } == listOf(LegKind.WALK, LegKind.TRANSIT, LegKind.RIDE)
         }
         assertNotNull("应生成「步行 + 地铁 + 骑行」", appended)
-        // 末段站内步行 96s/120m 应被扣掉
-        assertEquals(1096 - 96 + 360 + 180, appended!!.route.durationS)
+        // 末段站内步行 96s/120m 应被扣掉（无取还车缓冲）
+        assertEquals(1096 - 96 + 360, appended!!.route.durationS)
         assertEquals(500, appended.route.walkDistanceM)
     }
 
@@ -594,8 +597,8 @@ class MixedRoutePlannerTest {
             sr.route.legs.map { it.kind } == listOf(LegKind.RIDE, LegKind.TRANSIT)
         }
         assertNotNull("应生成「骑行 + 地铁」", prepended)
-        // 首段站内步行 64s/80m 应被扣掉
-        assertEquals(764 - 64 + 360 + 180, prepended!!.route.durationS)
+        // 首段站内步行 64s/80m 应被扣掉（无取还车缓冲）
+        assertEquals(764 - 64 + 360, prepended!!.route.durationS)
         assertEquals(0, prepended.route.walkDistanceM)
     }
 
@@ -855,8 +858,8 @@ class MixedRoutePlannerTest {
     // ---------- 调试开关与方案类型 ----------
 
     @Test
-    fun `关闭比较是否划算与最小步行后短步行也换骑行`() {
-        // 首段步行 300m：低于 800m 阈值，原逻辑连比较都不会做
+    fun `关闭步行超过后短步行也换骑行`() {
+        // 首段步行 300m：低于 800m 阈值，默认不换骑行
         val base = threeLegRoute(firstWalkM = 300, firstWalkS = 240)
         val source = FakeRouteDataSource(
             byStrategy = mapOf(0 to listOf(base)),
@@ -875,12 +878,12 @@ class MixedRoutePlannerTest {
         val result = ok(
             plan(
                 source2,
-                config = PlannerConfig(minWalkEnabled = false, compareRideEnabled = false),
+                config = PlannerConfig(minWalkEnabled = false),
             )
         )
         assertTrue(result.substitutionCount >= 1)
         assertTrue(
-            "关掉判断后应产出首段骑行的方案",
+            "关闭阈值后应产出首段骑行的方案",
             result.routes.any { sr -> sr.route.legs.first().kind == LegKind.RIDE },
         )
     }
@@ -900,7 +903,7 @@ class MixedRoutePlannerTest {
             "默认 5km 上限应挡住 8km 骑行",
             blocked.routes.all { sr -> sr.route.legs.none { it.kind == LegKind.RIDE } },
         )
-        val allowed = ok(run(PlannerConfig(maxRideEnabled = false, compareRideEnabled = false)))
+        val allowed = ok(run(PlannerConfig(maxRideEnabled = false)))
         assertTrue(
             "关闭上限后 8km 骑行应可用",
             allowed.routes.any { sr -> sr.route.legs.any { it.kind == LegKind.RIDE } },
@@ -925,21 +928,19 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `关闭取还车缓冲后时长少 180 秒`() {
-        fun firstRideDuration(config: PlannerConfig): Int {
-            val source = FakeRouteDataSource(
-                byStrategy = mapOf(0 to listOf(threeLegRoute(firstWalkM = 1000, firstWalkS = 900))),
-                defaultRide = rideRoute(1500, 400),
-            )
-            val routes = ok(plan(source, config = config)).routes.map { it.route }
-            return routes.first { r ->
-                r.legs.first().kind == LegKind.RIDE && r.legs.count { it.kind == LegKind.WALK } == 1
-            }.durationS
+    fun `超过步行阈值就直接换骑行不再比较快慢`() {
+        // 骑行 API 时长 1200s 比 900m 步行的 800s 还慢，但仍然直接替换（不再比较值不值）
+        val source = FakeRouteDataSource(
+            byStrategy = mapOf(0 to listOf(threeLegRoute(firstWalkM = 900, firstWalkS = 800))),
+            defaultRide = rideRoute(1500, 1200),
+        )
+        val result = ok(plan(source, config = PlannerConfig(rideSpeedEnabled = false)))
+        val rideRoute = result.routes.firstOrNull { sr ->
+            sr.route.legs.first().kind == LegKind.RIDE
         }
-
-        val withBuffer = firstRideDuration(PlannerConfig())
-        val withoutBuffer = firstRideDuration(PlannerConfig(rideBufferEnabled = false))
-        assertEquals(withBuffer - 180, withoutBuffer)
+        assertNotNull("即使骑行更慢也应生成骑行方案", rideRoute)
+        // 没有取还车缓冲：原总时长 800+1000+80=1880，替换首段 800 → 1200 = 2280
+        assertEquals(1880 - 800 + 1200, rideRoute!!.route.durationS)
     }
 
     @Test
@@ -989,8 +990,10 @@ class MixedRoutePlannerTest {
 
     @Test
     fun `地铁模式过滤纯公交方案`() {
-        val metro = threeLegRoute(firstWalkM = 900, firstWalkS = 800)
-        val bus = threeLegRoute(firstWalkM = 900, firstWalkS = 800, vehicle = Vehicle.BUS)
+        val metro = threeLegRoute(firstWalkM = 900, firstWalkS = 800, lineId = "M1")
+        val bus = threeLegRoute(
+            firstWalkM = 900, firstWalkS = 800, lineId = "B1", vehicle = Vehicle.BUS
+        )
         val source = FakeRouteDataSource(
             byStrategy = mapOf(0 to listOf(metro, bus)),
             defaultRide = rideRoute(1500, 400),
@@ -1384,6 +1387,94 @@ class MixedRoutePlannerTest {
         assertTrue(
             "再尝试下一个候选站",
             source.rideCallKeys.any { it.startsWith(transferStop.toAmap()) },
+        )
+    }
+
+    // ---------- 都查模式 ----------
+
+    @Test
+    fun `都查模式同时请求地铁公交并保留两类方案`() {
+        val metro = threeLegRoute(firstWalkM = 900, firstWalkS = 800, lineId = "M1")
+        val bus = threeLegRoute(
+            firstWalkM = 900, firstWalkS = 800, lineId = "B1", vehicle = Vehicle.BUS
+        )
+        val source = FakeRouteDataSource(
+            byStrategy = mapOf(0 to listOf(metro), 5 to listOf(bus)),
+            defaultRide = rideRoute(1500, 400),
+        )
+        val result = ok(
+            plan(source, config = PlannerConfig(transportMode = TransportMode.ALL))
+        )
+
+        assertEquals(listOf(0, 2, 5), source.transitCalls)
+        assertTrue("应含地铁方案", result.routes.any { it.route.hasMetro })
+        assertTrue(
+            "应含纯公交方案",
+            result.routes.any { sr -> sr.route.hasBus && !sr.route.hasMetro },
+        )
+        assertEquals(2, result.baseCount)
+    }
+
+    @Test
+    fun `都查模式不乘地铁基线失败不影响地铁结果`() {
+        val metro = threeLegRoute(firstWalkM = 900, firstWalkS = 800)
+        val source = FakeRouteDataSource(
+            defaultRide = rideRoute(1500, 400),
+            transitOverride = { _, _, strategy ->
+                when (strategy) {
+                    MixedRoutePlanner.STRATEGY_NO_METRO ->
+                        AmapResult.err("DAILY_QUERY_OVER_LIMIT", "10004")
+                    0 -> AmapResult.ok(listOf(metro))
+                    else -> AmapResult.ok(emptyList())
+                }
+            },
+        )
+        val result = ok(
+            plan(source, config = PlannerConfig(transportMode = TransportMode.ALL))
+        )
+
+        assertEquals(listOf(0, 2, 5), source.transitCalls)
+        assertTrue("地铁方案应保留", result.routes.any { it.route.hasMetro })
+    }
+
+    @Test
+    fun `都查模式同时跑公交截断与公交站枚举`() {
+        val firstBusTo = LatLng(121.3300, 31.1950)
+        val stopPos = LatLng(121.3400, 31.2000)
+        val transferBus = busTransferRoute(
+            firstWalkM = 300, firstWalkS = 240, firstBusTo = firstBusTo
+        )
+        val busDirect = threeLegRoute(firstWalkM = 200, firstWalkS = 160, vehicle = Vehicle.BUS)
+        val source = FakeRouteDataSource(
+            busStops = listOf(busStop("B1", "某公交站", stopPos)),
+            defaultRide = rideRoute(1500, 400),
+            transitOverride = { origin, dest, strategy ->
+                when {
+                    strategy != MixedRoutePlanner.STRATEGY_NO_METRO -> AmapResult.ok(emptyList())
+                    dest.location == stopPos -> AmapResult.ok(listOf(busDirect))
+                    origin.location == SH_ORIGIN.location &&
+                        dest.location == SH_DEST.location -> AmapResult.ok(listOf(transferBus))
+                    else -> AmapResult.ok(emptyList())
+                }
+            },
+        )
+        val result = ok(
+            plan(source, config = PlannerConfig(transportMode = TransportMode.ALL))
+        )
+
+        assertTrue(source.busStopCalls > 0)
+        assertTrue("地铁站枚举也应尝试", source.stationCalls > 0)
+        assertTrue(
+            "应有第一辆公交截断方案",
+            result.routes.any { sr ->
+                sr.route.legs.map { it.kind } == listOf(LegKind.WALK, LegKind.TRANSIT, LegKind.RIDE)
+            },
+        )
+        assertTrue(
+            "应有骑行 + 公交组合",
+            result.routes.any { sr ->
+                sr.route.hasBus && sr.route.legs.any { it.kind == LegKind.RIDE }
+            },
         )
     }
 }

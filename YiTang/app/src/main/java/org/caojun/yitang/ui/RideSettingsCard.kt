@@ -39,12 +39,12 @@ import org.caojun.yitang.domain.TransportMode
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private enum class EditTarget { WALK, RIDE, SPEED, BUFFER }
+private enum class EditTarget { WALK, RIDE, SPEED }
 
 /**
  * 「骑行参数」卡片：默认折叠。
  *
- * - 方案类型用分段控件二选一（地铁 / 公交）；
+ * - 方案类型用分段控件三选一（地铁 / 公交 / 都查）；
  * - 每个参数前有两项分段控件「开 / 关」：关掉只是本次查询不参与该判断，数值仍保留；
  * - 数字用输入框而不是滑块：滑块上限会被写死在控件里，用户想设 20km 就该能设 20km。
  *   距离单位：骑行用**公里**，步行用**米**。
@@ -58,8 +58,11 @@ fun RideSettingsCard(
     var editing by remember { mutableStateOf<EditTarget?>(null) }
 
     val modeLabel = stringResource(
-        if (settings.transportMode == TransportMode.METRO) R.string.mode_metro
-        else R.string.mode_bus
+        when (settings.transportMode) {
+            TransportMode.METRO -> R.string.mode_metro
+            TransportMode.BUS -> R.string.mode_bus
+            TransportMode.ALL -> R.string.mode_all
+        }
     )
 
     Card(
@@ -110,11 +113,24 @@ fun RideSettingsCard(
                 ModeSettingRow(
                     mode = settings.transportMode,
                     onChange = { onChange(settings.copy(transportMode = it)) },
+                    hint = stringResource(
+                        when (settings.transportMode) {
+                            TransportMode.METRO -> R.string.mode_metro_hint
+                            TransportMode.BUS -> R.string.mode_bus_hint
+                            TransportMode.ALL -> R.string.mode_all_hint
+                        }
+                    ),
                 )
                 NumberSettingRow(
                     label = stringResource(R.string.ride_min_walk),
                     enabled = settings.minWalkEnabled,
                     onEnabledChange = { onChange(settings.copy(minWalkEnabled = it)) },
+                    hint = when {
+                        settings.minWalkEnabled -> stringResource(
+                            R.string.ride_min_walk_hint_on, settings.minWalkM
+                        )
+                        else -> stringResource(R.string.ride_min_walk_hint_off)
+                    },
                     valueText = "${settings.minWalkM}",
                     unit = stringResource(R.string.unit_meter),
                     onDecrease = {
@@ -129,6 +145,12 @@ fun RideSettingsCard(
                     label = stringResource(R.string.ride_max),
                     enabled = settings.maxRideEnabled,
                     onEnabledChange = { onChange(settings.copy(maxRideEnabled = it)) },
+                    hint = when {
+                        settings.maxRideEnabled -> stringResource(
+                            R.string.ride_max_hint_on, formatKm(settings.maxRideM)
+                        )
+                        else -> stringResource(R.string.ride_max_hint_off)
+                    },
                     valueText = formatKm(settings.maxRideM),
                     unit = stringResource(R.string.unit_kilometer),
                     onDecrease = {
@@ -143,6 +165,12 @@ fun RideSettingsCard(
                     label = stringResource(R.string.ride_speed),
                     enabled = settings.rideSpeedEnabled,
                     onEnabledChange = { onChange(settings.copy(rideSpeedEnabled = it)) },
+                    hint = when {
+                        settings.rideSpeedEnabled -> stringResource(
+                            R.string.ride_speed_hint_on, settings.rideSpeedKmh
+                        )
+                        else -> stringResource(R.string.ride_speed_hint_off)
+                    },
                     valueText = "${settings.rideSpeedKmh}",
                     unit = stringResource(R.string.unit_speed),
                     onDecrease = {
@@ -153,29 +181,14 @@ fun RideSettingsCard(
                     },
                     onEdit = { editing = EditTarget.SPEED },
                 )
-                NumberSettingRow(
-                    label = stringResource(R.string.ride_buffer),
-                    enabled = settings.rideBufferEnabled,
-                    onEnabledChange = { onChange(settings.copy(rideBufferEnabled = it)) },
-                    valueText = "${settings.rideBufferS}",
-                    unit = stringResource(R.string.unit_second),
-                    onDecrease = {
-                        onChange(settings.copy(rideBufferS = settings.rideBufferS - 30))
-                    },
-                    onIncrease = {
-                        onChange(settings.copy(rideBufferS = settings.rideBufferS + 30))
-                    },
-                    onEdit = { editing = EditTarget.BUFFER },
-                )
-                ToggleSettingRow(
-                    label = stringResource(R.string.ride_compare),
-                    checked = settings.compareRideEnabled,
-                    onCheckedChange = { onChange(settings.copy(compareRideEnabled = it)) },
-                )
                 ToggleSettingRow(
                     label = stringResource(R.string.ride_station_enum),
                     checked = settings.stationEnumEnabled,
                     onCheckedChange = { onChange(settings.copy(stationEnumEnabled = it)) },
+                    hint = stringResource(
+                        if (settings.stationEnumEnabled) R.string.ride_station_enum_hint_on
+                        else R.string.ride_station_enum_hint_off
+                    ),
                 )
                 TextButton(onClick = { onChange(RideSettings.DEFAULT) }) {
                     Text(stringResource(R.string.ride_restore))
@@ -218,17 +231,6 @@ fun RideSettingsCard(
             },
             onDismiss = { editing = null },
         )
-        EditTarget.BUFFER -> NumberEditDialog(
-            title = stringResource(R.string.ride_dialog_buffer),
-            initial = "${settings.rideBufferS}",
-            unit = stringResource(R.string.unit_second),
-            decimal = false,
-            onConfirm = { value ->
-                onChange(settings.copy(rideBufferS = value.toInt()))
-                editing = null
-            },
-            onDismiss = { editing = null },
-        )
         null -> Unit
     }
 }
@@ -237,29 +239,37 @@ fun RideSettingsCard(
 private fun ModeSettingRow(
     mode: TransportMode,
     onChange: (TransportMode) -> Unit,
+    hint: String,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = stringResource(R.string.ride_mode),
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f),
-        )
-        SegmentedControl(
-            options = TransportMode.entries,
-            selected = mode,
-            onSelected = onChange,
-            modifier = Modifier.width(140.dp),
-            label = {
-                Text(
-                    stringResource(
-                        if (it == TransportMode.METRO) R.string.mode_metro else R.string.mode_bus
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.ride_mode),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            SegmentedControl(
+                options = TransportMode.entries,
+                selected = mode,
+                onSelected = onChange,
+                modifier = Modifier.width(168.dp),
+                label = {
+                    Text(
+                        stringResource(
+                            when (it) {
+                                TransportMode.METRO -> R.string.mode_metro
+                                TransportMode.BUS -> R.string.mode_bus
+                                TransportMode.ALL -> R.string.mode_all
+                            }
+                        )
                     )
-                )
-            },
-        )
+                },
+            )
+        }
+        SettingHint(hint)
     }
 }
 
@@ -268,61 +278,65 @@ private fun NumberSettingRow(
     label: String,
     enabled: Boolean,
     onEnabledChange: (Boolean) -> Unit,
+    hint: String,
     valueText: String,
     unit: String,
     onDecrease: () -> Unit,
     onIncrease: () -> Unit,
     onEdit: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f),
-        )
-        ToggleSegmented(checked = enabled, onCheckedChange = onEnabledChange)
-        Spacer(Modifier.width(4.dp))
+    Column(Modifier.fillMaxWidth()) {
         Row(
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.alpha(if (enabled) 1f else 0.38f),
         ) {
-            TextButton(
-                onClick = onDecrease,
-                contentPadding = PaddingValues(0.dp),
-                modifier = Modifier.size(32.dp),
-            ) {
-                Text(
-                    stringResource(R.string.symbol_decrease),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-            }
             Text(
-                text = valueText,
-                style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier
-                    .clickable(onClick = onEdit)
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
             )
-            TextButton(
-                onClick = onIncrease,
-                contentPadding = PaddingValues(0.dp),
-                modifier = Modifier.size(32.dp),
-            ) {
-                Text(
-                    stringResource(R.string.symbol_increase),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-            }
+            ToggleSegmented(checked = enabled, onCheckedChange = onEnabledChange)
             Spacer(Modifier.width(4.dp))
-            Text(
-                text = unit,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.alpha(if (enabled) 1f else 0.38f),
+            ) {
+                TextButton(
+                    onClick = onDecrease,
+                    contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Text(
+                        stringResource(R.string.symbol_decrease),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                }
+                Text(
+                    text = valueText,
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier
+                        .clickable(onClick = onEdit)
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                )
+                TextButton(
+                    onClick = onIncrease,
+                    contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Text(
+                        stringResource(R.string.symbol_increase),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = unit,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                )
+            }
         }
+        SettingHint(hint)
     }
 }
 
@@ -331,18 +345,33 @@ private fun ToggleSettingRow(
     label: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    hint: String,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f),
-        )
-        ToggleSegmented(checked = checked, onCheckedChange = onCheckedChange)
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            ToggleSegmented(checked = checked, onCheckedChange = onCheckedChange)
+        }
+        SettingHint(hint)
     }
+}
+
+/** 控件下方的小字说明，随当前开关/数值变化。 */
+@Composable
+private fun SettingHint(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+        modifier = Modifier.padding(top = 2.dp),
+    )
 }
 
 /** 开关用两项分段控件「开 / 关」，与方案类型保持同一套控件风格。 */
