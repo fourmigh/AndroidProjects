@@ -141,6 +141,10 @@
     <string name="marker_dest">终点</string>
     <string name="map_people_square">人民广场</string>
     <string name="map_key_ok">地图能加载 = Android Key 正确</string>
+    <string name="map_transfer_title">换乘 %1$s</string>
+    <string name="map_close">关闭</string>
+    <string name="map_fullscreen">全屏查看地图</string>
+    <string name="map_view">查看地图</string>
 
     <!-- 配置自检 -->
     <string name="setup_title">高德 Key 配置自检</string>

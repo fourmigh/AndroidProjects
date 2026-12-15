@@ -4,9 +4,11 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -44,8 +47,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import org.caojun.yitang.R
 import org.caojun.yitang.domain.PlanTag
 import org.caojun.yitang.domain.Route
@@ -139,9 +146,15 @@ private fun SuccessContent(
     var selectedKey by remember(routes) { mutableStateOf<String?>(null) }
     // 展开详情：同时只展开一条
     var expandedKey by remember(routes) { mutableStateOf<String?>(null) }
+    var fullscreenRoute by remember { mutableStateOf(false) }
+    var fullscreenPoint by remember { mutableStateOf<MapPoint?>(null) }
     val resolvedKey = selectedKey ?: visible.firstOrNull()?.let { Scorer.dedupeKey(it.route) }
     val selectedRoute = visible.firstOrNull { Scorer.dedupeKey(it.route) == resolvedKey }?.route
         ?: visible.firstOrNull()?.route
+    val transferList = remember(selectedRoute) {
+        selectedRoute?.let { transferPoints(it) }.orEmpty()
+    }
+    val fullscreenDesc = stringResource(R.string.map_fullscreen)
 
     Column(Modifier.fillMaxSize()) {
         Text(
@@ -150,10 +163,58 @@ private fun SuccessContent(
             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
         )
-        RouteMapView(
-            route = selectedRoute,
-            modifier = Modifier.fillMaxWidth().height(240.dp),
-        )
+        Box {
+            RouteMapView(
+                route = selectedRoute,
+                modifier = Modifier.fillMaxWidth().height(240.dp),
+            )
+            // 透明点击层：点全程地图进入全屏（不拦截地图下方的手势也不需要交互）
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { fullscreenRoute = true }
+                    .semantics { contentDescription = fullscreenDesc },
+            )
+        }
+
+        if (transferList.isNotEmpty()) {
+            LazyRow(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(transferList) { point ->
+                    val label = if (point.name.isBlank()) {
+                        stringResource(R.string.leg_transfer)
+                    } else {
+                        stringResource(R.string.map_transfer_title, point.name)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f))
+                            .clickable { fullscreenPoint = point }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = stringResource(R.string.symbol_expand),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+            }
+        }
 
         if (hasDirect && routes.size > directRoutes.size) {
             Row(
@@ -191,8 +252,32 @@ private fun SuccessContent(
                         // 再点一次收起，点别的自动切换到那条
                         expandedKey = if (expandedKey == key) null else key
                     },
+                    onShowMap = { fullscreenPoint = it },
                 )
             }
+        }
+    }
+
+    if (fullscreenRoute && selectedRoute != null) {
+        MapFullscreenDialog(
+            title = stringResource(R.string.routes_origin_to_dest, originLabel, destLabel),
+            onDismiss = { fullscreenRoute = false },
+        ) {
+            RouteMapView(route = selectedRoute, modifier = Modifier.fillMaxSize())
+        }
+    }
+
+    fullscreenPoint?.let { point ->
+        MapFullscreenDialog(
+            title = point.name.ifBlank { stringResource(R.string.map_view) },
+            onDismiss = { fullscreenPoint = null },
+        ) {
+            PointMapView(
+                route = selectedRoute,
+                point = point.location,
+                title = point.name,
+                modifier = Modifier.fillMaxSize(),
+            )
         }
     }
 }
@@ -205,6 +290,7 @@ fun RouteCard(
     originLabel: String,
     destLabel: String,
     onClick: () -> Unit,
+    onShowMap: (MapPoint) -> Unit = {},
 ) {
     val route = scored.route
     val context = LocalContext.current
@@ -302,6 +388,7 @@ fun RouteCard(
                     route = route,
                     originLabel = originLabel,
                     destLabel = destLabel,
+                    onShowMap = onShowMap,
                 )
             }
 
@@ -337,6 +424,39 @@ fun SegmentBar(route: Route, modifier: Modifier = Modifier) {
                     .fillMaxHeight()
                     .background(legColor(leg))
             )
+        }
+    }
+}
+
+@Composable
+private fun MapFullscreenDialog(
+    title: String,
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            content()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f))
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .align(Alignment.TopCenter),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.map_close))
+                }
+            }
         }
     }
 }

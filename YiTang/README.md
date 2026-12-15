@@ -17,7 +17,7 @@ transit(O, D)                     高德公交算路，自带首末段步行
 |---|---|
 | 1. 高德 Key 申请与配置自检 | ✅ 两个 Key 已申请并实测通过，字段结构见第六节 |
 | 2. Web API 客户端 + 公交/骑行响应解析 | ✅ 解析层测试全绿，字段结构见第六节 |
-| 3. 混合方案生成、替换规则、评分、去重 | ✅ 183 个测试全绿（含 17 个真实网络集成测试） |
+| 3. 混合方案生成、替换规则、评分、去重 | ✅ 191 个测试全绿（含 17 个真实网络集成测试） |
 | 4. 起终点选择 / 方案列表 / 地图分段渲染 / 骑行参数 | ✅ 已完成，见「阶段 4」 |
 | 5. 分段导航（骑行步行轻量导航 + 地铁乘车引导） | ⬜ 下一步 |
 
@@ -652,8 +652,8 @@ app/src/test/java/org/caojun/yitang/
 
 ```powershell
 cd YiTang
-.\gradlew.bat :app:testDebugUnitTest                          # 183 个全跑（含 17 个真实网络集成测试）
-.\gradlew.bat :app:testDebugUnitTest -Pskip.integration=true  # 166 个离线单测，不耗配额
+.\gradlew.bat :app:testDebugUnitTest                          # 191 个全跑（含 17 个真实网络集成测试）
+.\gradlew.bat :app:testDebugUnitTest -Pskip.integration=true  # 174 个离线单测，不耗配额
 ```
 
 两个 `*IntegrationTest` 读 `local.properties` 的 `amap.web.key`，
@@ -679,7 +679,8 @@ app/src/main/java/org/caojun/yitang/
 │   └── PrivacyDialog.kt       首次启动隐私同意
 app/src/test/java/org/caojun/yitang/
 ├── LegDetailTest.kt           8 个（分段结构：站数、首末班、中间站、票价）
-└── RouteVisualsTest.kt        5 个（HHMM / 票价 / 交通工具类型）
+├── RouteVisualsTest.kt        5 个（HHMM / 票价 / 交通工具类型）
+└── MapPointTest.kt            8 个（换乘点提取、分段衔接点）
 ```
 
 ### 界面要点
@@ -690,13 +691,18 @@ app/src/test/java/org/caojun/yitang/
   选点用当前位置时也会把定位到的城市写回当前城市，之后 POI 搜索与算路 city1/city2 都用新 citycode。
 - **起终点一键对调**：分割线整条在左、按钮压在右端，两者放在同一个 30dp 高的 `Box` 里
   分别 `Center` / `CenterEnd` 对齐，所以按钮圆心永远落在分割线上，起点地名换行也不偏。
+- **方案地图与换乘点**：顶部全程地图点一下全屏；下方按当前方案列出换乘点文字胶囊（`transferPoints`，
+  优先地铁出站口，公交取站中心），点击胶囊才弹出全屏 `PointMapView`（以换乘点为中心 zoom≈17.5，
+  画出整条路线并标记），关闭即销毁 MapView；不做静态地图缩略图，不占 Web 服务配额。
+  展开详情后各段（步行/骑行、地铁/公交）之间的分界线右端也有同款圆形地图按钮，
+  点后按该衔接点（前段终点/出站口，回退后段起点/上车站）打开全屏放大地图。
 - **方案卡片**：默认全部列出、按时长升序；点卡片展开详情，**同时只展开一条**；
   票价左边有一个交通工具文字胶囊（地铁 / 公交 / 地铁+公交 / 火车 / 步行），
   带对应配色与矢量图标；图标是通用地铁/公交图形，不是各地运营方商标。
   中间站默认收起，点「中间站 N」再展开。
 - **详情文本**：不推断方向，只显示线路名、上/下车站、出入口、乘坐站数、首末班、票价、时长。
 - **错误提示分流**：`AmapResult.Err.kind`（`AmapErrorKind`）分成 KEY / QUOTA / RATE_LIMIT / NETWORK / MALFORMED / OTHER，各给一句中文提示；QPS 重试与 UI 分支共用同一套判断。
-- **文案全部在 `res/values/strings.xml`**（157 条，按页面分组），代码里不写界面字面量。
+- **文案全部在 `res/values/strings.xml`**（161 条，按页面分组），代码里不写界面字面量。
   唯一保留的中文是 `Vehicle` 枚举的 `aliases`（`地铁`/`轨道`/`公交`…），
   它是高德 `busline.type` 的原始协议值，属于数据判定而不是文案，挪进资源会失效。
 - **骑行参数**：`SharedPreferences` 持久化，默认 地铁 / 800 米 / 5.0 公里 / 15 km/h，

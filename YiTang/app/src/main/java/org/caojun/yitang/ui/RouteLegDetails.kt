@@ -2,17 +2,21 @@ package org.caojun.yitang.ui
 
 import android.content.Context
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -23,7 +27,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.caojun.yitang.R
@@ -163,13 +172,14 @@ private fun joinNameTime(name: String, time: String): String = when {
     else -> "$name $time"
 }
 
-/** 展开的分段明细。中间站默认收起，点「中间站 N」才展开。 */
+/** 展开的分段明细。中间站默认收起，点「中间站 N」才展开；分段分界线上可点地图按钮全屏看衔接点。 */
 @Composable
 fun RouteLegDetails(
     route: Route,
     originLabel: String,
     destLabel: String,
     modifier: Modifier = Modifier,
+    onShowMap: (MapPoint) -> Unit = {},
 ) {
     val segments = remember(route, originLabel, destLabel) {
         buildLegSegments(route, originLabel, destLabel)
@@ -177,12 +187,61 @@ fun RouteLegDetails(
     Column(modifier.fillMaxWidth()) {
         segments.forEachIndexed { index, segment ->
             if (index > 0) {
-                HorizontalDivider(
-                    modifier = Modifier.padding(vertical = 6.dp),
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                )
+                val boundary = legBoundaryPoint(route, index - 1)?.let { p ->
+                    val label = segments[index - 1].to.ifEmpty { segment.from }
+                    if (label.isEmpty()) p else p.copy(name = label)
+                }
+                if (boundary != null) {
+                    SegmentDivider(onClick = { onShowMap(boundary) })
+                } else {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 6.dp),
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                    )
+                }
             }
             LegSegmentRow(segment = segment, leg = route.legs[index])
+        }
+    }
+}
+
+/**
+ * 分段分界线 + 右端圆形地图按钮：和首页起终点分界线上的对调按钮同款，
+ * 按钮圆心压在线上，卡片底色遮住身后的线。
+ */
+@Composable
+private fun SegmentDivider(onClick: () -> Unit) {
+    val desc = stringResource(R.string.map_view)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(30.dp),
+    ) {
+        HorizontalDivider(
+            modifier = Modifier.align(Alignment.Center),
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .size(30.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surface)
+                .border(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                    shape = CircleShape,
+                )
+                .clickable(onClick = onClick)
+                .semantics { contentDescription = desc },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_map_pin),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(16.dp),
+            )
         }
     }
 }

@@ -18,6 +18,7 @@ import com.amap.api.maps.model.LatLngBounds
 import com.amap.api.maps.model.MarkerOptions
 import com.amap.api.maps.model.PolylineOptions
 import org.caojun.yitang.R
+import org.caojun.yitang.domain.LatLng as DomainLatLng
 import org.caojun.yitang.domain.Leg
 import org.caojun.yitang.domain.Route
 
@@ -52,6 +53,47 @@ fun RouteMapView(route: Route?, modifier: Modifier = Modifier) {
         route.legs.forEach { drawLeg(aMap, it) }
         drawEndpoints(aMap, route, originLabel, destLabel)
         fitBounds(aMap, route)
+    }
+
+    AndroidView(factory = { mapView }, modifier = modifier)
+}
+
+/**
+ * 换乘点放大地图：画出整条路线着色，在 [point] 处加标记并放大到 [zoom]。
+ *
+ * 只在全屏弹窗打开时创建，关闭后随 composition 销毁，不增加常驻 MapView 数量。
+ */
+@Composable
+fun PointMapView(
+    route: Route?,
+    point: DomainLatLng,
+    title: String,
+    zoom: Float = 17.5f,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val mapView = remember { MapView(context).apply { onCreate(null) } }
+    val aMap = remember(mapView) { mapView.map }
+
+    DisposableEffect(mapView) {
+        mapView.onResume()
+        onDispose {
+            mapView.onPause()
+            mapView.onDestroy()
+        }
+    }
+
+    LaunchedEffect(route, point, zoom) {
+        aMap.clear()
+        route?.legs?.forEach { drawLeg(aMap, it) }
+        val target = LatLng(point.lat, point.lng)
+        aMap.addMarker(
+            MarkerOptions()
+                .position(target)
+                .title(title)
+                .icon(BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_AZURE))
+        )
+        aMap.moveCamera(CameraUpdateFactory.newLatLngZoom(target, zoom))
     }
 
     AndroidView(factory = { mapView }, modifier = modifier)
