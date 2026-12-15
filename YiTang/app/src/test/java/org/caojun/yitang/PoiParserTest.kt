@@ -64,16 +64,35 @@ class PoiParserTest {
     fun `typecode 映射到 PoiKind`() {
         assertEquals(PoiKind.STATION, PoiKind.of("150500"))
         assertEquals(PoiKind.ENTRANCE, PoiKind.of("150501"))
-        assertNull(PoiKind.of("150700"))
+        assertEquals(PoiKind.BUS_STOP, PoiKind.of("150700"))
+        assertNull(PoiKind.of("150704"))
+        assertNull(PoiKind.of("1507000"))
     }
 
     @Test
-    fun `非地铁 typecode 被过滤`() {
+    fun `公交站 POI 被解析为 BUS_STOP`() {
+        val body = """
+            {"status":"1","info":"OK","pois":[
+              {"id":"B1","typecode":"150700","name":"人民广场(公交站)","location":"121.475864,31.231029"},
+              {"id":"B2","typecode":"150704","name":"某快速公交站","location":"121.474411,31.227252"},
+              {"id":"B3","typecode":"150500","name":"人民广场(地铁站)","location":"121.475108,31.232687"}
+            ]}
+        """.trimIndent()
+        val r = PoiParser.parse(body)
+        assertTrue(r is AmapResult.Ok)
+        val value = (r as AmapResult.Ok).value
+        assertEquals(listOf("B1", "B3"), value.map { it.id })
+        assertEquals(PoiKind.BUS_STOP, value.first().kind)
+        assertFalse(value.first().isEntrance)
+    }
+
+    @Test
+    fun `未知 typecode 被过滤`() {
         val body = """
             {"status":"1","info":"OK","pois":[
               {"id":"A","typecode":"150500","name":"站","location":"121.0,31.0"},
               {"id":"B","typecode":"050000","name":"餐厅","location":"121.0,31.0"},
-              {"id":"C","typecode":"150700","name":"公交站","location":"121.0,31.0"},
+              {"id":"C","typecode":"150704","name":"快速公交站","location":"121.0,31.0"},
               {"id":"D","typecode":"150501","name":"口","location":"121.0,31.0"}
             ]}
         """.trimIndent()

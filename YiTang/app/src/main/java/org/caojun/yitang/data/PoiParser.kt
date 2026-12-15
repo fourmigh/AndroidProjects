@@ -1,7 +1,7 @@
 package org.caojun.yitang.data
 
 import org.caojun.yitang.domain.AmapResult
-import org.caojun.yitang.domain.MetroStation
+import org.caojun.yitang.domain.TransitStop
 import org.caojun.yitang.domain.Poi
 import org.caojun.yitang.domain.PoiKind
 import org.json.JSONObject
@@ -17,19 +17,19 @@ import org.json.JSONObject
  */
 internal object PoiParser {
 
-    fun parse(body: String): AmapResult<List<MetroStation>> {
+    fun parse(body: String): AmapResult<List<TransitStop>> {
         val root = runCatching { JSONObject(body) }.getOrNull()
             ?: return AmapResult.err("MALFORMED_BODY", "-1")
         if (!Json.isOk(root)) return AmapResult.err(Json.info(root), Json.infocode(root))
 
-        val out = ArrayList<MetroStation>()
+        val out = ArrayList<TransitStop>()
         Json.each(Json.arr(root, "pois")) { poi ->
             val kind = PoiKind.of(Json.str(poi, "typecode")) ?: return@each
             val location = Geo.point(Json.str(poi, "location")) ?: return@each
             val id = Json.str(poi, "id")
             if (id.isEmpty()) return@each
             out.add(
-                MetroStation(
+                TransitStop(
                     id = id,
                     name = Json.str(poi, "name"),
                     location = location,
@@ -42,11 +42,11 @@ internal object PoiParser {
     }
 
     /** 只留站点（150500），按离 [center] 由近到远排序。 */
-    fun stationsOnly(list: List<MetroStation>): List<MetroStation> =
+    fun stationsOnly(list: List<TransitStop>): List<TransitStop> =
         list.filter { it.kind == PoiKind.STATION }
 
     /** 只留出入口（150501）。 */
-    fun entrancesOnly(list: List<MetroStation>): List<MetroStation> =
+    fun entrancesOnly(list: List<TransitStop>): List<TransitStop> =
         list.filter { it.kind == PoiKind.ENTRANCE }
 
     /**

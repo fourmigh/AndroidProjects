@@ -95,6 +95,17 @@ class AmapApiTest {
     }
 
     @Test
+    fun `公交站搜索只带 150700`() {
+        val (api, urls) = recording(fixture("poi_metro_around.json"))
+        api.busStopsAround("121.4737,31.2304", radiusM = 1200, offset = 15)
+        val url = urls.single()
+        assertTrue(url.contains("/v3/place/around?"))
+        assertTrue(url.contains("types=150700"))
+        assertTrue(url.contains("offset=15"))
+        assertTrue(url.contains("radius=1200"))
+    }
+
+    @Test
     fun `关键字搜索带 citylimit`() {
         val (api, urls) = recording(fixture("poi_metro_around.json"))
         api.searchPoi("人民广场", city = "021")

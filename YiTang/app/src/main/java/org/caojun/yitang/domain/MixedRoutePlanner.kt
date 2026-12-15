@@ -46,34 +46,53 @@ class MixedRoutePlanner(
     fun plan(origin: Place, destination: Place): AmapResult<PlanResult> {
         val baseline = ArrayList<Route>()
 
-        when (val r = source.transit(
-            origin, destination, STRATEGY_RECOMMENDED, config.baseAlternatives
-        )) {
-            is AmapResult.Err -> return r
-            is AmapResult.Ok -> baseline += r.value
-        }
-
-        // 最少换乘基线：用户要「不换乘」，这条是主力
-        when (val r = source.transit(
-            origin, destination, STRATEGY_LEAST_TRANSFER, config.leastTransferAlternatives
-        )) {
-            is AmapResult.Err -> Unit // 失败不影响主流程
-            is AmapResult.Ok -> baseline += r.value
-        }
-
-        // 两端都是地铁站时，额外取一份纯地铁核心（失败不影响主流程）
-        if (origin.poiId != null && destination.poiId != null) {
+        if (config.transportMode == TransportMode.BUS) {
+            // 公交模式：只查「不乘地铁」，失败没有其他基线可退
             when (val r = source.transit(
-                origin, destination, STRATEGY_METRO_MAP, config.baseAlternatives
+                origin, destination, STRATEGY_NO_METRO, config.busAlternatives
             )) {
-                is AmapResult.Err -> Unit
+                is AmapResult.Err -> return r
                 is AmapResult.Ok -> baseline += r.value
+            }
+        } else {
+            when (val r = source.transit(
+                origin, destination, STRATEGY_RECOMMENDED, config.baseAlternatives
+            )) {
+                is AmapResult.Err -> return r
+                is AmapResult.Ok -> baseline += r.value
+            }
+
+            // 最少换乘基线：用户要「不换乘」，这条是主力
+            when (val r = source.transit(
+                origin, destination, STRATEGY_LEAST_TRANSFER, config.leastTransferAlternatives
+            )) {
+                is AmapResult.Err -> Unit // 失败不影响主流程
+                is AmapResult.Ok -> baseline += r.value
+            }
+
+            // 两端都是地铁站时，额外取一份纯地铁核心（失败不影响主流程）
+            if (origin.poiId != null && destination.poiId != null) {
+                when (val r = source.transit(
+                    origin, destination, STRATEGY_METRO_MAP, config.baseAlternatives
+                )) {
+                    is AmapResult.Err -> Unit
+                    is AmapResult.Ok -> baseline += r.value
+                }
             }
         }
 
-        // 多个 strategy 可能返回同一方案
-        val baselines = dedupe(baseline)
-        if (baselines.isEmpty()) {
+        // 多个 strategy 可能返回同一方案；再按方案类型过滤：
+        // 地铁模式保留含地铁的方案（混合也算），但排除纯公交；
+        // 公交模式只保留不含地铁的纯公交方案。
+        val baselines = dedupe(baseline).filter { route ->
+            when (config.transportMode) {
+                TransportMode.METRO -> route.hasMetro || !route.hasBus
+                TransportMode.BUS -> route.hasBus && !route.hasMetro
+            }
+        }
+        // 公交模式即使基线为空，周边公交站枚举也可能拼出「骑行 + 公交」
+        val canEnumerateBus = config.transportMode == TransportMode.BUS && config.enableStationEnumeration
+        if (baselines.isEmpty() && !canEnumerateBus) {
             return AmapResult.ok(PlanResult(emptyList(), 0, 0, 0, 0))
         }
 
@@ -88,15 +107,45 @@ class MixedRoutePlanner(
             route.legs.none { it is TaxiLeg }
         }
 
-        if (cleanDirect.isNotEmpty()) {
-            // 已有干净直达：只给它们做首末骑行替换，不再花请求枚举
+        if (config.transportMode == TransportMode.BUS) {
+            // 1) 换乘方案截断：只坐第一辆公交，下车站直接骑行到终点。
+            //    放在最前面，优先占用骑行请求预算。
+            for (base in baselines) {
+                val truncated = session.firstTransitThenRide(base)
+                if (truncated.isNotEmpty()) {
+                    variants += truncated
+                    session.substitutions += truncated.size
+                }
+            }
+            // 2) 枚举终点/起点周边公交站，拼「骑行到站 + 一条公交线路」。
+            // 即使已有直达也枚举：用户要的是「坐一条公交到离终点最近的站再骑行」。
+            if (config.enableStationEnumeration) {
+                val enumerated = session.enumerateBusStops()
+                if (enumerated.isNotEmpty()) {
+                    variants += enumerated
+                    session.substitutions += enumerated.size
+                }
+            }
+            if (cleanDirect.isNotEmpty()) {
+                cleanDirect.forEach { addVariants(session, it, variants) }
+            } else {
+                directBaselines.forEach { addVariants(session, it, variants) }
+                baselines.filter { it.transfers != 0 }
+                    .forEach { addVariants(session, it, variants) }
+            }
+        } else if (cleanDirect.isNotEmpty()) {
+            // 地铁模式：已有干净直达，只给它们做首末骑行替换，不再花请求枚举
             cleanDirect.forEach { addVariants(session, it, variants) }
         } else {
             // 没有干净直达：
             // 1) 含打车的直达先做「打车 → 骑行」替换
             directBaselines.forEach { addVariants(session, it, variants) }
-            // 2) 再枚举站点，找其他线路的「骑行 + 直达地铁」
-            val enumerated = session.enumerateStations()
+            // 2) 再枚举地铁站，找其他线路的「骑行 + 直达地铁」
+            val enumerated = if (config.enableStationEnumeration) {
+                session.enumerateStations()
+            } else {
+                emptyList()
+            }
             if (enumerated.isNotEmpty()) {
                 variants += enumerated
                 session.substitutions += enumerated.size
@@ -289,6 +338,195 @@ class MixedRoutePlanner(
         }
 
         /**
+         * 枚举起终点周边**公交站**，拼「一条公交线路 + 骑行接驳」。
+         *
+         * 和地铁站枚举思路一致：不要求起点到终点有直达公交，而是
+         * - 终点侧：从起点坐到终点周边的公交站 Q（只坐一条线、0 换乘），下车后骑行到终点；
+         * - 起点侧：骑行到起点周边的公交站 P，再坐一条 0 换乘公交到终点。
+         *
+         * 用 `strategy=5`（不乘地铁），只保留 `transfers == 0 && hasBus && !hasMetro` 的方案，
+         * 所以不会混进地铁或换乘公交。
+         */
+        fun enumerateBusStops(): List<Route> {
+            val out = ArrayList<Route>()
+
+            // 终点侧：公交到离终点最近的站，再骑行到终点
+            for (stop in nearbyBusStops(destination.location)) {
+                val toStop = source.transit(
+                    origin,
+                    Place(stop.name, stop.location, destination.cityCode),
+                    STRATEGY_NO_METRO,
+                    2,
+                )
+                if (toStop !is AmapResult.Ok) continue
+                for (route in toStop.value) {
+                    if (!isPureBusDirect(route)) continue
+                    val from = alightingPoint(route.legs) ?: stop.location
+                    val ride = fetchRide(from, destination.location) ?: continue
+                    val leg = toRideLeg(
+                        ride,
+                        from = from,
+                        fromName = route.legs.lastOrNull()?.to?.name ?: stop.name,
+                        to = destination.location,
+                        toName = destination.name,
+                    ) ?: continue
+                    val appended = append(route, leg)
+                    out += appended
+                    // 起点侧步行还很长时，也换成骑行
+                    addOppositeRide(appended, Edge.START)?.let(out::add)
+                }
+            }
+
+            // 起点侧：骑行到附近公交站，再坐公交到终点
+            for (stop in nearbyBusStops(origin.location)) {
+                val fromStop = source.transit(
+                    Place(stop.name, stop.location, origin.cityCode),
+                    destination,
+                    STRATEGY_NO_METRO,
+                    2,
+                )
+                if (fromStop !is AmapResult.Ok) continue
+                for (route in fromStop.value) {
+                    if (!isPureBusDirect(route)) continue
+                    val target = boardingPoint(route.legs) ?: stop.location
+                    val ride = fetchRide(origin.location, target) ?: continue
+                    val leg = toRideLeg(
+                        ride,
+                        from = origin.location,
+                        fromName = origin.name,
+                        to = target,
+                        toName = route.legs.firstOrNull()?.from?.name ?: stop.name,
+                    ) ?: continue
+                    val prepended = prepend(route, leg)
+                    out += prepended
+                    addOppositeRide(prepended, Edge.END)?.let(out::add)
+                }
+            }
+
+            return out
+        }
+
+        /**
+         * 只坐第一辆公交，并在这段公交**经过的站点里挑离终点最近的**下车，再骑行到终点。
+         *
+         * 高德方案「步行 → 公交A → 步行 → 公交B → 步行」中，第一段公交的站点序列是
+         * `from + viaStops + to`：换乘站 `to` 不一定是离终点最近的，可能前几站更近。
+         * 所以候选下车站取 `viaStops + to`（不含上车站），按到终点的直线距离升序，
+         * 最多试 [MAX_TRUNCATE_STOPS] 个，第一个骑行距离不超过「骑行最远」的被选中。
+         *
+         * 限制：换乘站**之后**的站点不在本方案数据里，无法参与选择。
+         * 第一段公交已是最后一段时返回空（由常规首末替换处理）。
+         */
+        fun firstTransitThenRide(base: Route): List<Route> {
+            if (!base.hasBus || base.hasMetro) return emptyList()
+            val firstIdx = base.legs.indexOfFirst { it is TransitLeg }
+            if (firstIdx < 0 || firstIdx == base.legs.lastIndex) return emptyList()
+
+            val firstTransit = base.legs[firstIdx] as TransitLeg
+            // 候选：中间站（viaIndex=下标）和原下车站（viaIndex=-1）
+            val candidates = buildList {
+                firstTransit.viaStops.forEachIndexed { i, stop -> add(i to stop) }
+                add(-1 to firstTransit.to)
+            }
+                .sortedBy { (_, stop) -> haversineMeters(stop.location, destination.location) }
+                .take(MAX_TRUNCATE_STOPS)
+
+            for ((viaIndex, stop) in candidates) {
+                val ride = fetchRide(stop.location, destination.location) ?: continue
+                val rideLeg = toRideLeg(
+                    ride,
+                    from = stop.location,
+                    fromName = stop.name.ifEmpty { destination.name },
+                    to = destination.location,
+                    toName = destination.name,
+                ) ?: continue
+
+                val cutTransit = cutTransitAt(firstTransit, viaIndex, stop)
+                val kept = base.legs.subList(0, firstIdx).toList() + cutTransit
+                val removed = base.legs.subList(firstIdx + 1, base.legs.size)
+                val skippedTransitS = (firstTransit.durationS - cutTransit.durationS).coerceAtLeast(0)
+                val skippedTransitM = (firstTransit.distanceM - cutTransit.distanceM).coerceAtLeast(0)
+                val truncated = Route.from(
+                    legs = kept,
+                    durationS = (
+                        base.durationS
+                            - removed.sumOf { it.durationS }
+                            - skippedTransitS
+                        ).coerceAtLeast(0),
+                    distanceM = (
+                        base.distanceM
+                            - removed.sumOf { it.distanceM }
+                            - skippedTransitM
+                        ).coerceAtLeast(0),
+                    // 高德分段没有单段票价，保守保留原方案票价（宁可高估）
+                    fareYuan = base.fareYuan,
+                    nightFlag = base.nightFlag,
+                )
+                val appended = append(truncated, rideLeg)
+                val out = ArrayList<Route>(2)
+                out += appended
+                // 首段步行还很长时，也换成骑行：骑行 → 公交A → 骑行
+                addOppositeRide(appended, Edge.START)?.let(out::add)
+                return out
+            }
+            return emptyList()
+        }
+
+        /**
+         * 把第一段公交在 [viaIndex] 对应的站截断。
+         *
+         * [viaIndex] = -1 表示原下车站，直接返回原段；
+         * 否则新下车站是 `viaStops[viaIndex]`，保留它之前的中间站，
+         * 时长与距离按乘坐站数比例缩放（高德不给分段中间站的耗时）。
+         */
+        private fun cutTransitAt(
+            transit: TransitLeg,
+            viaIndex: Int,
+            stop: Stop,
+        ): TransitLeg {
+            if (viaIndex < 0) return transit
+            val oldStops = transit.stationCount.coerceAtLeast(1)
+            val newStops = viaIndex + 1
+            val ratio = newStops.toDouble() / oldStops
+            return transit.copy(
+                to = stop,
+                viaStops = transit.viaStops.take(viaIndex),
+                viaNum = viaIndex,
+                durationS = (transit.durationS * ratio).toInt().coerceAtLeast(1),
+                distanceM = (transit.distanceM * ratio).toInt().coerceAtLeast(0),
+                alightingExit = null,
+            )
+        }
+
+        /** 0 换乘、含公交段、不含地铁段。 */
+        private fun isPureBusDirect(route: Route): Boolean =
+            route.transfers == 0 && route.hasBus && !route.hasMetro
+
+        /** 站点枚举的搜索半径：直接跟随用户设的「骑行最远」，POI 接口半径上限 50km。 */
+        private val stationSearchRadiusM: Int
+            get() = config.maxRideM.coerceIn(MIN_STATION_SEARCH_M, MAX_AMAP_POI_RADIUS_M)
+
+        /** 站点直线距离上限，与搜索半径一致；实际骑行路径仍由 toRideLeg 的 maxRideM 把关 */
+        private val maxStationDistanceM: Double
+            get() = config.maxRideM.coerceAtMost(MAX_AMAP_POI_RADIUS_M).toDouble()
+
+        /** 周边公交站，按直线距离排序，只留骑行最远范围内的。 */
+        private fun nearbyBusStops(center: LatLng): List<TransitStop> {
+            val result = source.busStopsAround(center, stationSearchRadiusM, STATION_POI_OFFSET)
+            if (result !is AmapResult.Ok) return emptyList()
+            return result.value.asSequence()
+                .filter { it.kind == PoiKind.BUS_STOP }
+                .map { it to haversineMeters(center, it.location) }
+                .filter { (_, d) ->
+                    d >= config.minRideToStationM && d <= maxStationDistanceM
+                }
+                .sortedBy { (_, d) -> d }
+                .take(config.maxBusStopsPerSide)
+                .map { (s, _) -> s }
+                .toList()
+        }
+
+        /**
          * 枚举出的路线只补了一端的骑行，另一端可能还留着长步行。
          * 只有当那一端确实够长（超过替换阈值）时才再发一次骑行请求，避免浪费配额。
          */
@@ -297,15 +535,15 @@ class MixedRoutePlanner(
             return buildVariant(route, setOf(edge))
         }
 
-        /** 周边地铁站（不含出入口），按直线距离排序，只留骑行合理范围内的。 */
-        private fun nearbyStations(center: LatLng): List<MetroStation> {
-            val result = source.metroStationsAround(center, config.stationRadiusM, 15)
+        /** 周边地铁站（不含出入口），按直线距离排序，只留骑行最远范围内的。 */
+        private fun nearbyStations(center: LatLng): List<TransitStop> {
+            val result = source.metroStationsAround(center, stationSearchRadiusM, STATION_POI_OFFSET)
             if (result !is AmapResult.Ok) return emptyList()
             return result.value.asSequence()
                 .filter { !it.isEntrance }
                 .map { it to haversineMeters(center, it.location) }
                 .filter { (_, d) ->
-                    d >= config.minRideToStationM && d <= config.maxRideToStationM
+                    d >= config.minRideToStationM && d <= maxStationDistanceM
                 }
                 .sortedBy { (_, d) -> d }
                 .take(config.maxStationsPerSide)
@@ -322,7 +560,7 @@ class MixedRoutePlanner(
             toName: String,
         ): PathLeg? {
             val raw = rideRoute.legs.filterIsInstance<PathLeg>().firstOrNull() ?: return null
-            if (raw.distanceM > config.maxRideM) return null
+            if (config.maxRideEnabled && raw.distanceM > config.maxRideM) return null
             return raw.copy(
                 kind = LegKind.RIDE,
                 from = Stop.of(fromName, from),
@@ -350,7 +588,7 @@ class MixedRoutePlanner(
                     route.durationS
                         - (if (dropFirst) (first as PathLeg).durationS else 0)
                         + rideLeg.durationS
-                        + config.rideBufferS
+                        + config.effectiveRideBufferS
                     ).coerceAtLeast(0),
                 distanceM = (
                     route.distanceM
@@ -381,7 +619,7 @@ class MixedRoutePlanner(
                     route.durationS
                         - (if (dropLast) (last as PathLeg).durationS else 0)
                         + rideLeg.durationS
-                        + config.rideBufferS
+                        + config.effectiveRideBufferS
                     ).coerceAtLeast(0),
                 distanceM = (
                     route.distanceM
@@ -408,16 +646,22 @@ class MixedRoutePlanner(
                 val isTaxi = edgeLeg is TaxiLeg
                 val replaceable = isWalk || (isTaxi && config.replaceTaxiWithRide)
 
-                // 替换步行时先用步行距离卡阈值，省掉注定失败的请求
-                if (isWalk && edgeLeg.distanceM < config.minWalkToReplaceM) return null
-                // 插入场景用直线距离预判，避免为 <800m 的接驳发请求
-                if (!replaceable && straightM < config.minWalkToReplaceM) return null
+                if (config.minWalkEnabled) {
+                    // 替换步行时先用步行距离卡阈值，省掉注定失败的请求
+                    if (isWalk && edgeLeg.distanceM < config.minWalkToReplaceM) return null
+                    // 插入场景用直线距离预判，避免为 <800m 的接驳发请求
+                    if (!replaceable && straightM < config.minWalkToReplaceM) return null
+                }
 
                 val rideRoute = fetchRide(endpoints.from, endpoints.to) ?: return null
                 val raw = rideRoute.legs.filterIsInstance<PathLeg>().firstOrNull() ?: return null
                 // 打车段不做「值不值得」比较：直接换成骑行。
-                // 距离上限仍由 toRideLeg 里的 maxRideM（用户自设）把关。
-                if (edgeLeg !is TaxiLeg && !isWorthRide(raw, edgeLeg, straightM)) return null
+                // 步行/插入场景由 compareRideEnabled 控制是否比较。
+                if (config.compareRideEnabled && edgeLeg !is TaxiLeg &&
+                    !isWorthRide(raw, edgeLeg, straightM)
+                ) {
+                    return null
+                }
 
                 val rideLeg = toRideLeg(
                     rideRoute,
@@ -549,7 +793,7 @@ class MixedRoutePlanner(
                         - old.durationS
                         - (droppedWalk?.durationS ?: 0)
                         + rideLeg.durationS
-                        + config.rideBufferS
+                        + config.effectiveRideBufferS
                     ).coerceAtLeast(0),
                 distanceM = (
                     route.distanceM
@@ -565,7 +809,7 @@ class MixedRoutePlanner(
         if (edge == Edge.START) legs.add(0, rideLeg) else legs.add(rideLeg)
         return Route.from(
             legs = legs,
-            durationS = route.durationS + rideLeg.durationS + config.rideBufferS,
+            durationS = route.durationS + rideLeg.durationS + config.effectiveRideBufferS,
             distanceM = route.distanceM + rideLeg.distanceM,
             fareYuan = route.fareYuan,
             nightFlag = route.nightFlag,
@@ -583,23 +827,27 @@ class MixedRoutePlanner(
      *   不能用骑行路径距离——实测骑行会绕路（500m 直线绕成 2209m）
      */
     private fun isWorthRide(ride: PathLeg, edgeLeg: Leg?, straightLineM: Double): Boolean {
-        if (ride.distanceM > config.maxRideM) return false
+        if (config.maxRideEnabled && ride.distanceM > config.maxRideM) return false
         val rideSeconds = estimatedRideSeconds(ride.distanceM, ride.durationS, config)
 
         val baselineSeconds: Double = when (edgeLeg) {
             is PathLeg -> {
-                if (edgeLeg.distanceM < config.minWalkToReplaceM) return false
+                if (config.minWalkEnabled && edgeLeg.distanceM < config.minWalkToReplaceM) {
+                    return false
+                }
                 edgeLeg.durationS.toDouble()
             }
             is TaxiLeg -> edgeLeg.durationS +
                 edgeLeg.fareYuan * config.farePenaltySPerYuan +
                 config.taxiWaitS
             else -> {
-                if (straightLineM < config.minWalkToReplaceM) return false
+                if (config.minWalkEnabled && straightLineM < config.minWalkToReplaceM) {
+                    return false
+                }
                 straightLineM / WALK_SPEED_MPS
             }
         }
-        return rideSeconds + config.rideBufferS < baselineSeconds
+        return rideSeconds + config.effectiveRideBufferS < baselineSeconds
     }
 
     companion object {
@@ -609,9 +857,23 @@ class MixedRoutePlanner(
         const val STRATEGY_LEAST_TRANSFER = 2
         /** 纯地铁核心，起终点必须都是 150500 站点 POI，用插入策略 */
         const val STRATEGY_METRO_MAP = 6
+        /** 不乘地铁（公交模式），只返回普通公交/电车方案 */
+        const val STRATEGY_NO_METRO = 5
 
         /** 实测步行速度 4.5 km/h，用于估算「不骑车要走多久」 */
         const val WALK_SPEED_MPS = 1.25
+
+        /** 高德 `v3/place/around` 的 radius 上限（米） */
+        const val MAX_AMAP_POI_RADIUS_M = 50_000
+
+        /** 站点搜索半径的防呆下限（米），避免 maxRideM 设得很小时 radius=0 报错 */
+        private const val MIN_STATION_SEARCH_M = 1_000
+
+        /** 周边站点 POI 一次取够，减少因 offset 太小漏掉站点（文档上限 25） */
+        private const val STATION_POI_OFFSET = 25
+
+        /** 截断第一辆公交时，按直线距离最多尝试几个候选下车站（骑行路径超上限就试下一个） */
+        private const val MAX_TRUNCATE_STOPS = 3
 
         /**
          * 骑行时长估算。
@@ -627,6 +889,8 @@ class MixedRoutePlanner(
             apiDurationS: Int,
             config: PlannerConfig = PlannerConfig(),
         ): Int {
+            // 开关关闭时完全采信高德 API 的 duration（用于调试对比）
+            if (!config.rideSpeedEnabled) return apiDurationS
             val speedMps = config.rideSpeedKmh / 3.6
             if (speedMps <= 0) return apiDurationS
             // 必须四舍五入：15km/h = 4.1666… m/s，1000m 算出来是 239.999…
@@ -647,3 +911,7 @@ class MixedRoutePlanner(
         }
     }
 }
+
+/** 取还车缓冲：开关关掉时按 0 计，其余计算照常。 */
+private val PlannerConfig.effectiveRideBufferS: Int
+    get() = if (rideBufferEnabled) rideBufferS else 0

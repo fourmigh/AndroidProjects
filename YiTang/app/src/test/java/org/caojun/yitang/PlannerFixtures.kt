@@ -7,7 +7,7 @@ import org.caojun.yitang.domain.Place
 import org.caojun.yitang.domain.PlannerConfig
 import org.caojun.yitang.domain.Route
 import org.caojun.yitang.domain.RouteDataSource
-import org.caojun.yitang.domain.MetroStation
+import org.caojun.yitang.domain.TransitStop
 
 /**
  * 假数据源：按 strategy 分发，记录每次调用，骑行结果按起终点 key 查表。
@@ -17,14 +17,16 @@ internal open class FakeRouteDataSource(
     private val byStrategy: Map<Int, List<Route>> = emptyMap(),
     private val rides: Map<String, Route> = emptyMap(),
     private val defaultRide: Route? = null,
-    private val stations: List<MetroStation> = emptyList(),
+    private val stations: List<TransitStop> = emptyList(),
     private val transitOverride: ((Place, Place, Int) -> AmapResult<List<Route>>)? = null,
+    private val busStops: List<TransitStop> = emptyList(),
 ) : RouteDataSource {
 
     val transitCalls = mutableListOf<Int>()
     val rideCallKeys = mutableListOf<String>()
     var transitResult: AmapResult<List<Route>>? = null
     var stationCalls = 0
+    var busStopCalls = 0
 
     override fun transit(
         origin: Place,
@@ -53,9 +55,18 @@ internal open class FakeRouteDataSource(
         center: LatLng,
         radiusM: Int,
         offset: Int,
-    ): AmapResult<List<MetroStation>> {
+    ): AmapResult<List<TransitStop>> {
         stationCalls++
         return AmapResult.ok(stations)
+    }
+
+    override fun busStopsAround(
+        center: LatLng,
+        radiusM: Int,
+        offset: Int,
+    ): AmapResult<List<TransitStop>> {
+        busStopCalls++
+        return AmapResult.ok(busStops)
     }
 }
 
@@ -68,6 +79,13 @@ internal fun realBaseline(): List<Route> =
 
 internal fun realMetroCore(): List<Route> =
     when (val r = org.caojun.yitang.data.TransitParser.parse(fixture("transit_strategy6_metro.json"))) {
+        is AmapResult.Ok -> r.value
+        is AmapResult.Err -> throw AssertionError("fixture 解析失败：${r.info}")
+    }
+
+/** 高德 strategy=5「不乘地铁」的真实响应：普通公交 / 无轨电车。 */
+internal fun realBusBaseline(): List<Route> =
+    when (val r = org.caojun.yitang.data.TransitParser.parse(fixture("transit_strategy5_bus.json"))) {
         is AmapResult.Ok -> r.value
         is AmapResult.Err -> throw AssertionError("fixture 解析失败：${r.info}")
     }
@@ -128,6 +146,7 @@ internal fun transitLeg(
     to: LatLng = LatLng(121.3200, 31.1940),
     entrance: LatLng? = LatLng(121.475884, 31.231844),
     exit: LatLng? = LatLng(121.319772, 31.194152),
+    vehicle: org.caojun.yitang.domain.Vehicle = org.caojun.yitang.domain.Vehicle.METRO,
 ) = org.caojun.yitang.domain.TransitLeg(
     from = org.caojun.yitang.domain.Stop.of("上车站", from),
     to = org.caojun.yitang.domain.Stop.of("下车站", to),
@@ -136,8 +155,8 @@ internal fun transitLeg(
     polyline = listOf(from, to),
     lineId = lineId,
     lineName = lineName,
-    lineType = "地铁线路",
-    vehicle = org.caojun.yitang.domain.Vehicle.METRO,
+    lineType = if (vehicle == org.caojun.yitang.domain.Vehicle.METRO) "地铁线路" else "普通公交线路",
+    vehicle = vehicle,
     viaStops = emptyList(),
     viaNum = 3,
     firstTrainTime = "0530",
@@ -155,11 +174,23 @@ internal fun metroStation(
     id: String,
     name: String,
     location: LatLng,
-) = org.caojun.yitang.domain.MetroStation(
+) = org.caojun.yitang.domain.TransitStop(
     id = id,
     name = name,
     location = location,
     kind = org.caojun.yitang.domain.PoiKind.STATION,
+)
+
+/** 公交站 POI（150700），用于公交站枚举测试。 */
+internal fun busStop(
+    id: String,
+    name: String,
+    location: LatLng,
+) = org.caojun.yitang.domain.TransitStop(
+    id = id,
+    name = name,
+    location = location,
+    kind = org.caojun.yitang.domain.PoiKind.BUS_STOP,
 )
 
 /**
@@ -176,17 +207,25 @@ internal fun threeLegRoute(
     entrance: LatLng? = LatLng(121.475884, 31.231844),
     exit: LatLng? = LatLng(121.319772, 31.194152),
     lineId: String = "L1",
+    vehicle: org.caojun.yitang.domain.Vehicle = org.caojun.yitang.domain.Vehicle.METRO,
 ): Route {
     val o = SH_ORIGIN.location
     val d = SH_DEST.location
     val mid1 = LatLng(121.4700, 31.2300)
     val mid2 = LatLng(121.3200, 31.1940)
+    val isBus = vehicle != org.caojun.yitang.domain.Vehicle.METRO
     return Route.from(
         legs = listOf(
             walkLeg(firstWalkM, firstWalkS, o, mid1),
             transitLeg(
-                lineId = lineId, durationS = transitS,
-                from = mid1, to = mid2, entrance = entrance, exit = exit,
+                lineId = lineId,
+                lineName = if (isBus) "18路" else "地铁1号线",
+                durationS = transitS,
+                from = mid1,
+                to = mid2,
+                entrance = if (isBus) null else entrance,
+                exit = if (isBus) null else exit,
+                vehicle = vehicle,
             ),
             walkLeg(lastWalkM, lastWalkS, mid2, d),
         ),

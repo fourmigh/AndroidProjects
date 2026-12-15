@@ -2,7 +2,7 @@ package org.caojun.yitang.data
 
 import org.caojun.yitang.domain.AmapResult
 import org.caojun.yitang.domain.LatLng
-import org.caojun.yitang.domain.MetroStation
+import org.caojun.yitang.domain.TransitStop
 import org.caojun.yitang.domain.Place
 import org.caojun.yitang.domain.Route
 import org.caojun.yitang.domain.RouteDataSource
@@ -50,7 +50,17 @@ class AmapRouteDataSource(
         center: LatLng,
         radiusM: Int,
         offset: Int,
-    ): AmapResult<List<MetroStation>> = api.metroStationsAround(
+    ): AmapResult<List<TransitStop>> = api.metroStationsAround(
+        location = center.toAmap(),
+        radiusM = radiusM,
+        offset = offset,
+    )
+
+    override fun busStopsAround(
+        center: LatLng,
+        radiusM: Int,
+        offset: Int,
+    ): AmapResult<List<TransitStop>> = api.busStopsAround(
         location = center.toAmap(),
         radiusM = radiusM,
         offset = offset,

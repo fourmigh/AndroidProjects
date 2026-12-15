@@ -187,6 +187,9 @@ data class Route(
 
     val hasMetro: Boolean get() = legs.any { it is TransitLeg && it.isMetro }
 
+    /** 是否含非地铁的公共交通段（公交 / 电车 / BRT）。 */
+    val hasBus: Boolean get() = legs.any { it is TransitLeg && it.vehicle != Vehicle.METRO }
+
     val hasTrain: Boolean get() = legs.any { it is TrainLeg }
 
     companion object {
@@ -208,12 +211,12 @@ data class Route(
     }
 }
 
-/** 地铁站或其出入口（POI typecode 150500 / 150501）。 */
-data class MetroStation(
+/** 周边站点：地铁站 / 地铁出入口 / 公交站（POI typecode 150500 / 150501 / 150700）。 */
+data class TransitStop(
     val id: String,
     val name: String,
     val location: LatLng,
-    /** 站点或出入口 */
+    /** 站点类型：地铁站、地铁出入口或公交站 */
     val kind: PoiKind,
     /** 出入口所属站点 id */
     val parentId: String = "",

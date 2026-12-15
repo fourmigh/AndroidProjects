@@ -41,14 +41,24 @@
 
     <!-- 骑行参数 -->
     <string name="ride_title">骑行参数</string>
-    <string name="ride_summary">%1$d 米 / %2$s 公里 / %3$d km/h</string>
+    <string name="ride_summary">%1$s · %2$d 米 / %3$s 公里 / %4$d km/h</string>
+    <string name="ride_mode">方案类型</string>
+    <string name="mode_metro">地铁</string>
+    <string name="mode_bus">公交</string>
+    <string name="toggle_on">开</string>
+    <string name="toggle_off">关</string>
     <string name="ride_min_walk">步行超过</string>
     <string name="ride_max">骑行最远</string>
     <string name="ride_speed">骑行速度</string>
+    <string name="ride_buffer">取还车缓冲</string>
+    <string name="ride_compare">比较是否划算</string>
+    <string name="ride_station_enum">站点枚举</string>
     <string name="ride_restore">恢复默认</string>
     <string name="ride_dialog_min_walk">步行超过（米）</string>
     <string name="ride_dialog_max">骑行最远（公里）</string>
     <string name="ride_dialog_speed">骑行速度（km/h）</string>
+    <string name="ride_dialog_buffer">取还车缓冲（秒）</string>
+    <string name="unit_second">秒</string>
     <string name="ride_invalid_number">请输入数字</string>
     <string name="symbol_expand">▸</string>
     <string name="symbol_collapse">▾</string>

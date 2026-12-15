@@ -17,12 +17,13 @@ transit(O, D)                     高德公交算路，自带首末段步行
 |---|---|
 | 1. 高德 Key 申请与配置自检 | ✅ 两个 Key 已申请并实测通过，字段结构见第六节 |
 | 2. Web API 客户端 + 公交/骑行响应解析 | ✅ 解析层测试全绿，字段结构见第六节 |
-| 3. 混合方案生成、替换规则、评分、去重 | ✅ 149 个测试全绿（含 15 个真实网络集成测试） |
+| 3. 混合方案生成、替换规则、评分、去重 | ✅ 173 个测试全绿（含 16 个真实网络集成测试） |
 | 4. 起终点选择 / 方案列表 / 地图分段渲染 / 骑行参数 | ✅ 已完成，见「阶段 4」 |
 | 5. 分段导航（骑行步行轻量导航 + 地铁乘车引导） | ⬜ 下一步 |
 
 技术栈：Kotlin + Compose，版本与工作区 `QuotaMonitor` 对齐
 （AGP 9.4.1 / Kotlin 2.2.10 / compileSdk 37 / minSdk 26 / Compose BOM 2026.09），
+通用控件复用工作区 `ComposeWidgets`（`:widgets-segmented-widgettheme` 等），
 签名复用 `keystore/shared.p12`，只打包 `arm64-v8a`。
 
 ---
@@ -345,7 +346,9 @@ strategy=6  核心 1950s = 地铁 1950s  → 首末段自己用骑行补
 
 - **请求节流**：两次请求至少间隔 250ms，避免突发触发 `CUQPS_HAS_EXCEEDED_THE_LIMIT`；
 - **QPS 重试**：撞到 `CUQPS` 时等 600ms 重试一次，不让一条基线因为限流整体丢失；
-- **预算上限**：`maxRideCalls = 12`，一次规划最多发这么多骑行请求。
+- **预算上限**：`maxRideCalls = 16`，一次规划最多发这么多骑行请求。
+
+公交模式：1 次 `strategy=5` 算路径基线 + 每侧最多 3 个公交站各 1 次算路（6 次）+ 截断/枚举的骑行请求（有缓存，`maxRideCalls = 16` 封顶）。
 
 ---
 
@@ -357,7 +360,7 @@ strategy=6  核心 1950s = 地铁 1950s  → 首末段自己用骑行补
 app/src/main/java/org/caojun/yitang/
 ├── domain/
 │   ├── Model.kt              Leg/Route/Stop/TransitLeg/TrainLeg/MetroStation + Vehicle 词表
-│   ├── Poi.kt                搜索结果 Poi + 地铁 POI 类型 PoiKind
+│   ├── Poi.kt                搜索结果 Poi + 站点类型 PoiKind（地铁站/出入口/公交站）
 │   └── AmapResult.kt         Ok/Err 归一化 + AmapErrorKind 分类
 └── data/
     ├── AmapApi.kt           5 个接口的 URL 拼装 + HttpTransport 抽象 + 节流/QPS 重试
@@ -365,16 +368,16 @@ app/src/main/java/org/caojun/yitang/
     ├── Geo.kt               polyline 解析，兼容对象/裸字符串/空格分隔
     ├── TransitParser.kt     公交/地铁/火车/打车分段
     ├── PathParser.kt        骑行 + 步行
-    └── PoiParser.kt         地铁站 150500 / 出入口 150501
+    └── PoiParser.kt         地铁站 150500 / 出入口 150501 / 公交站 150700
 app/src/test/java/org/caojun/yitang/
 ├── Fixtures.kt              读取 test/resources 下的真实响应
 ├── TransitParserTest.kt     16 个
-├── AmapApiTest.kt           11 个（假 transport，不走网络）
+├── AmapApiTest.kt           12 个（假 transport，不走网络）
 ├── PathParserTest.kt        7 个
-├── PoiParserTest.kt         12 个
+├── PoiParserTest.kt         13 个
 ├── VehicleTest.kt           5 个（type 词表与优先级）
 ├── AmapErrorKindTest.kt     5 个（错误码分类）
-└── AmapIntegrationTest.kt   6 个（真实网络）
+└── AmapIntegrationTest.kt   7 个（真实网络）
 app/src/test/resources/      7 份上海真实响应 fixture（strategy 0/5/6、跨城火车、骑行、步行、地铁站 POI）
 ```
 
@@ -392,7 +395,7 @@ app/src/test/resources/      7 份上海真实响应 fixture（strategy 0/5/6、
 
 ```powershell
 cd YiTang
-.\gradlew.bat :app:testDebugUnitTest                    # 解析层 46 个离线单测 + 6 个集成测试
+.\gradlew.bat :app:testDebugUnitTest                    # 解析层 58 个离线单测 + 7 个集成测试
 .\gradlew.bat :app:testDebugUnitTest --tests "*ParserTest"   # 只跑离线单测，不耗配额
 ```
 
@@ -413,23 +416,28 @@ app/src/main/java/org/caojun/yitang/
     └── RideSettingsStore.kt   SharedPreferences 持久化
 app/src/test/java/org/caojun/yitang/
 ├── PlannerFixtures.kt         假数据源 + 合成路线构造器
-├── MixedRoutePlannerTest.kt   38 个
+├── MixedRoutePlannerTest.kt   56 个
 ├── ScorerTest.kt              22 个
-├── RideSettingsTest.kt        5 个
+├── RideSettingsTest.kt        8 个
 ├── JiuhuaBaselineTest.kt      3 个
 └── PlannerIntegrationTest.kt  9 个（真实网络）
 ```
 
-### 三种基线 + 一条决策树
+### 四种基线 + 方案类型
 
-| 基线 | strategy | 作用 |
-|---|---|---|
-| 推荐 | 0 | 综合最优，首末是**步行段** → 骑行**替换** |
-| **最少换乘** | **2** | 用户明确「不要换乘」，这条负责拿到直达方案 |
-| 地铁图 | 6 | 纯地铁核心，无步行 → 骑行**插入**两端（两端需 150500 `poiId`） |
+| 基线 | strategy | 用在哪 | 作用 |
+|---|---|---|---|
+| 推荐 | 0 | 地铁模式 | 综合最优，首末是**步行段** → 骑行**替换** |
+| **最少换乘** | **2** | 地铁模式 | 用户明确「不要换乘」，这条负责拿到直达方案 |
+| 地铁图 | 6 | 地铁模式 | 纯地铁核心，无步行 → 骑行**插入**两端（两端需 150500 `poiId`） |
+| **不乘地铁** | **5** | 公交模式 | 只要普通公交/电车方案，首末步行同样可换成骑行 |
+
+- **地铁模式**（默认）：请求 0/2（有 POI 时加 6），结果过滤掉「不含地铁的纯公交」方案；混合（地铁+公交）算地铁。没有干净直达时枚举周边地铁站。
+- **公交模式**：请求 `strategy=5`，结果只保留不含地铁的纯公交方案；**无论有没有直达都枚举周边公交站**（见下）。
 
 关键是**没有换乘方案 ≠ 没有直达方案**。`strategy=0` 按综合最优可能只给换乘线，
-所以必须额外请求 `strategy=2`，否则「直达」根本不会出现在候选池里。
+所以必须额外请求 `strategy=2`，否则「直达」根本不会出现在候选列表里。
+公交同理：`strategy=0/2` 各 5 条可能全被地铁占满，必须单独请求 `strategy=5` 才能看到公交方案。
 
 ```
 基线里有「干净直达」（0 换乘且无打车）？
@@ -443,31 +451,80 @@ app/src/test/java/org/caojun/yitang/
 > 「14 号线 + 打车」会把枚举短路掉，导致「4 号线 + 骑行」这类其他线路方案消失。
 
 **站点枚举**是「骑到更合适的地铁站」的唯一途径：光在 `strategy=0` 给定的线路上换步行，
-永远换不出「另一个站 + 直达线」。枚举只在**完全没有直达**时才触发，避免平时多花配额。
+永远换不出「另一个站 + 直达线」。地铁站枚举只在**完全没有直达**时才触发，避免平时多花配额。
+
+**公交站枚举**（`enumerateBusStops`，公交模式专用）思路相同但目标不同：不要求一条直达终点，
+而是「坐一条公交到离终点最近的站再骑行」：
+
+```
+终点侧（每侧最多 3 个公交站，站到终点直线 600m ~ 骑行最远距离，默认 5km）
+  查「起点 → 公交站 Q」strategy=5（不乘地铁），只留 transfers==0 && 含公交 && 无地铁
+    → from = 方案实际下车站点（alightingPoint）
+    → 骑行 from → 终点，append() 删掉末段步行并追加骑行
+起点侧对称：查「公交站 P → 终点」同样条件，骑行 起点 → 上车站点，prepend()
+```
+
+- 没有出入口的概念，骑行落点用公交站中心（`boardingPoint` / `alightingPoint` 自动回退）；
+- **站点枚举范围跟随「骑行最远」（`maxRideM`）**，不再另设 2.5km 固定上限：
+  POI 搜索半径 = `maxRideM`（钳制到 50km，高德接口上限），直线距离过滤也是 `600m ~ maxRideM`；
+  实际骑行路径仍由 `toRideLeg` 的 `maxRideM` 把关（路径比直线长，可能被拒是正常的）；
+  地铁站枚举与公交站枚举共用这一规则；
+- 1 换乘公交会被 `transfers == 0` 过滤掉；
+- 即使基线已有直达也会枚举，因为用户可能正想要「公交到最近站 + 骑行」；
+- 受「站点枚举」开关控制，关掉后不查公交站。
+
+**第一辆公交 + 骑行**（`firstTransitThenRide`，公交模式、优先于公交站枚举）：
+换乘公交基线只坐第一辆公交，**在这段公交经过的站点里挑离终点最近的**下车，再骑行到终点：
+
+```
+原方案：步行 → 公交A（从上车站经 近站/次近站 → 换乘站）→ 步行 → 公交B → 步行
+截断：  步行 → 公交A（到离终点最近的中间站下车）→ 骑行（该站 → 终点）
+```
+
+- 候选下车站 = 第一段公交的 `viaStops + to`（不含上车站），按到终点的直线距离升序，
+  最多试 3 个，第一个骑行距离不超过「骑行最远」的被选中（最近站骑行绕路超限会自动试下一个）；
+- 在中间站下车时，构造新的 `TransitLeg`：`to` 改为该站、`viaStops` 截到它之前、
+  `stationCount` 随之变少，时长/距离按乘坐站数比例缩放（高德不给中间站耗时）；
+- 局限：换乘站**之后**的站点不在该方案数据里，无法参与选择；
+- 不走「步行超过」「比较是否划算」阈值（和地铁站枚举一样直接拼接）；
+- 截断后首段步行 ≥ 阈值时还会生成「骑行 → 公交A → 骑行」；
+- 原换乘方案仍保留，截断方案 `transfers == 0`，会打上 `DIRECT` 标签；
+- 高德分段没有单段票价，截断方案暂保留原票价（偏保守）；
+- 一次公交规划的请求顺序：基线 `strategy=5` → 截断骑行 → 公交站枚举算路与骑行 → 常规首末替换。
 
 每条基线生成 3 个变体（START / END / START+END），加上原样共 4 条候选。
-`plan()` 总是先请求 0 和 2，所以 `transitCalls` 至少是 `[0, 2]`，有 poiId 时是 `[0, 2, 6]`。
+地铁模式请求 0 和 2，所以 `transitCalls` 至少是 `[0, 2]`，有 poiId 时是 `[0, 2, 6]`；
+公交模式请求 `[5]`（不乘地铁），只保留不含地铁的纯公交方案，再叠加公交站枚举的算路。
 
-### 阈值
+### 阈值与调试开关
 
-其中三个参数**用户在首页「骑行参数」卡片里随时改**（默认折叠，`SharedPreferences` 持久化，
-改完要重新点「查路线」才生效）：
+首页「骑行参数」卡片（默认折叠，`SharedPreferences` 持久化，改完要重新点「查路线」才生效），
+控件统一用 `ComposeWidgets` 的胶囊分段选择器（`:widgets-segmented-widgettheme`）：
 
 | 参数 | 默认 | 防呆范围 | 说明 |
 |---|---|---|---|
-| 步行超过（`minWalkToReplaceM`） | 800 米 | 0 ~ 100 km | 步行短于它就保留步行。实测 500m 直线骑行要绕 2209m |
-| 骑行最远（`maxRideM`） | 5.0 公里 | 0.1 ~ 100 km | 骑行接驳上限，也是「打车换骑行」唯一的边界 |
-| 骑行速度（`rideSpeedKmh`） | 15 km/h | 1 ~ 60 | **不采信高德返回的骑行 duration**，见下 |
+| 方案类型（`transportMode`） | 地铁 | 地铁 / 公交 | 二选一。**地铁**：请求 0/2/6 + 地铁站枚举，结果只留含地铁的方案（混合算地铁）；**公交**：请求 strategy=5（不乘地铁）+ 公交站枚举，只留纯公交方案 |
+| 步行超过（`minWalkToReplaceM`） | 800 米 | 0 ~ 100 km | 步行短于它就不换骑行；开关关掉时不拦截 |
+| 骑行最远（`maxRideM`） | 5.0 公里 | 0.1 ~ 100 km | 骑行接驳上限，也是「打车换骑行」唯一的边界；同时决定站点枚举的搜索半径与最远距离；开关关掉时不限制 |
+| 骑行速度（`rideSpeedKmh`） | 15 km/h | 1 ~ 60 | 按此估算骑行时长；开关关掉时改用高德返回的 `duration` |
+| 取还车缓冲（`rideBufferS`） | 180 秒 | 0 ~ 1800 | 时长里计入；开关关掉时按 0 计 |
+| 比较是否划算（`compareRideEnabled`） | 开 | 开 / 关 | 关掉后跳过 `isWorthRide`，首末步行/乘车段无条件换骑行 |
+| 站点枚举（`stationEnumEnabled`） | 开 | 开 / 关 | 关掉后不枚举站点（地铁模式不查周边地铁站，公交模式不查公交站） |
 
+- 每项右侧是两项分段控件「开 / 关」；**关掉只是本次查询不参与该判断**，数值仍保留、可继续修改。
+  调试「为什么没有公交 + 骑行」时：选「公交」，关掉「比较是否划算」和「步行超过」，
+  还有方案说明起终点确实没有公交线，否则就能看到「骑行 + XX路」。
+- 界面里「步行超过」用**米**、「骑行最远」用**公里**（一位小数），内部统一按米存。
+  点数字可直接键入，不用滑块，不设业务上限（只有 100km 的防呆钳制）。
 - **`rideSpeedKmh` 为什么要自己算**：实测高德按 6.6~8 km/h 给骑行时长，
   3~5km 的接驳会算出 40+ 分钟，导致「地铁 + 骑行」永远输给换乘。
   真实城市骑行约 12~15 km/h，统一按用户设定值估算（距离为 0 时才退回 API 值）。
-- 界面里「步行超过」用**米**、「骑行最远」用**公里**（一位小数），内部统一按米存。
-  点数字可直接键入，不再用滑块，也不设业务上限（只有 100km 的防呆钳制）。
 
 其余是算法内部固定值，不暴露给用户：
 
-- **`rideBufferS = 180`**：取还车、找车缓冲，判断「值不值」时加上。
+- **`busAlternatives = 10`**：公交模式「不乘地铁」基线返回条数（文档上限 10），候选多一点便于本地筛 0 换乘。
+- **`maxBusStopsPerSide = 3`**（与 `maxStationsPerSide = 3`）：每侧枚举的最多站点数；范围由 `maxRideM` 决定。
+- **`minRideToStationM = 600`**：站点枚举的直线距离下限，太近不值得骑。
 - **`baseAlternatives = 5`**：**别设太小**。实测「14 号线 + 打车」这种直达方案
   可能排在第 4、5 位，只取 3 条就会漏掉，导致「明明有直达却查不出来」。
   `AlternativeRoute` 是同一个请求的参数，加条数**不增加调用次数**。
@@ -478,10 +535,7 @@ app/src/test/java/org/caojun/yitang/
 - **`excludeTaxiRoutes = true`**：替换之后**仍然含打车的方案直接剔除**，不进结果列表。
   顺序很关键：先替换、后剔除。反过来先把「14 号线 + 打车」整条丢掉，
   「14 号线 + 骑行」这个最优组合也就没了。
-- **`maxRideCalls = 12`**：一次规划最多发几个骑行请求，防配额被打爆。
-- **`stationRadiusM = 2000` / `maxStationsPerSide = 3`**：枚举半径与每侧站数上限。
-- **`minRideToStationM = 600` / `maxRideToStationM = 2500`**：骑到站的直线距离区间，
-  太近不值得骑、太远不现实。
+- **`maxRideCalls = 16`**：一次规划最多发几个骑行请求，防配额被打爆；公交模式有截断与站点枚举两路，给到 16 避免后面的候选被饿死。
 - **替换场景先用步行距离卡阈值**，**插入场景用直线距离预判**，
   两者都在发请求**之前**判断，省掉注定失败的调用。
 
@@ -592,13 +646,13 @@ app/src/test/java/org/caojun/yitang/
 
 ```powershell
 cd YiTang
-.\gradlew.bat :app:testDebugUnitTest                          # 149 个全跑（含 15 个真实网络集成测试）
-.\gradlew.bat :app:testDebugUnitTest -Pskip.integration=true  # 134 个离线单测，不耗配额
+.\gradlew.bat :app:testDebugUnitTest                          # 173 个全跑（含 16 个真实网络集成测试）
+.\gradlew.bat :app:testDebugUnitTest -Pskip.integration=true  # 157 个离线单测，不耗配额
 ```
 
 两个 `*IntegrationTest` 读 `local.properties` 的 `amap.web.key`，
 没 key 时 `assume` 自动跳过；`-Pskip.integration=true` 则由 `app/build.gradle.kts`
-转发成系统属性，测试侧 `Assume.assumeFalse` 直接跳过（结果里显示 skipped=15）。
+转发成系统属性，测试侧 `Assume.assumeFalse` 直接跳过（结果里显示 skipped=16）。
 `--tests` 过滤若报 "No tests found"，先单独跑一次全量让 Gradle 重新编译测试代码。
 
 ## 已完成：阶段 4 — UI
@@ -611,7 +665,7 @@ app/src/main/java/org/caojun/yitang/
 │   ├── RoutesScreen.kt        方案列表：卡片展开单选、全部/只看直达筛选
 │   ├── RouteLegDetails.kt     分段详情（线路、上下车站、出入口、乘几站、首末班、中间站）
 │   ├── RouteVisuals.kt        分段配色 + 时长/距离/标签的资源化格式化
-│   ├── RideSettingsCard.kt    骑行参数：数字输入 + 加减步进 + 恢复默认
+│   ├── RideSettingsCard.kt    骑行参数：方案类型/开关（ComposeWidgets SegmentedControl）+ 数字输入
 │   ├── RouteMapView.kt        地图分段着色（步行灰虚线 / 骑行橙 / 公交红 / 地铁蓝）
 │   ├── MapSection.kt          自检页地图 + 定位
 │   ├── PlanController.kt      状态与编排：搜索、规划、错误文案、参数注入
@@ -630,11 +684,16 @@ app/src/test/java/org/caojun/yitang/
   中间站默认收起，点「中间站 N」再展开。
 - **详情文本**：不推断方向，只显示线路名、上/下车站、出入口、乘坐站数、首末班、票价、时长。
 - **错误提示分流**：`AmapResult.Err.kind`（`AmapErrorKind`）分成 KEY / QUOTA / RATE_LIMIT / NETWORK / MALFORMED / OTHER，各给一句中文提示；QPS 重试与 UI 分支共用同一套判断。
-- **文案全部在 `res/values/strings.xml`**（128 条，按页面分组），代码里不写界面字面量。
+- **文案全部在 `res/values/strings.xml`**（138 条，按页面分组），代码里不写界面字面量。
   唯一保留的中文是 `Vehicle` 枚举的 `aliases`（`地铁`/`轨道`/`公交`…），
   它是高德 `busline.type` 的原始协议值，属于数据判定而不是文案，挪进资源会失效。
-- **骑行参数**：`SharedPreferences` 持久化，默认 800 米 / 5.0 公里 / 15 km/h；
-  改完参数要重新点「查路线」才生效（不做自动重算，省配额）。
+- **骑行参数**：`SharedPreferences` 持久化，默认 地铁 / 800 米 / 5.0 公里 / 15 km/h / 180 秒，
+  所有开关默认开启；改完参数要重新点「查路线」才生效（不做自动重算，省配额）。
+- **控件复用**：`settings.gradle.kts` include 了 `ComposeWidgets` 的 `:widgets-theme`、
+  `:widgets-segmented-common`、`:widgets-segmented-widgettheme`，`MixedTheme` 里包一层 `WidgetTheme`；
+  方案类型（地铁/公交）与每项参数的「开/关」都用胶囊分段选择器 `SegmentedControl`。
+  公交模式请求 strategy=5（不乘地铁），并枚举终点/起点周边公交站（POI 150700）：
+  乘一条 0 换乘公交到离终点最近的站，再骑行到终点（或反向骑行到站再坐公交）。
 
 ## 下一步：阶段 5 — 分段导航
 

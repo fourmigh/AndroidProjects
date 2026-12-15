@@ -110,6 +110,10 @@ dependencies {
     // 3D 地图 + 定位 + 搜索（已包含 so，无需再手动拷 libs）
     implementation(libs.amap.sdk)
 
+    // 工作区通用控件（胶囊分段选择器，见 ComposeWidgets/README.md）
+    implementation(project(":widgets-theme"))
+    implementation(project(":widgets-segmented-widgettheme"))
+
     debugImplementation(libs.compose.tooling)
 
     testImplementation(libs.junit)

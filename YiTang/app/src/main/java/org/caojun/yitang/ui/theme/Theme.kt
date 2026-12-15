@@ -6,6 +6,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import org.caojun.widgets.theme.WidgetTheme
 
 private val LightColors = lightColorScheme(
     primary = Color(0xFF1F6FEB),
@@ -15,6 +16,8 @@ private val LightColors = lightColorScheme(
     surface = Color.White,
     onBackground = Color(0xFF1B1F23),
     onSurface = Color(0xFF1B1F23),
+    surfaceVariant = Color(0xFFE8EBEF),
+    onSurfaceVariant = Color(0xFF5A6570),
 )
 
 private val DarkColors = darkColorScheme(
@@ -25,6 +28,8 @@ private val DarkColors = darkColorScheme(
     surface = Color(0xFF1C2025),
     onBackground = Color(0xFFE6EDF3),
     onSurface = Color(0xFFE6EDF3),
+    surfaceVariant = Color(0xFF2A2F36),
+    onSurfaceVariant = Color(0xFFA9B2BD),
 )
 
 /** 分段配色：步行灰、骑行橙、公交红、地铁蓝（与方案详情页保持一致） */
@@ -43,6 +48,7 @@ fun MixedTheme(
 ) {
     MaterialTheme(
         colorScheme = if (darkTheme) DarkColors else LightColors,
-        content = content,
-    )
+    ) {
+        WidgetTheme { content() }
+    }
 }

@@ -3,7 +3,7 @@ package org.caojun.yitang.data
 import org.caojun.yitang.domain.AmapErrorKind
 import org.caojun.yitang.domain.AmapResult
 import org.caojun.yitang.domain.LegKind
-import org.caojun.yitang.domain.MetroStation
+import org.caojun.yitang.domain.TransitStop
 import org.caojun.yitang.domain.Poi
 import org.caojun.yitang.domain.PoiKind
 import org.caojun.yitang.domain.Route
@@ -128,10 +128,29 @@ class AmapApi(
         location: String,
         radiusM: Int = 1500,
         offset: Int = 15,
-    ): AmapResult<List<MetroStation>> = get(
+    ): AmapResult<List<TransitStop>> = get(
         url("v3/place/around") {
             put("location", location)
             put("types", "${PoiKind.STATION.code}|${PoiKind.ENTRANCE.code}")
+            put("radius", radiusM.toString())
+            put("offset", offset.toString())
+            put("extensions", "base")
+        },
+    ) { PoiParser.parse(it) }
+
+    /**
+     * 周边找公交站（typecode 150700）。
+     *
+     * 实测 `types=150700` 会混入 `150704`（快速公交站）等子类，由 [PoiParser] 按 typecode 只留公交站。
+     */
+    fun busStopsAround(
+        location: String,
+        radiusM: Int = 1200,
+        offset: Int = 15,
+    ): AmapResult<List<TransitStop>> = get(
+        url("v3/place/around") {
+            put("location", location)
+            put("types", PoiKind.BUS_STOP.code)
             put("radius", radiusM.toString())
             put("offset", offset.toString())
             put("extensions", "base")

@@ -1,7 +1,10 @@
 package org.caojun.yitang
 
 import org.caojun.yitang.domain.RideSettings
+import org.caojun.yitang.domain.TransportMode
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RideSettingsTest {
@@ -51,5 +54,53 @@ class RideSettingsTest {
     fun `步行阈值为 0 合法`() {
         val settings = RideSettings(minWalkM = 0).sanitized()
         assertEquals(0, settings.minWalkM)
+    }
+
+    @Test
+    fun `开关默认全开且映射到规划参数`() {
+        val config = RideSettings.DEFAULT.toPlannerConfig()
+        assertTrue(config.minWalkEnabled)
+        assertTrue(config.maxRideEnabled)
+        assertTrue(config.rideSpeedEnabled)
+        assertTrue(config.rideBufferEnabled)
+        assertTrue(config.compareRideEnabled)
+        assertTrue(config.enableStationEnumeration)
+        assertEquals(TransportMode.METRO, config.transportMode)
+        assertEquals(180, config.rideBufferS)
+    }
+
+    @Test
+    fun `关闭的开关与公交模式原样映射`() {
+        val config = RideSettings(
+            rideBufferS = 0,
+            minWalkEnabled = false,
+            maxRideEnabled = false,
+            rideSpeedEnabled = false,
+            rideBufferEnabled = false,
+            compareRideEnabled = false,
+            stationEnumEnabled = false,
+            transportMode = TransportMode.BUS,
+        ).toPlannerConfig()
+        assertFalse(config.minWalkEnabled)
+        assertFalse(config.maxRideEnabled)
+        assertFalse(config.rideSpeedEnabled)
+        assertFalse(config.rideBufferEnabled)
+        assertFalse(config.compareRideEnabled)
+        assertFalse(config.enableStationEnumeration)
+        assertEquals(TransportMode.BUS, config.transportMode)
+        assertEquals(0, config.rideBufferS)
+    }
+
+    @Test
+    fun `缓冲时间越界被钳制`() {
+        assertEquals(
+            RideSettings.MIN_BUFFER_S,
+            RideSettings(rideBufferS = -30).sanitized().rideBufferS,
+        )
+        assertEquals(
+            RideSettings.MAX_BUFFER_S,
+            RideSettings(rideBufferS = 99_999).sanitized().rideBufferS,
+        )
+        assertEquals(180, RideSettings.DEFAULT.rideBufferS)
     }
 }

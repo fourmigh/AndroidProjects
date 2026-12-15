@@ -5,6 +5,7 @@ import org.caojun.yitang.domain.AmapResult
 import org.caojun.yitang.data.AmapApi
 import org.caojun.yitang.domain.LegKind
 import org.caojun.yitang.domain.PathLeg
+import org.caojun.yitang.domain.PoiKind
 import org.caojun.yitang.domain.TransitLeg
 import org.caojun.yitang.domain.Vehicle
 import org.junit.Assert.assertEquals
@@ -164,6 +165,19 @@ class AmapIntegrationTest {
             assertTrue("站点坐标有效", s.location.lng in 100.0..130.0)
         }
         println("  人民广场：${stations.size} 站点 / ${entrances.size} 出入口")
+    }
+
+    @Test
+    fun `公交站搜索只返回 150700`() {
+        val stops = ok(api.busStopsAround("121.4737,31.2304", radiusM = 1500, offset = 15))
+        assertTrue("应有 150700 公交站", stops.isNotEmpty())
+        stops.forEach { s ->
+            assertEquals(PoiKind.BUS_STOP, s.kind)
+            assertTrue("公交站 id 非空", s.id.isNotEmpty())
+            assertTrue("公交站坐标有效", s.location.lng in 100.0..130.0)
+            assertTrue("公交站不算出入口", !s.isEntrance)
+        }
+        println("  人民广场：${stops.size} 个公交站")
     }
 
     @Test
