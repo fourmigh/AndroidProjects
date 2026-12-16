@@ -17,14 +17,27 @@ transit(O, D)                     高德公交算路，自带首末段步行
 |---|---|
 | 1. 高德 Key 申请与配置自检 | ✅ 两个 Key 已申请并实测通过，字段结构见第六节 |
 | 2. Web API 客户端 + 公交/骑行响应解析 | ✅ 解析层测试全绿，字段结构见第六节 |
-| 3. 混合方案生成、替换规则、评分、去重 | ✅ 191 个测试全绿（含 17 个真实网络集成测试） |
+| 3. 混合方案生成、替换规则、评分、去重 | ✅ app 204 个测试全绿（含 17 个真实网络集成测试）+ shared 跨平台测试 12(JVM)/14(JS) |
 | 4. 起终点选择 / 方案列表 / 地图分段渲染 / 骑行参数 | ✅ 已完成，见「阶段 4」 |
 | 5. 分段导航（骑行步行轻量导航 + 地铁乘车引导） | ⬜ 下一步 |
 
 技术栈：Kotlin + Compose，版本与工作区 `QuotaMonitor` 对齐
 （AGP 9.4.1 / Kotlin 2.2.10 / compileSdk 37 / minSdk 26 / Compose BOM 2026.09），
+共享层抽到 KMP 模块 `shared/`（Android/JVM + Kotlin/JS 目标，含纯算法、解析器、缓存编解码与 suspend 网络编排），
 通用控件复用工作区 `ComposeWidgets`（`:widgets-segmented-widgettheme` 等），
 签名复用 `keystore/shared.p12`，只打包 `arm64-v8a`。
+
+- `shared/` 使用 `com.android.kotlin.multiplatform.library` + `org.jetbrains.kotlin.multiplatform`；
+  `commonMain` 包含 `org.caojun.yitang.domain`（模型、`MixedRoutePlanner`、`Scorer`、`RideSettings`/`CacheSettings`、`PlanCache`）
+  与 `org.caojun.yitang.data`（`Json`、`Geo`、各 Parser、`PlanCacheCodec`、`AmapApi`、`AmapRouteDataSource`、`PlanJson`）；
+  网络统一改为 `suspend`，JSON 使用 `kotlinx-serialization-json 1.8.1`；
+- `androidMain` / `jvmMain` 的 `AmapHttpTransport` 用 `HttpURLConnection`（`Dispatchers.IO`），
+  `jsMain` 的 `setHttpTransport` 注入 `url => Promise<string>`，并导出 `@JsExport` 门面；
+- 定位 SDK（`AmapLocationProvider`）、`SharedPreferences` 存储（`*Store`）与 Compose UI 仍在 `app`；
+- `kotlinx-coroutines` 统一 1.10.2（与 Kotlin 2.2.10 的 JS stdlib 对齐；1.11.0 会拉高 stdlib 并触发 JS 编译器内部错误）；
+  `gradle.properties` 设 `kotlin.js.yarn=false`，Node 直接用系统 Node（`shared/build.gradle.kts` 关闭 Node 分发下载）；
+- 验证：`:app:testDebugUnitTest :app:assembleDebug :shared:jvmTest :shared:jsNodeTest`；
+  JS 生产库分发：`:shared:jsNodeProductionLibraryDistribution` → `shared/build/dist/js/productionLibrary/`。
 
 ---
 
@@ -408,24 +421,75 @@ cd YiTang
 ## 已完成：阶段 3 — 混合方案生成
 
 ```
-app/src/main/java/org/caojun/yitang/
+shared/src/commonMain/kotlin/org/caojun/yitang/
 ├── domain/
 │   ├── AmapResult.kt          从 data 移过来：planner 不能反向依赖 data
-│   ├── RoutePlan.kt           Place / RouteDataSource / PlannerConfig / PlanResult / PlanTag
+│   ├── RoutePlan.kt           Place / RouteDataSource（suspend）/ PlannerConfig / PlanResult / PlanTag
 │   ├── RideSettings.kt        用户在首页可调的三项参数（内部按米存）
+│   ├── CacheSettings.kt       缓存开关 / 太近不规划 / 匹配半径
+│   ├── PlanCache.kt           缓存匹配与替换
 │   ├── Scorer.kt              等效时间评分、去重键、打标签
-│   └── MixedRoutePlanner.kt   核心：两条基线 → 替换/插入 → 评分去重
+│   ├── Model.kt / Poi.kt / City.kt
+│   └── MixedRoutePlanner.kt   核心：基线 → 替换/插入 → 评分去重（suspend）
 └── data/
+    ├── Json.kt / Geo.kt       解析工具（kotlinx.serialization / 坐标串）
+    ├── *Parser.kt             公交 / 骑行 / 步行 / POI / 城市响应解析
+    ├── PlanCacheCodec.kt      缓存 JSON 编解码（另含设置/结果 JSON 入口）
+    ├── AmapApi.kt             高德 Web API 客户端（suspend + 协程节流 / QPS 重试）
     ├── AmapRouteDataSource.kt RouteDataSource 的高德实现（适配 Place → 坐标串 + citycode）
-    └── RideSettingsStore.kt   SharedPreferences 持久化
+    └── PlanJson.kt            JSON 进出规划门面（JVM/JS 共用）
+shared/src/androidMain/.../data/AmapHttpTransport.kt  Android 传输（HttpURLConnection）
+shared/src/jvmMain/.../data/AmapHttpTransport.kt      JVM 传输（同实现，供 jvmTest）
+shared/src/jsMain/.../
+├── data/AmapHttpTransportJs.kt   JS 传输：消费 setHttpTransport 注入的 Promise
+└── api/YiTangJsApi.kt            @JsExport 门面：plan / setHttpTransport / 默认设置 / 模式列表
+shared/src/commonTest/...        SharedSmokeTest / SharedCoreTest（JVM 12 个；JS 另含 JsBridgeTest 共 14 个）
+app/src/main/java/org/caojun/yitang/
+├── data/AmapLocationProvider.kt / *Store.kt   定位 SDK 与 SharedPreferences 持久化
+└── ui/ ...                      Compose 界面
 app/src/test/java/org/caojun/yitang/
-├── PlannerFixtures.kt         假数据源 + 合成路线构造器
-├── MixedRoutePlannerTest.kt   59 个
+├── PlannerFixtures.kt         假数据源 + 合成路线构造器（RouteDataSource 为 suspend）
+├── MixedRoutePlannerTest.kt   59 个（测试体包 runBlocking）
 ├── ScorerTest.kt              22 个
 ├── RideSettingsTest.kt        7 个
 ├── JiuhuaBaselineTest.kt      3 个
 └── PlannerIntegrationTest.kt  9 个（真实网络）
 ```
+
+### KMP 共享层与 JS 门面（小程序前置）
+
+- `shared` 让 Android/JVM 与 Kotlin/JS 运行同一份算法、解析与缓存编解码：
+  `:shared:jvmTest`（12 个）与 `:shared:jsNodeTest`（14 个，含 `JsBridgeTest` 验证 Promise 桥接）。
+  `commonTest` 用最小内联 JSON 覆盖 City/Poi/Path/Transit 解析、PlanCacheCodec、
+  `PlanJson` 端到端规划（含骑行替换）；原 `app/src/test` 的 204 个真实 fixture / 集成用例仍跑 JVM。
+- 小程序（或浏览器）侧使用导出模块（`:shared:jsNodeProductionLibraryDistribution`
+  生成到 `shared/build/dist/js/productionLibrary/`，生产编译 JS + 依赖约 1.1 MB）：
+
+  ```js
+  const api = require('./YiTang-shared').org.caojun.yitang.api
+  // 小程序：把 wx.request 适配成 url => Promise<string>
+  api.setHttpTransport((url) => new Promise((resolve, reject) => {
+    wx.request({
+      url, method: 'GET',
+      success: r => resolve(typeof r.data === 'string' ? r.data : JSON.stringify(r.data)),
+      fail: reject,
+    })
+  }))
+  api.plan(JSON.stringify({
+    webKey: '你的 Web 服务 Key',
+    origin: { name: '人民广场', lng: 121.4737, lat: 31.2304, cityCode: '021' },
+    destination: { name: '徐家汇', lng: 121.49, lat: 31.22, cityCode: '021' },
+    settings: { minWalkM: 800, maxRideM: 5000, rideSpeedKmh: 15, transportMode: 'METRO' }
+  })).then(json => JSON.parse(json))
+  // 成功：{ ok: true, result: { routes: [...], baseCount, rideCallCount, ... } }
+  // 失败：{ ok: false, error: '...', info?, infocode?, kind? }
+  ```
+
+  导出函数：`plan(requestJson): Promise<string>`、`setHttpTransport(handler)`、
+  `defaultRideSettingsJson()`、`transportModesJson()`；TypeScript 声明为 `YiTang-shared.d.ts`。
+  `request.settings` 可省略（用默认值），字段对应 `RideSettings`；`result` 与缓存里的 `PlanResult` 同构。
+- **待小程序阶段再做**：`wx.getStorage/wx.setStorage`、定位、地图组件与页面 UI；
+  当前 `app` 的 `*Store` / 定位 / Compose 不进 shared。
 
 ### 四种基线 + 方案类型
 
@@ -652,8 +716,11 @@ app/src/test/java/org/caojun/yitang/
 
 ```powershell
 cd YiTang
-.\gradlew.bat :app:testDebugUnitTest                          # 191 个全跑（含 17 个真实网络集成测试）
-.\gradlew.bat :app:testDebugUnitTest -Pskip.integration=true  # 174 个离线单测，不耗配额
+.\gradlew.bat :app:testDebugUnitTest                          # 204 个全跑（含 17 个真实网络集成测试）
+.\gradlew.bat :app:testDebugUnitTest -Pskip.integration=true  # 187 个离线单测，不耗配额
+.\gradlew.bat :shared:jvmTest                                 # 共享层 JVM 12 个
+.\gradlew.bat :shared:jsNodeTest                              # 共享层 JS/Node 14 个（系统 Node + npm）
+.\gradlew.bat :shared:jsNodeProductionLibraryDistribution     # 生成小程序可用的 JS 包 + d.ts
 ```
 
 两个 `*IntegrationTest` 读 `local.properties` 的 `amap.web.key`，
@@ -681,6 +748,8 @@ app/src/test/java/org/caojun/yitang/
 ├── LegDetailTest.kt           8 个（分段结构：站数、首末班、中间站、票价）
 ├── RouteVisualsTest.kt        5 个（HHMM / 票价 / 交通工具类型）
 └── MapPointTest.kt            8 个（换乘点提取、分段衔接点）
+├── PlanCacheTest.kt           10 个（命中/半径/参数隔离/分组/清空/put 替换/缓存设置）
+└── PlanCacheCodecTest.kt      3 个（缓存 JSON 往返、多条目、损坏容错）
 ```
 
 ### 界面要点
@@ -706,12 +775,23 @@ app/src/test/java/org/caojun/yitang/
   中间站默认收起，点「中间站 N」再展开。
 - **详情文本**：不推断方向，只显示线路名、上/下车站、出入口、乘坐站数、首末班、票价、时长。
 - **错误提示分流**：`AmapResult.Err.kind`（`AmapErrorKind`）分成 KEY / QUOTA / RATE_LIMIT / NETWORK / MALFORMED / OTHER，各给一句中文提示；QPS 重试与 UI 分支共用同一套判断。
-- **文案全部在 `res/values/strings.xml`**（161 条，按页面分组），代码里不写界面字面量。
+- **文案全部在 `res/values/strings.xml`**（190 条，按页面分组），代码里不写界面字面量。
   唯一保留的中文是 `Vehicle` 枚举的 `aliases`（`地铁`/`轨道`/`公交`…），
   它是高德 `busline.type` 的原始协议值，属于数据判定而不是文案，挪进资源会失效。
 - **骑行参数**：`SharedPreferences` 持久化，默认 地铁 / 800 米 / 5.0 公里 / 15 km/h，
   所有开关默认开启；每个控件下方有一行灰色小字，随当前状态与数值说明「开 / 关」的影响；
   改完参数要重新点「查路线」才生效（不做自动重算，省配额）。
+- **骑行参数 / 缓存设置共用组件**：卡片壳、开关、数字行、弹窗与下方小字集中在 `ui/settings/SettingsKit.kt`，
+  骑行参数卡片与缓存设置卡片复用同一套样式。
+- **结果缓存**：标题栏「缓存」进入缓存页（release 也显示）；设置包括启用缓存、太近不规划（默认 500 米）、
+  匹配半径（默认 300 米），每个控件下同样有开/关说明；
+  缓存**永久落盘**（`filesDir/plan_cache.json`，无有效期、无条数上限，只有「清空缓存」会删），
+  条目按当时的 `RideSettings` 隔离：只有起终点分别距缓存 ≤ 匹配半径且参数完全一致才命中；缓存页用一行跑马灯显示当前参数摘要、
+  点开下拉菜单纵向列出所有参数组合并切换查看，点某条缓存进入只读方案页（复用 `RoutesScreen`，不请求高德）；起终点距离小于「太近不规划」时直接提示步行、0 次调用；
+  方案页标题栏小地图左边有刷新图标按钮（像浏览器刷新）：点击先弹二次确认（提示会跳过缓存、消耗接口配额），
+  确认后跳过缓存强制重新请求高德，
+  成功后用新结果替换匹配的旧缓存条目而不是新增重复条目；命中缓存时顶部显示「使用缓存结果」，刷新失败保留旧缓存；
+  只缓存成功结果。
 - **控件复用**：`settings.gradle.kts` include 了 `ComposeWidgets` 的 `:widgets-theme`、
   `:widgets-segmented-common`、`:widgets-segmented-widgettheme`，`MixedTheme` 里包一层 `WidgetTheme`；
   方案类型（地铁 / 公交 / 都查）与每项参数的「开/关」都用胶囊分段选择器 `SegmentedControl`。

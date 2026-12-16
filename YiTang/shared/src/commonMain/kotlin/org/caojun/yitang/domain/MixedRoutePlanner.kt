@@ -1,7 +1,9 @@
 package org.caojun.yitang.domain
 
+import kotlin.math.PI
 import kotlin.math.asin
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -43,7 +45,7 @@ class MixedRoutePlanner(
     /** 首/末边。 */
     private enum class Edge { START, END }
 
-    fun plan(origin: Place, destination: Place): AmapResult<PlanResult> {
+    suspend fun plan(origin: Place, destination: Place): AmapResult<PlanResult> {
         val baseline = ArrayList<Route>()
 
         if (config.transportMode == TransportMode.BUS) {
@@ -239,7 +241,7 @@ class MixedRoutePlanner(
         }
     }
 
-    private fun addVariants(session: Session, base: Route, into: MutableList<Route>) {
+    private suspend fun addVariants(session: Session, base: Route, into: MutableList<Route>) {
         for (edges in candidateEdgeSets(base)) {
             val variant = session.buildVariant(base, edges)
             if (variant != null) {
@@ -277,7 +279,7 @@ class MixedRoutePlanner(
         var skipped = 0
 
         /** 取骑行路线，带缓存与配额上限。返回 null 表示拿不到。 */
-        fun fetchRide(from: LatLng, to: LatLng): Route? {
+        suspend fun fetchRide(from: LatLng, to: LatLng): Route? {
             val key = "${from.toAmap()}>${to.toAmap()}"
             val result = cache[key] ?: run {
                 if (rideCalls >= config.maxRideCalls) return null
@@ -293,7 +295,7 @@ class MixedRoutePlanner(
          * 起点侧和终点侧各最多 [PlannerConfig.maxStationsPerSide] 个站，
          * 每个站先查公交（最少换乘），只保留 0 换乘的方案，再取骑行。
          */
-        fun enumerateStations(): List<Route> {
+        suspend fun enumerateStations(): List<Route> {
             val out = ArrayList<Route>()
 
             for (station in nearbyStations(origin.location)) {
@@ -362,7 +364,7 @@ class MixedRoutePlanner(
          * 用 `strategy=5`（不乘地铁），只保留 `transfers == 0 && hasBus && !hasMetro` 的方案，
          * 所以不会混进地铁或换乘公交。
          */
-        fun enumerateBusStops(): List<Route> {
+        suspend fun enumerateBusStops(): List<Route> {
             val out = ArrayList<Route>()
 
             // 终点侧：公交到离终点最近的站，再骑行到终点
@@ -432,7 +434,7 @@ class MixedRoutePlanner(
          * 限制：换乘站**之后**的站点不在本方案数据里，无法参与选择。
          * 第一段公交已是最后一段时返回空（由常规首末替换处理）。
          */
-        fun firstTransitThenRide(base: Route): List<Route> {
+        suspend fun firstTransitThenRide(base: Route): List<Route> {
             if (!base.hasBus || base.hasMetro) return emptyList()
             val firstIdx = base.legs.indexOfFirst { it is TransitLeg }
             if (firstIdx < 0 || firstIdx == base.legs.lastIndex) return emptyList()
@@ -541,7 +543,7 @@ class MixedRoutePlanner(
             get() = config.maxRideM.coerceAtMost(MAX_AMAP_POI_RADIUS_M).toDouble()
 
         /** 周边公交站，按直线距离排序，只留骑行最远范围内的。 */
-        private fun nearbyBusStops(center: LatLng): List<TransitStop> {
+        private suspend fun nearbyBusStops(center: LatLng): List<TransitStop> {
             val result = source.busStopsAround(center, stationSearchRadiusM, STATION_POI_OFFSET)
             if (result !is AmapResult.Ok) return emptyList()
             return result.value.asSequence()
@@ -560,13 +562,13 @@ class MixedRoutePlanner(
          * 枚举出的路线只补了一端的骑行，另一端可能还留着长步行。
          * 只有当那一端确实够长（超过替换阈值）时才再发一次骑行请求，避免浪费配额。
          */
-        private fun addOppositeRide(route: Route, edge: Edge): Route? {
+        private suspend fun addOppositeRide(route: Route, edge: Edge): Route? {
             if (route.walkDistanceM < config.minWalkToReplaceM) return null
             return buildVariant(route, setOf(edge))
         }
 
         /** 周边地铁站（不含出入口），按直线距离排序，只留骑行最远范围内的。 */
-        private fun nearbyStations(center: LatLng): List<TransitStop> {
+        private suspend fun nearbyStations(center: LatLng): List<TransitStop> {
             val result = source.metroStationsAround(center, stationSearchRadiusM, STATION_POI_OFFSET)
             if (result !is AmapResult.Ok) return emptyList()
             return result.value.asSequence()
@@ -663,7 +665,7 @@ class MixedRoutePlanner(
          * 按指定边生成变体；任一边不满足阈值就整体放弃（返回 null）。
          * 端点从 [base] 算，因为替换/插入都不改动乘车段。
          */
-        fun buildVariant(base: Route, edges: Set<Edge>): Route? {
+        suspend fun buildVariant(base: Route, edges: Set<Edge>): Route? {
             var current = base
             for (edge in edges) {
                 val edgeLeg = edgeLegAt(base, edge)
@@ -880,17 +882,17 @@ class MixedRoutePlanner(
             val speedMps = config.rideSpeedKmh / 3.6
             if (speedMps <= 0) return apiDurationS
             // 必须四舍五入：15km/h = 4.1666… m/s，1000m 算出来是 239.999…
-            val bySpeed = Math.round(distanceM / speedMps).toInt()
+            val bySpeed = (distanceM / speedMps).roundToInt()
             return if (bySpeed > 0) bySpeed else apiDurationS
         }
 
         /** 两点间直线距离（米），用于插入场景的阈值预判。 */
         fun haversineMeters(a: LatLng, b: LatLng): Double {
             val r = 6371000.0
-            val dLat = Math.toRadians(b.lat - a.lat)
-            val dLng = Math.toRadians(b.lng - a.lng)
-            val lat1 = Math.toRadians(a.lat)
-            val lat2 = Math.toRadians(b.lat)
+            val dLat = (b.lat - a.lat) * PI / 180.0
+            val dLng = (b.lng - a.lng) * PI / 180.0
+            val lat1 = a.lat * PI / 180.0
+            val lat2 = b.lat * PI / 180.0
             val h = sin(dLat / 2) * sin(dLat / 2) +
                 cos(lat1) * cos(lat2) * sin(dLng / 2) * sin(dLng / 2)
             return 2 * r * asin(sqrt(h.coerceIn(0.0, 1.0)))

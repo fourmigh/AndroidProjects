@@ -1,5 +1,7 @@
 package org.caojun.yitang
 
+import kotlinx.coroutines.runBlocking
+
 import org.caojun.yitang.data.AmapApi
 import org.caojun.yitang.data.AmapRouteDataSource
 import org.caojun.yitang.domain.AmapErrorKind
@@ -65,14 +67,14 @@ class PlannerIntegrationTest {
         return ""
     }
 
-    private fun plan(config: PlannerConfig = PlannerConfig()) =
+    private suspend fun plan(config: PlannerConfig = PlannerConfig()) =
         when (val r = planner.plan(origin, dest)) {
             is AmapResult.Ok -> r.value
             is AmapResult.Err -> throw AssertionError("规划失败：${r.info} (${r.infocode})")
         }
 
     @Test
-    fun `人民广场到虹桥火车站能产出混合方案`() {
+    fun `人民广场到虹桥火车站能产出混合方案`() = runBlocking<Unit> {
         val result = plan()
 
         assertTrue("应有基线方案", result.baseCount > 0)
@@ -110,7 +112,7 @@ class PlannerIntegrationTest {
     }
 
     @Test
-    fun `方案按时长升序且无重复`() {
+    fun `方案按时长升序且无重复`() = runBlocking<Unit> {
         val result = plan()
         val durations = result.routes.map { it.route.durationS }
         assertEquals("默认按时长升序", durations, durations.sorted())
@@ -120,14 +122,14 @@ class PlannerIntegrationTest {
     }
 
     @Test
-    fun `骑行段的起终点落在合理位置`() {
+    fun `骑行段的起终点落在合理位置`() = runBlocking<Unit> {
         val result = plan()
         val rideRoutes = result.routes.filter { sr ->
             sr.route.legs.any { it.kind == LegKind.RIDE }
         }
         if (rideRoutes.isEmpty()) {
             println("  本次没有生成骑行变体（可能接驳段都不够 800m），跳过断言")
-            return
+            return@runBlocking
         }
 
         val variant = rideRoutes.first().route
@@ -154,7 +156,7 @@ class PlannerIntegrationTest {
     }
 
     @Test
-    fun `乘车段保留上下车站与首末班信息`() {
+    fun `乘车段保留上下车站与首末班信息`() = runBlocking<Unit> {
         val result = plan()
         val legs = result.routes.flatMap { it.route.legs }.filterIsInstance<TransitLeg>()
         assertTrue("应有乘车段", legs.isNotEmpty())
@@ -173,7 +175,7 @@ class PlannerIntegrationTest {
     }
 
     @Test
-    fun `FASTEST标签落在时长最短的方案上`() {
+    fun `FASTEST标签落在时长最短的方案上`() = runBlocking<Unit> {
         val result = plan()
         val fastest = result.routes.filter { PlanTag.FASTEST in it.tags }
         assertTrue("应标出 FASTEST", fastest.isNotEmpty())
@@ -189,7 +191,7 @@ class PlannerIntegrationTest {
     }
 
     @Test
-    fun `必须换乘的线路仍返回结果且不硬塞直达标签`() {
+    fun `必须换乘的线路仍返回结果且不硬塞直达标签`() = runBlocking<Unit> {
         // 实测：上海南站→五角场 用 strategy=0/2 都只有 1 次换乘，没有直达
         val o = Place("上海南站", LatLng(121.4290, 31.1540), "021")
         val d = Place("五角场", LatLng(121.5140, 31.3000), "021")
@@ -218,7 +220,7 @@ class PlannerIntegrationTest {
     }
 
     @Test
-    fun `用户实测线路 大地保险大厦到久华佳苑 应给出直达加骑行`() {
+    fun `用户实测线路 大地保险大厦到久华佳苑 应给出直达加骑行`() = runBlocking<Unit> {
         // 用户实际查询：起点是定位到的昌邑路（大地保险大厦），终点「久华佳苑」
         val o = Place("大地保险大厦", LatLng(121.527060, 31.242828), "021")
         val d = Place("久华佳苑", LatLng(121.420185, 31.269082), "021")
@@ -268,16 +270,16 @@ class PlannerIntegrationTest {
     }
 
     @Test
-    fun `骑行接驳确实改善了等效时间`() {
+    fun `骑行接驳确实改善了等效时间`() = runBlocking<Unit> {
         val result = plan()
         val base = result.routes.firstOrNull { sr ->
             sr.route.legs.none { it.kind == LegKind.RIDE }
-        } ?: return
+        } ?: return@runBlocking
         val variant = result.routes.firstOrNull { sr ->
             sr.route.legs.any { it.kind == LegKind.RIDE }
         } ?: run {
             println("  没有骑行变体，跳过")
-            return
+            return@runBlocking
         }
 
         println("  基线 ${base.route.durationS}s 等效 ${base.equivalentSeconds}s")
@@ -290,7 +292,7 @@ class PlannerIntegrationTest {
     }
 
     @Test
-    fun `配额不足时优雅降级而不是崩溃`() {
+    fun `配额不足时优雅降级而不是崩溃`() = runBlocking<Unit> {
         // 用错误 key 走完整规划链路，验证错误能一路透传
         val badPlanner = MixedRoutePlanner(
             AmapRouteDataSource(AmapApi("INVALID_KEY_FOR_TEST")),

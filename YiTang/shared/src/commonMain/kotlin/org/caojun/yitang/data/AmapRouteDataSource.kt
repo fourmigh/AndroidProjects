@@ -20,7 +20,7 @@ class AmapRouteDataSource(
     private val api: AmapApi,
 ) : RouteDataSource {
 
-    override fun transit(
+    override suspend fun transit(
         origin: Place,
         destination: Place,
         strategy: Int,
@@ -36,7 +36,7 @@ class AmapRouteDataSource(
         destinationPoi = destination.poiId,
     )
 
-    override fun bicycling(
+    override suspend fun bicycling(
         origin: LatLng,
         destination: LatLng,
         alternatives: Int,
@@ -46,7 +46,7 @@ class AmapRouteDataSource(
         alternatives = alternatives,
     )
 
-    override fun metroStationsAround(
+    override suspend fun metroStationsAround(
         center: LatLng,
         radiusM: Int,
         offset: Int,
@@ -56,7 +56,7 @@ class AmapRouteDataSource(
         offset = offset,
     )
 
-    override fun busStopsAround(
+    override suspend fun busStopsAround(
         center: LatLng,
         radiusM: Int,
         offset: Int,

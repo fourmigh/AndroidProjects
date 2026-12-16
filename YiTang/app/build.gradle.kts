@@ -96,6 +96,9 @@ android {
 }
 
 dependencies {
+    // 共享层（算法 / 解析 / 缓存编解码 / suspend 网络编排）：Android 用 Android 目标，JS 目标给小程序
+    implementation(project(":shared"))
+
     implementation(platform(libs.compose.bom))
 
     implementation(libs.androidx.core.ktx)

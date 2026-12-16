@@ -28,7 +28,7 @@ internal open class FakeRouteDataSource(
     var stationCalls = 0
     var busStopCalls = 0
 
-    override fun transit(
+    override suspend fun transit(
         origin: Place,
         destination: Place,
         strategy: Int,
@@ -40,7 +40,7 @@ internal open class FakeRouteDataSource(
         return AmapResult.ok(byStrategy[strategy] ?: emptyList())
     }
 
-    override fun bicycling(
+    override suspend fun bicycling(
         origin: LatLng,
         destination: LatLng,
         alternatives: Int,
@@ -51,7 +51,7 @@ internal open class FakeRouteDataSource(
         return AmapResult.ok(listOf(route))
     }
 
-    override fun metroStationsAround(
+    override suspend fun metroStationsAround(
         center: LatLng,
         radiusM: Int,
         offset: Int,
@@ -60,7 +60,7 @@ internal open class FakeRouteDataSource(
         return AmapResult.ok(stations)
     }
 
-    override fun busStopsAround(
+    override suspend fun busStopsAround(
         center: LatLng,
         radiusM: Int,
         offset: Int,

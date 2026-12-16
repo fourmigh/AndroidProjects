@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -31,6 +32,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -72,9 +74,11 @@ fun RoutesScreen(
     destLabel: String,
     onBack: () -> Unit,
     onRetry: () -> Unit,
+    onRefresh: () -> Unit,
 ) {
     var currentRoute by remember { mutableStateOf<Route?>(null) }
     var fullscreenRoute by remember { mutableStateOf(false) }
+    var confirmRefresh by remember { mutableStateOf(false) }
     val fullscreenDesc = stringResource(R.string.map_fullscreen)
 
     Scaffold(
@@ -87,6 +91,14 @@ fun RoutesScreen(
                 actions = {
                     val route = currentRoute
                     if (state is PlanUiState.Success && route != null) {
+                        // 刷新按钮：跳过缓存重新请求高德（成功后替换旧缓存），先二次确认
+                        IconButton(onClick = { confirmRefresh = true }) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_refresh),
+                                contentDescription = stringResource(R.string.action_refresh),
+                                tint = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
                         // 标题栏右侧小地图：与标题栏等高，点透明热区进入全屏
                         Box(
                             modifier = Modifier
@@ -142,14 +154,16 @@ fun RoutesScreen(
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.error,
                     )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        stringResource(R.string.routes_error_code, state.info),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    Button(onClick = onRetry) { Text(stringResource(R.string.action_retry)) }
+                    if (state.info.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            stringResource(R.string.routes_error_code, state.info),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        Button(onClick = onRetry) { Text(stringResource(R.string.action_retry)) }
+                    }
                 }
                 is PlanUiState.Success -> {
                     if (state.result.routes.isEmpty()) {
@@ -159,6 +173,7 @@ fun RoutesScreen(
                             routes = state.result.routes,
                             originLabel = originLabel,
                             destLabel = destLabel,
+                            fromCache = state.fromCache,
                             onSelectedRouteChange = { currentRoute = it },
                         )
                     }
@@ -178,6 +193,27 @@ fun RoutesScreen(
             }
         }
     }
+
+    if (confirmRefresh) {
+        AlertDialog(
+            onDismissRequest = { confirmRefresh = false },
+            title = { Text(stringResource(R.string.action_refresh)) },
+            text = { Text(stringResource(R.string.refresh_confirm_message)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmRefresh = false
+                    onRefresh()
+                }) {
+                    Text(stringResource(R.string.action_refresh))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmRefresh = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -186,6 +222,7 @@ private fun SuccessContent(
     routes: List<ScoredRoute>,
     originLabel: String,
     destLabel: String,
+    fromCache: Boolean,
     onSelectedRouteChange: (Route?) -> Unit,
 ) {
     val directRoutes = routes.filter { PlanTag.DIRECT in it.tags }
@@ -217,6 +254,14 @@ private fun SuccessContent(
             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
         )
+        if (fromCache) {
+            Text(
+                text = stringResource(R.string.cache_hit_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
+                modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 4.dp),
+            )
+        }
 
         if (transferList.isNotEmpty()) {
             LazyRow(

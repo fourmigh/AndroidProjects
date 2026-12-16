@@ -21,6 +21,8 @@ import com.amap.api.maps.MapsInitializer
 import com.amap.api.services.core.ServiceSettings
 import org.caojun.yitang.data.AmapApi
 import org.caojun.yitang.domain.Place
+import org.caojun.yitang.domain.PlanCacheEntry
+import org.caojun.yitang.ui.CacheScreen
 import org.caojun.yitang.ui.HomeScreen
 import org.caojun.yitang.ui.PlanController
 import org.caojun.yitang.ui.PlanUiState
@@ -32,6 +34,7 @@ import org.caojun.yitang.ui.theme.MixedTheme
 private sealed interface Screen {
     data object Home : Screen
     data object Routes : Screen
+    data object Cache : Screen
     data object Setup : Screen
 }
 
@@ -57,6 +60,7 @@ class MainActivity : ComponentActivity() {
                 var screen by remember { mutableStateOf<Screen>(Screen.Home) }
                 var origin by remember { mutableStateOf<Place?>(null) }
                 var dest by remember { mutableStateOf<Place?>(null) }
+                var cachedView by remember { mutableStateOf<PlanCacheEntry?>(null) }
 
                 val controller = remember {
                     PlanController(
@@ -72,8 +76,19 @@ class MainActivity : ComponentActivity() {
                 val androidKeyConfigured = amapAndroidKey(this).isNotEmpty()
 
                 BackHandler(enabled = screen != Screen.Home) {
-                    if (screen == Screen.Routes) controller.resetPlan()
-                    screen = Screen.Home
+                    when (screen) {
+                        Screen.Routes -> {
+                            if (cachedView != null) {
+                                cachedView = null
+                                screen = Screen.Cache
+                            } else {
+                                controller.resetPlan()
+                                screen = Screen.Home
+                            }
+                        }
+                        Screen.Cache, Screen.Setup -> screen = Screen.Home
+                        Screen.Home -> Unit
+                    }
                 }
 
                 Box(Modifier.fillMaxSize()) {
@@ -96,22 +111,68 @@ class MainActivity : ComponentActivity() {
                                 }
                             },
                             onOpenSetup = { screen = Screen.Setup },
+                            onOpenCache = { screen = Screen.Cache },
                         )
 
-                        Screen.Routes -> RoutesScreen(
-                            state = controller.planState,
-                            originLabel = origin?.name?.ifEmpty { null }
-                                ?: getString(R.string.home_origin),
-                            destLabel = dest?.name?.ifEmpty { null }
-                                ?: getString(R.string.home_dest),
+                        Screen.Routes -> {
+                            val cached = cachedView
+                            if (cached != null) {
+                                RoutesScreen(
+                                    state = PlanUiState.Success(cached.result, fromCache = true),
+                                    originLabel = cached.origin.name.ifEmpty { getString(R.string.home_origin) },
+                                    destLabel = cached.destination.name.ifEmpty { getString(R.string.home_dest) },
+                                    onBack = {
+                                        cachedView = null
+                                        screen = Screen.Cache
+                                    },
+                                    onRetry = {},
+                                    onRefresh = {
+                                        cachedView = null
+                                        controller.plan(
+                                            cached.origin,
+                                            cached.destination,
+                                            forceRefresh = true,
+                                        )
+                                    },
+                                )
+                            } else {
+                                RoutesScreen(
+                                    state = controller.planState,
+                                    originLabel = origin?.name?.ifEmpty { null }
+                                        ?: getString(R.string.home_origin),
+                                    destLabel = dest?.name?.ifEmpty { null }
+                                        ?: getString(R.string.home_dest),
+                                    onBack = {
+                                        controller.resetPlan()
+                                        screen = Screen.Home
+                                    },
+                                    onRetry = {
+                                        val o = origin
+                                        val d = dest
+                                        if (o != null && d != null) {
+                                            controller.plan(o, d, forceRefresh = true)
+                                        }
+                                    },
+                                    onRefresh = {
+                                        val o = origin
+                                        val d = dest
+                                        if (o != null && d != null) {
+                                            controller.plan(o, d, forceRefresh = true)
+                                        }
+                                    },
+                                )
+                            }
+                        }
+
+                        Screen.Cache -> CacheScreen(
+                            controller = controller,
                             onBack = {
-                                controller.resetPlan()
+                                cachedView = null
                                 screen = Screen.Home
                             },
-                            onRetry = {
-                                val o = origin
-                                val d = dest
-                                if (o != null && d != null) controller.plan(o, d)
+                            onOpenEntry = {
+                                cachedView = it
+                                screen = Screen.Routes
                             },
                         )
 

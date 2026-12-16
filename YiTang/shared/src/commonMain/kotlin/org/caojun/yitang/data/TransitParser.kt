@@ -1,5 +1,7 @@
 package org.caojun.yitang.data
 
+import kotlinx.serialization.json.JsonObject
+
 import org.caojun.yitang.domain.AmapResult
 import org.caojun.yitang.domain.Leg
 import org.caojun.yitang.domain.LegKind
@@ -12,7 +14,6 @@ import org.caojun.yitang.domain.TaxiLeg
 import org.caojun.yitang.domain.TrainLeg
 import org.caojun.yitang.domain.TransitLeg
 import org.caojun.yitang.domain.Vehicle
-import org.json.JSONObject
 
 /**
  * `v5/direction/transit/integrated` 响应解析。
@@ -23,10 +24,10 @@ import org.json.JSONObject
  * - 一个 segment 可能同时含 walking + bus，也可能什么都不含（实测有 `{}`）；
  * - `walking.steps[].polyline` 是对象，`buslines[].polyline` 也是对象。
  */
-internal object TransitParser {
+object TransitParser {
 
     fun parse(body: String): AmapResult<List<Route>> {
-        val root = runCatching { JSONObject(body) }.getOrNull()
+        val root = Json.parse(body)
             ?: return AmapResult.err("MALFORMED_BODY", "-1")
         if (!Json.isOk(root)) return AmapResult.err(Json.info(root), Json.infocode(root))
 
@@ -37,7 +38,7 @@ internal object TransitParser {
         return AmapResult.ok(routes)
     }
 
-    private fun parseTransit(transit: JSONObject): Route? {
+    private fun parseTransit(transit: JsonObject): Route? {
         val legs = ArrayList<Leg>()
         Json.each(Json.arr(transit, "segments")) { seg ->
             // 顺序固定：先步行，再乘车（可能一个 segment 里两者都有）
@@ -61,7 +62,7 @@ internal object TransitParser {
     }
 
     /** 步行段：首末接驳与站内换乘。无有效点时返回 null（挡掉 `{}` 空 segment）。 */
-    private fun parseWalking(w: JSONObject?): PathLeg? {
+    private fun parseWalking(w: JsonObject?): PathLeg? {
         if (w == null) return null
         val steps = parseSteps(w)
         val distance = Json.int(w, "distance")
@@ -78,7 +79,7 @@ internal object TransitParser {
         )
     }
 
-    private fun parseBusLine(line: JSONObject): TransitLeg {
+    private fun parseBusLine(line: JsonObject): TransitLeg {
         val dep = Json.obj(line, "departure_stop")
         val arr = Json.obj(line, "arrival_stop")
         val lineType = Json.str(line, "type")
@@ -101,7 +102,7 @@ internal object TransitParser {
         )
     }
 
-    private fun parseRailway(r: JSONObject): TrainLeg {
+    private fun parseRailway(r: JsonObject): TrainLeg {
         val dep = Json.obj(r, "departure_stop")
         val arr = Json.obj(r, "arrival_stop")
         val spaces = ArrayList<org.caojun.yitang.domain.FareSpace>()
@@ -129,7 +130,7 @@ internal object TransitParser {
         )
     }
 
-    private fun parseTaxi(t: JSONObject): TaxiLeg {
+    private fun parseTaxi(t: JsonObject): TaxiLeg {
         val poly = Json.obj(t, "polyline")
         return TaxiLeg(
             from = Stop.of(Json.str(t, "startname"), Geo.point(Json.str(t, "startpoint")) ?: error("taxi without start point")),
@@ -141,7 +142,7 @@ internal object TransitParser {
         )
     }
 
-    private fun parseStop(o: JSONObject?, fallbackName: String): Stop {
+    private fun parseStop(o: JsonObject?, fallbackName: String): Stop {
         if (o == null) return Stop.of(fallbackName, org.caojun.yitang.domain.LatLng(0.0, 0.0))
         return Stop(
             id = Json.str(o, "id"),
@@ -151,14 +152,14 @@ internal object TransitParser {
         )
     }
 
-    private fun parseNamed(o: JSONObject?): NamedLocation? {
+    private fun parseNamed(o: JsonObject?): NamedLocation? {
         if (o == null) return null
         val loc = Geo.point(Json.str(o, "location")) ?: return null
         val name = Json.str(o, "name")
         return if (name.isEmpty()) null else NamedLocation(name, loc)
     }
 
-    private fun parseViaStops(line: JSONObject): List<Stop> {
+    private fun parseViaStops(line: JsonObject): List<Stop> {
         val out = ArrayList<Stop>()
         Json.each(Json.arr(line, "via_stops")) { s ->
             val loc = Geo.point(Json.str(s, "location")) ?: return@each
@@ -168,7 +169,7 @@ internal object TransitParser {
     }
 
     /** 步行段的 steps：polyline 是对象，navi 里有 action。 */
-    private fun parseSteps(w: JSONObject): List<NavStep> {
+    private fun parseSteps(w: JsonObject): List<NavStep> {
         val out = ArrayList<NavStep>()
         Json.each(Json.arr(w, "steps")) { s ->
             val navi = Json.obj(s, "navi")

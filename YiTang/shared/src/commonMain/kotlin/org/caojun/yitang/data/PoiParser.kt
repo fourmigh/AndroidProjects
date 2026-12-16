@@ -1,10 +1,11 @@
 package org.caojun.yitang.data
 
+import kotlinx.serialization.json.JsonObject
+
 import org.caojun.yitang.domain.AmapResult
 import org.caojun.yitang.domain.TransitStop
 import org.caojun.yitang.domain.Poi
 import org.caojun.yitang.domain.PoiKind
-import org.json.JSONObject
 
 /**
  * `v3/place/around` 响应解析（找地铁站与出入口）。
@@ -15,10 +16,10 @@ import org.json.JSONObject
  * - 150500 站点 → strategy=6 地铁图模式的 originpoi/destinationpoi 必须用它
  * - 150501 出入口 → 骑行接驳的落点（比站中心准）
  */
-internal object PoiParser {
+object PoiParser {
 
     fun parse(body: String): AmapResult<List<TransitStop>> {
-        val root = runCatching { JSONObject(body) }.getOrNull()
+        val root = Json.parse(body)
             ?: return AmapResult.err("MALFORMED_BODY", "-1")
         if (!Json.isOk(root)) return AmapResult.err(Json.info(root), Json.infocode(root))
 
@@ -54,7 +55,7 @@ internal object PoiParser {
      * 与 [parse] 的区别：不按 typecode 过滤，什么都收。
      */
     fun parsePlaces(body: String): AmapResult<List<Poi>> {
-        val root = runCatching { JSONObject(body) }.getOrNull()
+        val root = Json.parse(body)
             ?: return AmapResult.err("MALFORMED_BODY", "-1")
         if (!Json.isOk(root)) return AmapResult.err(Json.info(root), Json.infocode(root))
 

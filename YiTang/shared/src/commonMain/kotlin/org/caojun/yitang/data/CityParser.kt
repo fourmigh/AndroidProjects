@@ -1,8 +1,9 @@
 package org.caojun.yitang.data
 
+import kotlinx.serialization.json.JsonObject
+
 import org.caojun.yitang.domain.AmapResult
 import org.caojun.yitang.domain.City
-import org.json.JSONObject
 
 /**
  * 高德 `v3/config/district` 响应解析（手动切换城市时用）。
@@ -12,10 +13,10 @@ import org.json.JSONObject
  * - 直辖市（如 上海市）以省级项返回，也带 citycode `021`；
  * - 省份等没有 citycode 的项过滤掉。
  */
-internal object CityParser {
+object CityParser {
 
     fun parse(body: String): AmapResult<List<City>> {
-        val root = runCatching { JSONObject(body) }.getOrNull()
+        val root = Json.parse(body)
             ?: return AmapResult.err("MALFORMED_BODY", "-1")
         if (!Json.isOk(root)) return AmapResult.err(Json.info(root), Json.infocode(root))
 

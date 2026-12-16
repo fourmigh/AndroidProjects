@@ -79,6 +79,7 @@ fun HomeScreen(
     onDest: (Place?) -> Unit,
     onSubmit: () -> Unit,
     onOpenSetup: () -> Unit,
+    onOpenCache: () -> Unit,
 ) {
     var picker by remember { mutableStateOf<Field?>(null) }
     var cityPicker by remember { mutableStateOf(false) }
@@ -89,6 +90,9 @@ fun HomeScreen(
             TopAppBar(
                 title = { Text(stringResource(R.string.app_name)) },
                 actions = {
+                    TextButton(onClick = onOpenCache) {
+                        Text(stringResource(R.string.home_cache))
+                    }
                     // Key 自检只是开发调试入口，release 包不显示
                     if (BuildConfig.DEBUG) {
                         TextButton(onClick = onOpenSetup) {

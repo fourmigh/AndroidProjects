@@ -22,6 +22,7 @@ dependencyResolutionManagement {
 
 rootProject.name = "YiTang"
 include(":app")
+include(":shared")
 
 // 工作区通用控件库（只引用用到的模块，见 ComposeWidgets/README.md）
 include(":widgets-theme")

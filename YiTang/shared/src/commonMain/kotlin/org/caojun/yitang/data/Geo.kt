@@ -1,5 +1,7 @@
 package org.caojun.yitang.data
 
+import kotlinx.serialization.json.JsonObject
+
 import org.caojun.yitang.domain.LatLng
 
 /**
@@ -47,8 +49,8 @@ internal object Geo {
      * 取 step 的 polyline：先按对象 `{"polyline": "…"}` 取，取不到再按裸字符串取。
      * 步行走第一条，骑行走第二条。
      */
-    fun stepPolyline(step: org.json.JSONObject): List<LatLng> {
-        val nested = step.optJSONObject("polyline")
+    fun stepPolyline(step: JsonObject): List<LatLng> {
+        val nested = Json.obj(step, "polyline")
         if (nested != null) return polyline(Json.str(nested, "polyline"))
         return polyline(Json.str(step, "polyline"))
     }

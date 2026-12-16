@@ -1,5 +1,7 @@
 package org.caojun.yitang
 
+import kotlinx.coroutines.runBlocking
+
 import org.caojun.yitang.domain.AmapErrorKind
 import org.caojun.yitang.domain.AmapResult
 import org.caojun.yitang.domain.LatLng
@@ -26,7 +28,7 @@ import org.junit.Test
  */
 class MixedRoutePlannerTest {
 
-    private fun plan(
+    private suspend fun plan(
         source: FakeRouteDataSource,
         config: PlannerConfig = PlannerConfig(),
         origin: Place = SH_ORIGIN,
@@ -40,7 +42,7 @@ class MixedRoutePlannerTest {
     // ---------- 真实基线 ----------
 
     @Test
-    fun `真实公交基线能生成骑行接驳变体`() {
+    fun `真实公交基线能生成骑行接驳变体`() = runBlocking<Unit> {
         val source = FakeRouteDataSource(
             byStrategy = mapOf(0 to realBaseline()),
             defaultRide = rideRoute(1500, 400),
@@ -65,7 +67,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `真实基线的变体不产生重复方案`() {
+    fun `真实基线的变体不产生重复方案`() = runBlocking<Unit> {
         val source = FakeRouteDataSource(
             byStrategy = mapOf(0 to realBaseline()),
             defaultRide = rideRoute(1500, 400),
@@ -76,7 +78,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `方案按时长升序`() {
+    fun `方案按时长升序`() = runBlocking<Unit> {
         val source = FakeRouteDataSource(
             byStrategy = mapOf(0 to realBaseline()),
             defaultRide = rideRoute(1500, 400),
@@ -88,7 +90,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `真实基线结果都打了标签`() {
+    fun `真实基线结果都打了标签`() = runBlocking<Unit> {
         val source = FakeRouteDataSource(
             byStrategy = mapOf(0 to realBaseline()),
             defaultRide = rideRoute(1500, 400),
@@ -107,7 +109,7 @@ class MixedRoutePlannerTest {
     // ---------- 替换阈值 ----------
 
     @Test
-    fun `首段步行不足800米时一个骑行请求都不发`() {
+    fun `首段步行不足800米时一个骑行请求都不发`() = runBlocking<Unit> {
         val source = FakeRouteDataSource(
             byStrategy = mapOf(0 to listOf(threeLegRoute(firstWalkM = 500, firstWalkS = 400))),
             defaultRide = rideRoute(1500, 400),
@@ -123,7 +125,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `末段步行不足800米时不替换末段`() {
+    fun `末段步行不足800米时不替换末段`() = runBlocking<Unit> {
         // 首段够长、末段只有 100m
         val source = FakeRouteDataSource(
             byStrategy = mapOf(0 to listOf(threeLegRoute(firstWalkM = 1000, firstWalkS = 900))),
@@ -147,7 +149,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `骑行比步行慢时也直接替换`() {
+    fun `骑行比步行慢时也直接替换`() = runBlocking<Unit> {
         // 步行 900s，骑行 4800m ≈ 1152s，比步行慢；不再比较，只要达到阈值就替换
         val source = FakeRouteDataSource(
             byStrategy = mapOf(0 to listOf(threeLegRoute(firstWalkM = 1000, firstWalkS = 900))),
@@ -166,7 +168,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `骑行超过5公里上限时不替换`() {
+    fun `骑行超过5公里上限时不替换`() = runBlocking<Unit> {
         val source = FakeRouteDataSource(
             byStrategy = mapOf(0 to listOf(threeLegRoute(firstWalkM = 1000, firstWalkS = 900))),
             defaultRide = rideRoute(6000, 400),
@@ -179,7 +181,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `替换后总时长按公式重算`() {
+    fun `替换后总时长按公式重算`() = runBlocking<Unit> {
         // threeLegRoute 默认 lastWalkS=80、transitS=1000
         // 基线 900+1000+80 = 1980s；换掉 900s 步行 → 1980-900+360 = 1440（无取还车缓冲）
         // 骑行 1500m 按 15km/h = 360s
@@ -204,7 +206,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `骑行时长按较大值取用`() {
+    fun `骑行时长按较大值取用`() = runBlocking<Unit> {
         // API 说 1500m 只要 60s（≈90km/h，明显不对），按 15km/h 算要 360s → 取 360
         val source = FakeRouteDataSource(
             byStrategy = mapOf(0 to listOf(threeLegRoute(firstWalkM = 1000, firstWalkS = 900))),
@@ -222,7 +224,7 @@ class MixedRoutePlannerTest {
     // ---------- strategy=6 插入 ----------
 
     @Test
-    fun `纯地铁核心在两端插入骑行`() {
+    fun `纯地铁核心在两端插入骑行`() = runBlocking<Unit> {
         val source = FakeRouteDataSource(
             byStrategy = mapOf(6 to listOf(metroCoreRoute(transitS = 1000))),
             defaultRide = rideRoute(1500, 400),
@@ -254,7 +256,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `纯地铁核心两端太近时不发请求`() {
+    fun `纯地铁核心两端太近时不发请求`() = runBlocking<Unit> {
         // 出入口贴着起终点 → 直线距离 <800m，插入没意义
         val source = FakeRouteDataSource(
             byStrategy = mapOf(6 to listOf(metroCoreRoute(
@@ -277,7 +279,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `没有poiId时不请求地铁图模式`() {
+    fun `没有poiId时不请求地铁图模式`() = runBlocking<Unit> {
         val source = FakeRouteDataSource(
             byStrategy = mapOf(0 to listOf(threeLegRoute(firstWalkM = 1000, firstWalkS = 900))),
             defaultRide = rideRoute(1500, 400),
@@ -289,7 +291,7 @@ class MixedRoutePlannerTest {
     // ---------- 站点枚举（无直达时） ----------
 
     @Test
-    fun `没有直达时枚举站点生成骑行加直达`() {
+    fun `没有直达时枚举站点生成骑行加直达`() = runBlocking<Unit> {
         // 起点东侧约 1.1km 的站
         val station = metroStation("S1", "某地铁站", LatLng(121.4857, 31.2304))
         // 从该站到终点是直达（0 换乘）
@@ -335,7 +337,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `已有直达基线时不再枚举站点`() {
+    fun `已有直达基线时不再枚举站点`() = runBlocking<Unit> {
         val station = metroStation("S1", "某地铁站", LatLng(121.4857, 31.2304))
         val source = FakeRouteDataSource(
             // threeLegRoute 是 0 换乘
@@ -352,7 +354,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `枚举不到直达时退化为给换乘基线做骑行替换`() {
+    fun `枚举不到直达时退化为给换乘基线做骑行替换`() = runBlocking<Unit> {
         val source = FakeRouteDataSource(
             byStrategy = mapOf(0 to listOf(
                 transferRoute(firstWalkM = 1000, firstWalkS = 900)
@@ -372,7 +374,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `直达慢太多时不强推直达`() {
+    fun `直达慢太多时不强推直达`() = runBlocking<Unit> {
         // 直达 6000s，换乘 1600s，差距远超 directToleranceS=1200
         val slowDirect = metroCoreRoute(transitS = 6000)
         val fastTransfer = Route.from(
@@ -396,7 +398,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `直达只慢一点时仍优先直达`() {
+    fun `直达只慢一点时仍优先直达`() = runBlocking<Unit> {
         // 直达 2600s（等效 2726），换乘 1560s（等效 2490），差距 236 < 1200 容差
         val direct = metroCoreRoute(transitS = 2600)
         val transfer = Route.from(
@@ -426,7 +428,7 @@ class MixedRoutePlannerTest {
     // ---------- 打车段替换 ----------
 
     @Test
-    fun `末端打车段会被替换成骑行并扣掉车费`() {
+    fun `末端打车段会被替换成骑行并扣掉车费`() = runBlocking<Unit> {
         // 高德实测形态：步行603m → 地铁 → 步行117m → 打车840s/15元
         val base = taxiTailRoute()
         val source = FakeRouteDataSource(
@@ -455,7 +457,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `打车段无条件替换成骑行`() {
+    fun `打车段无条件替换成骑行`() = runBlocking<Unit> {
         // 打车只要 120s/2 元，骑行 1500m 约 360s —— 即使更慢也要换
         val source = FakeRouteDataSource(
             byStrategy = mapOf(0 to listOf(
@@ -478,7 +480,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `默认剔除仍含打车的方案`() {
+    fun `默认剔除仍含打车的方案`() = runBlocking<Unit> {
         val source = FakeRouteDataSource(
             byStrategy = mapOf(0 to listOf(taxiTailRoute())),
             defaultRide = rideRoute(1500, 400),
@@ -501,7 +503,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `关闭打车剔除时保留打车段`() {
+    fun `关闭打车剔除时保留打车段`() = runBlocking<Unit> {
         val source = FakeRouteDataSource(
             byStrategy = mapOf(0 to listOf(taxiTailRoute())),
             defaultRide = rideRoute(1500, 400),
@@ -527,7 +529,7 @@ class MixedRoutePlannerTest {
     // ---------- 枚举拼接：丢掉被替代的站内步行 ----------
 
     @Test
-    fun `终点侧拼接后不残留站内步行`() {
+    fun `终点侧拼接后不残留站内步行`() = runBlocking<Unit> {
         // 终点附近约 1.1km 的站，落在 600~2500m 枚举区间内
         val station = metroStation("D1", "终点附近站", LatLng(121.3300, 31.2000))
         // 公交方案形态：步行(起点→上车) + 地铁 + 步行(下车→站中心)
@@ -566,7 +568,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `起点侧拼接后不残留站内步行`() {
+    fun `起点侧拼接后不残留站内步行`() = runBlocking<Unit> {
         val station = metroStation("O1", "起点附近站", LatLng(121.4857, 31.2304))
         // 公交方案形态：步行(站中心→站台) + 地铁
         val originSide = Route.from(
@@ -603,7 +605,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `替换末段步行时保留中间换乘步行`() {
+    fun `替换末段步行时保留中间换乘步行`() = runBlocking<Unit> {
         // 换乘方案：步行 + 地铁 + 换乘步行 + 地铁 + 末段长步行
         val baseline = Route.from(
             legs = listOf(
@@ -640,7 +642,7 @@ class MixedRoutePlannerTest {
     // ---------- 缓存与配额 ----------
 
     @Test
-    fun `相同起终点的骑行请求只发一次`() {
+    fun `相同起终点的骑行请求只发一次`() = runBlocking<Unit> {
         // 两条基线的上车口相同 → START 变体命中同一缓存
         val entrance = LatLng(121.475884, 31.231844)
         val source = FakeRouteDataSource(
@@ -658,7 +660,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `骑行请求数受上限约束`() {
+    fun `骑行请求数受上限约束`() = runBlocking<Unit> {
         // 两条基线必须用**不同**的上车口，否则骑行 key 相同会命中缓存，
         // 根本走不到配额上限这条分支
         val source = FakeRouteDataSource(
@@ -684,7 +686,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `骑行接口返回空时不生成变体`() {
+    fun `骑行接口返回空时不生成变体`() = runBlocking<Unit> {
         val source = FakeRouteDataSource(
             byStrategy = mapOf(0 to listOf(threeLegRoute(firstWalkM = 1000, firstWalkS = 900))),
             defaultRide = null,  // rides 表也空 → 返回空列表
@@ -697,11 +699,11 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `骑行接口报错时不生成变体也不崩溃`() {
+    fun `骑行接口报错时不生成变体也不崩溃`() = runBlocking<Unit> {
         val source = object : FakeRouteDataSource(
             byStrategy = mapOf(0 to listOf(threeLegRoute(firstWalkM = 1000, firstWalkS = 900))),
         ) {
-            override fun bicycling(
+            override suspend fun bicycling(
                 origin: LatLng, destination: LatLng, alternatives: Int,
             ): AmapResult<List<org.caojun.yitang.domain.Route>> =
                 AmapResult.err("DAILY_QUERY_OVER_LIMIT", "10004")
@@ -714,7 +716,7 @@ class MixedRoutePlannerTest {
     // ---------- 错误与空结果 ----------
 
     @Test
-    fun `公交算路失败时整体失败`() {
+    fun `公交算路失败时整体失败`() = runBlocking<Unit> {
         val source = FakeRouteDataSource()
         source.transitResult = AmapResult.err("INVALID_USER_KEY", "10001")
         val r = plan(source)
@@ -724,7 +726,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `公交无方案时返回空结果`() {
+    fun `公交无方案时返回空结果`() = runBlocking<Unit> {
         val source = FakeRouteDataSource()
         val result = ok(plan(source))
         assertEquals(0, result.baseCount)
@@ -733,7 +735,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `基线为空但地铁图有方案时仍能出结果`() {
+    fun `基线为空但地铁图有方案时仍能出结果`() = runBlocking<Unit> {
         val source = FakeRouteDataSource(
             byStrategy = mapOf(6 to listOf(metroCoreRoute())),
             defaultRide = rideRoute(1500, 400),
@@ -748,7 +750,7 @@ class MixedRoutePlannerTest {
     // ---------- 工具函数 ----------
 
     @Test
-    fun `骑行时长按15km每小时估算`() {
+    fun `骑行时长按15km每小时估算`() = runBlocking<Unit> {
         // 1500m / (15/3.6) = 360s，与 API 给的 400s 无关
         assertEquals(360, MixedRoutePlanner.estimatedRideSeconds(1500, 400))
         // API 异常慢也不采信（高德常按 8km/h 给）
@@ -762,7 +764,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `直线距离计算合理`() {
+    fun `直线距离计算合理`() = runBlocking<Unit> {
         val a = LatLng(121.4737, 31.2304)
         // 同一点
         assertEquals(0.0, MixedRoutePlanner.haversineMeters(a, a), 0.01)
@@ -779,7 +781,7 @@ class MixedRoutePlannerTest {
     // ---------- 分段形态 ----------
 
     @Test
-    fun `骑行段落在正确的边位置`() {
+    fun `骑行段落在正确的边位置`() = runBlocking<Unit> {
         val source = FakeRouteDataSource(
             byStrategy = mapOf(0 to listOf(threeLegRoute(firstWalkM = 1000, firstWalkS = 900))),
             defaultRide = rideRoute(1500, 400),
@@ -801,7 +803,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `骑行终点优先用出入口而非站中心`() {
+    fun `骑行终点优先用出入口而非站中心`() = runBlocking<Unit> {
         val entrance = LatLng(121.475884, 31.231844)
         val stationCenter = LatLng(121.4700, 31.2300)
         val source = FakeRouteDataSource(
@@ -824,7 +826,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `出入口缺失时退回站中心`() {
+    fun `出入口缺失时退回站中心`() = runBlocking<Unit> {
         val stationCenter = LatLng(121.4700, 31.2300)
         val source = FakeRouteDataSource(
             byStrategy = mapOf(0 to listOf(
@@ -844,7 +846,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `topK 限制返回条数`() {
+    fun `topK 限制返回条数`() = runBlocking<Unit> {
         val source = FakeRouteDataSource(
             byStrategy = mapOf(0 to realBaseline()),
             defaultRide = rideRoute(1500, 400),
@@ -858,7 +860,7 @@ class MixedRoutePlannerTest {
     // ---------- 调试开关与方案类型 ----------
 
     @Test
-    fun `关闭步行超过后短步行也换骑行`() {
+    fun `关闭步行超过后短步行也换骑行`() = runBlocking<Unit> {
         // 首段步行 300m：低于 800m 阈值，默认不换骑行
         val base = threeLegRoute(firstWalkM = 300, firstWalkS = 240)
         val source = FakeRouteDataSource(
@@ -889,8 +891,8 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `关闭骑行最远限制后超长接驳也接受`() {
-        fun run(config: PlannerConfig): AmapResult<org.caojun.yitang.domain.PlanResult> {
+    fun `关闭骑行最远限制后超长接驳也接受`() = runBlocking<Unit> {
+        suspend fun run(config: PlannerConfig): AmapResult<org.caojun.yitang.domain.PlanResult> {
             val source = FakeRouteDataSource(
                 byStrategy = mapOf(0 to listOf(threeLegRoute(firstWalkM = 900, firstWalkS = 800))),
                 defaultRide = rideRoute(8000, 1200), // 超过默认 5km
@@ -911,7 +913,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `关闭骑行速度开关时使用 API 返回的时长`() {
+    fun `关闭骑行速度开关时使用 API 返回的时长`() = runBlocking<Unit> {
         // API 返回 400s，与 15km/h 估算的 360s 不同，便于区分
         assertEquals(
             400,
@@ -928,7 +930,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `超过步行阈值就直接换骑行不再比较快慢`() {
+    fun `超过步行阈值就直接换骑行不再比较快慢`() = runBlocking<Unit> {
         // 骑行 API 时长 1200s 比 900m 步行的 800s 还慢，但仍然直接替换（不再比较值不值）
         val source = FakeRouteDataSource(
             byStrategy = mapOf(0 to listOf(threeLegRoute(firstWalkM = 900, firstWalkS = 800))),
@@ -944,7 +946,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `公交模式只请求不乘地铁并产出骑行加公交`() {
+    fun `公交模式只请求不乘地铁并产出骑行加公交`() = runBlocking<Unit> {
         val busBase = threeLegRoute(firstWalkM = 900, firstWalkS = 800, vehicle = Vehicle.BUS)
         val source = FakeRouteDataSource(
             byStrategy = mapOf(
@@ -971,7 +973,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `公交模式用真实不乘地铁 fixture 能产出骑行加公交`() {
+    fun `公交模式用真实不乘地铁 fixture 能产出骑行加公交`() = runBlocking<Unit> {
         val source = FakeRouteDataSource(
             byStrategy = mapOf(5 to realBusBaseline()),
             defaultRide = rideRoute(1500, 400),
@@ -989,7 +991,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `地铁模式过滤纯公交方案`() {
+    fun `地铁模式过滤纯公交方案`() = runBlocking<Unit> {
         val metro = threeLegRoute(firstWalkM = 900, firstWalkS = 800, lineId = "M1")
         val bus = threeLegRoute(
             firstWalkM = 900, firstWalkS = 800, lineId = "B1", vehicle = Vehicle.BUS
@@ -1013,7 +1015,7 @@ class MixedRoutePlannerTest {
     // ---------- 公交站枚举 ----------
 
     @Test
-    fun `公交模式枚举终点周边公交站拼一条公交加骑行`() {
+    fun `公交模式枚举终点周边公交站拼一条公交加骑行`() = runBlocking<Unit> {
         val stopPos = LatLng(121.3300, 31.1950) // 距终点约 1km
         val busRoute = threeLegRoute(
             firstWalkM = 200,
@@ -1052,7 +1054,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `公交站枚举过滤换乘公交`() {
+    fun `公交站枚举过滤换乘公交`() = runBlocking<Unit> {
         val stopPos = LatLng(121.3300, 31.1950)
         val mid1 = LatLng(121.4700, 31.2300)
         val mid2 = LatLng(121.3200, 31.1940)
@@ -1089,7 +1091,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `公交模式已有直达时仍枚举周边公交站`() {
+    fun `公交模式已有直达时仍枚举周边公交站`() = runBlocking<Unit> {
         val stopPos = LatLng(121.3300, 31.1950)
         // 直达公交首末步行都只有 200m，默认阈值下不会换骑行
         val directBus = threeLegRoute(
@@ -1128,7 +1130,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `关闭站点枚举后公交模式不查公交站`() {
+    fun `关闭站点枚举后公交模式不查公交站`() = runBlocking<Unit> {
         val stopPos = LatLng(121.3300, 31.1950)
         val source = FakeRouteDataSource(
             byStrategy = mapOf(5 to listOf(threeLegRoute(firstWalkM = 200, firstWalkS = 160, vehicle = Vehicle.BUS))),
@@ -1149,12 +1151,12 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `站点枚举范围跟随骑行最远而不是固定 2点5 公里`() {
+    fun `站点枚举范围跟随骑行最远而不是固定 2点5 公里`() = runBlocking<Unit> {
         // 距终点约 3.3km 的公交站：旧逻辑 maxRideToStationM=2500 会直接排除
         val farStopPos = LatLng(121.3199, 31.2244)
         val busRoute = threeLegRoute(firstWalkM = 200, firstWalkS = 160, vehicle = Vehicle.BUS)
 
-        fun run(config: PlannerConfig): Pair<AmapResult<org.caojun.yitang.domain.PlanResult>, FakeRouteDataSource> {
+        suspend fun run(config: PlannerConfig): Pair<AmapResult<org.caojun.yitang.domain.PlanResult>, FakeRouteDataSource> {
             val source = FakeRouteDataSource(
                 busStops = listOf(busStop("B1", "远一点的公交站", farStopPos)),
                 defaultRide = rideRoute(1500, 400),
@@ -1223,7 +1225,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `换乘公交截断成第一辆公交加骑行`() {
+    fun `换乘公交截断成第一辆公交加骑行`() = runBlocking<Unit> {
         val firstBusTo = LatLng(121.3300, 31.1950) // 第一辆公交下车站，距终点约 1km
         val transferBus = busTransferRoute(firstWalkM = 300, firstWalkS = 240, firstBusTo = firstBusTo)
         val source = FakeRouteDataSource(
@@ -1255,7 +1257,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `首辆公交下车站骑行超过最远距离时放弃截断`() {
+    fun `首辆公交下车站骑行超过最远距离时放弃截断`() = runBlocking<Unit> {
         val firstBusTo = LatLng(121.3300, 31.1950)
         val transferBus = busTransferRoute(firstWalkM = 300, firstWalkS = 240, firstBusTo = firstBusTo)
         val source = FakeRouteDataSource(
@@ -1274,7 +1276,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `截断后首段步行够长时再生成骑行加公交加骑行`() {
+    fun `截断后首段步行够长时再生成骑行加公交加骑行`() = runBlocking<Unit> {
         val firstBusTo = LatLng(121.3300, 31.1950)
         val transferBus = busTransferRoute(firstWalkM = 900, firstWalkS = 800, firstBusTo = firstBusTo)
         val source = FakeRouteDataSource(
@@ -1292,7 +1294,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `截断请求先于公交站枚举`() {
+    fun `截断请求先于公交站枚举`() = runBlocking<Unit> {
         val firstBusTo = LatLng(121.3300, 31.1950)
         val stopPos = LatLng(121.3400, 31.2000)
         val transferBus = busTransferRoute(firstWalkM = 300, firstWalkS = 240, firstBusTo = firstBusTo)
@@ -1320,7 +1322,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `截断时在第一段公交的中间站里选离终点最近的一站`() {
+    fun `截断时在第一段公交的中间站里选离终点最近的一站`() = runBlocking<Unit> {
         val nearStop = LatLng(121.3200, 31.2000) // 距终点约 620m
         val otherStop = LatLng(121.3210, 31.2050) // 距终点约 1.2km
         val transferStop = LatLng(121.3300, 31.1950) // 距终点约 1km
@@ -1355,7 +1357,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `最近站骑行超限时换下一个候选站`() {
+    fun `最近站骑行超限时换下一个候选站`() = runBlocking<Unit> {
         val nearStop = LatLng(121.3200, 31.2000) // 最近，但骑行 8km 超上限
         val otherStop = LatLng(121.3210, 31.2050)
         val transferStop = LatLng(121.3300, 31.1950) // 第二近
@@ -1395,7 +1397,7 @@ class MixedRoutePlannerTest {
     // ---------- 都查模式 ----------
 
     @Test
-    fun `都查模式同时请求地铁公交并保留两类方案`() {
+    fun `都查模式同时请求地铁公交并保留两类方案`() = runBlocking<Unit> {
         val metro = threeLegRoute(firstWalkM = 900, firstWalkS = 800, lineId = "M1")
         val bus = threeLegRoute(
             firstWalkM = 900, firstWalkS = 800, lineId = "B1", vehicle = Vehicle.BUS
@@ -1418,7 +1420,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `都查模式不乘地铁基线失败不影响地铁结果`() {
+    fun `都查模式不乘地铁基线失败不影响地铁结果`() = runBlocking<Unit> {
         val metro = threeLegRoute(firstWalkM = 900, firstWalkS = 800)
         val source = FakeRouteDataSource(
             defaultRide = rideRoute(1500, 400),
@@ -1440,7 +1442,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `都查模式同时跑公交截断与公交站枚举`() {
+    fun `都查模式同时跑公交截断与公交站枚举`() = runBlocking<Unit> {
         val firstBusTo = LatLng(121.3300, 31.1950)
         val stopPos = LatLng(121.3400, 31.2000)
         val transferBus = busTransferRoute(

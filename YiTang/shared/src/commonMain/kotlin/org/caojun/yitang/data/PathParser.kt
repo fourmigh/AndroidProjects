@@ -1,12 +1,13 @@
 package org.caojun.yitang.data
 
+import kotlinx.serialization.json.JsonObject
+
 import org.caojun.yitang.domain.AmapResult
 import org.caojun.yitang.domain.LegKind
 import org.caojun.yitang.domain.NavStep
 import org.caojun.yitang.domain.PathLeg
 import org.caojun.yitang.domain.Route
 import org.caojun.yitang.domain.Stop
-import org.json.JSONObject
 
 /**
  * `v5/direction/bicycling` 与 `v5/direction/walking` 响应解析。
@@ -22,11 +23,11 @@ import org.json.JSONObject
  * 官方文档写「show_fields=cost 返回 duration」，实测骑行的 cost 是空的，
  * 照文档取 `cost.duration` 会拿到 null。
  */
-internal object PathParser {
+object PathParser {
 
     fun parse(body: String, kind: LegKind): AmapResult<List<Route>> {
         require(kind == LegKind.WALK || kind == LegKind.RIDE) { "kind must be WALK or RIDE, was $kind" }
-        val root = runCatching { JSONObject(body) }.getOrNull()
+        val root = Json.parse(body)
             ?: return AmapResult.err("MALFORMED_BODY", "-1")
         if (!Json.isOk(root)) return AmapResult.err(Json.info(root), Json.infocode(root))
 
@@ -37,7 +38,7 @@ internal object PathParser {
         return AmapResult.ok(routes)
     }
 
-    private fun parsePath(path: JSONObject, kind: LegKind): Route? {
+    private fun parsePath(path: JsonObject, kind: LegKind): Route? {
         val steps = parseSteps(path, kind)
         if (steps.isEmpty()) return null
 
@@ -64,7 +65,7 @@ internal object PathParser {
         )
     }
 
-    private fun parseSteps(path: JSONObject, kind: LegKind): List<NavStep> {
+    private fun parseSteps(path: JsonObject, kind: LegKind): List<NavStep> {
         val out = ArrayList<NavStep>()
         Json.each(Json.arr(path, "steps")) { s ->
             val navi = Json.obj(s, "navi")

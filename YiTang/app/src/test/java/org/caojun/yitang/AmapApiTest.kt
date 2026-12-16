@@ -1,5 +1,7 @@
 package org.caojun.yitang
 
+import kotlinx.coroutines.runBlocking
+
 import org.caojun.yitang.domain.AmapErrorKind
 import org.caojun.yitang.domain.AmapResult
 import org.caojun.yitang.data.AmapApi
@@ -34,7 +36,7 @@ class AmapApiTest {
     }
 
     @Test
-    fun `公交算路 URL 拼装正确`() {
+    fun `公交算路 URL 拼装正确`() = runBlocking<Unit> {
         val (api, urls) = recording(fixture("transit_strategy0_shanghai.json"))
         api.transit(
             origin = "121.4737,31.2304",
@@ -56,7 +58,7 @@ class AmapApiTest {
     }
 
     @Test
-    fun `地铁图模式带上两个 poi id`() {
+    fun `地铁图模式带上两个 poi id`() = runBlocking<Unit> {
         val (api, urls) = recording(fixture("transit_strategy6_metro.json"))
         api.transit(
             origin = "121.475108,31.232687",
@@ -72,7 +74,7 @@ class AmapApiTest {
     }
 
     @Test
-    fun `骑行与步行 URL 指向各自端点`() {
+    fun `骑行与步行 URL 指向各自端点`() = runBlocking<Unit> {
         val (api, urls) = recording(fixture("bicycling.json"))
         api.bicycling("1,2", "3,4")
         assertTrue(urls.single().contains("/v5/direction/bicycling?"))
@@ -83,7 +85,7 @@ class AmapApiTest {
     }
 
     @Test
-    fun `地铁站搜索带上两种 typecode 与足够 offset`() {
+    fun `地铁站搜索带上两种 typecode 与足够 offset`() = runBlocking<Unit> {
         val (api, urls) = recording(fixture("poi_metro_around.json"))
         api.metroStationsAround("121.4737,31.2304", radiusM = 1500, offset = 15)
         val url = urls.single()
@@ -95,7 +97,7 @@ class AmapApiTest {
     }
 
     @Test
-    fun `公交站搜索只带 150700`() {
+    fun `公交站搜索只带 150700`() = runBlocking<Unit> {
         val (api, urls) = recording(fixture("poi_metro_around.json"))
         api.busStopsAround("121.4737,31.2304", radiusM = 1200, offset = 15)
         val url = urls.single()
@@ -106,7 +108,7 @@ class AmapApiTest {
     }
 
     @Test
-    fun `城市搜索走行政区接口`() {
+    fun `城市搜索走行政区接口`() = runBlocking<Unit> {
         val (api, urls) = recording("""{"status":"1","info":"OK","districts":[]}""")
         api.searchCity("苏州")
         val url = urls.single()
@@ -116,7 +118,7 @@ class AmapApiTest {
     }
 
     @Test
-    fun `关键字搜索带 citylimit`() {
+    fun `关键字搜索带 citylimit`() = runBlocking<Unit> {
         val (api, urls) = recording(fixture("poi_metro_around.json"))
         api.searchPoi("人民广场", city = "021")
         val url = urls.single()
@@ -126,7 +128,7 @@ class AmapApiTest {
     }
 
     @Test
-    fun `HTTP 状态码错误与解析异常都归一为 Err`() {
+    fun `HTTP 状态码错误与解析异常都归一为 Err`() = runBlocking<Unit> {
         val netFail = AmapApi("K", HttpTransport { throw IOException("connection refused") }, 0)
         val r = netFail.transit("1,2", "3,4", "021")
         assertTrue(r is AmapResult.Err)
@@ -137,7 +139,7 @@ class AmapApiTest {
     }
 
     @Test
-    fun `透传高德错误码`() {
+    fun `透传高德错误码`() = runBlocking<Unit> {
         val r = api("""{"status":"0","info":"DAILY_QUERY_OVER_LIMIT","infocode":"10004"}""")
             .transit("1,2", "3,4", "021")
         assertTrue(r is AmapResult.Err)
@@ -146,28 +148,28 @@ class AmapApiTest {
     }
 
     @Test
-    fun `key 与参数被正确编码进 URL`() {
+    fun `key 与参数被正确编码进 URL`() = runBlocking<Unit> {
         val (api, urls) = recording(fixture("walking.json"))
         api.walking("1,2", "3,4")
         assertTrue(urls.single().contains("key=K"))
     }
 
     @Test
-    fun `默认 transport 是 HttpURLConnection 实现`() {
+    fun `默认 transport 是 HttpURLConnection 实现`() = runBlocking<Unit> {
         // 确认默认参数不为 null，且类型是 HttpTransport
         val a: HttpTransport = AmapHttpTransport()
         assertTrue(a is AmapHttpTransport)
     }
 
     @Test
-    fun `空响应解析为 Err 而非崩溃`() {
+    fun `空响应解析为 Err 而非崩溃`() = runBlocking<Unit> {
         val r = api("").walking("1,2", "3,4")
         assertTrue(r is AmapResult.Err)
         assertEquals("MALFORMED_BODY", (r as AmapResult.Err).info)
     }
 
     @Test
-    fun `PathParser 拒绝非步行骑行的 kind 时 Api 不会这样调`() {
+    fun `PathParser 拒绝非步行骑行的 kind 时 Api 不会这样调`() = runBlocking<Unit> {
         // 防回归：bicycling/walking 内部写死 kind，不能传错
         val r = api(fixture("bicycling.json")).bicycling("1,2", "3,4")
         assertTrue(r is AmapResult.Ok)

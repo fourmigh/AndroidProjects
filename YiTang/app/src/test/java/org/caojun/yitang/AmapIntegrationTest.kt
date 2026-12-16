@@ -1,5 +1,7 @@
 package org.caojun.yitang
 
+import kotlinx.coroutines.runBlocking
+
 import org.caojun.yitang.domain.AmapErrorKind
 import org.caojun.yitang.domain.AmapResult
 import org.caojun.yitang.data.AmapApi
@@ -59,7 +61,7 @@ class AmapIntegrationTest {
     }
 
     @Test
-    fun `上海人民广场到虹桥火车站的公交方案能解析`() {
+    fun `上海人民广场到虹桥火车站的公交方案能解析`() = runBlocking<Unit> {
         val routes = ok(
             api.transit(
                 origin = "121.4737,31.2304",
@@ -99,7 +101,7 @@ class AmapIntegrationTest {
     }
 
     @Test
-    fun `地铁图模式返回纯地铁核心`() {
+    fun `地铁图模式返回纯地铁核心`() = runBlocking<Unit> {
         val stations = ok(api.metroStationsAround("121.4737,31.2304", radiusM = 1500, offset = 15))
         val src = stations.firstOrNull { !it.isEntrance }
             ?: throw AssertionError("人民广场附近没搜到 150500 站点")
@@ -131,7 +133,7 @@ class AmapIntegrationTest {
     }
 
     @Test
-    fun `骑行与步行接驳能算出轨迹`() {
+    fun `骑行与步行接驳能算出轨迹`() = runBlocking<Unit> {
         val o = "121.4737,31.2304"
         val d = "121.475108,31.232687" // 人民广场地铁站
 
@@ -153,7 +155,7 @@ class AmapIntegrationTest {
     }
 
     @Test
-    fun `地铁站搜索同时拿到站点与出入口`() {
+    fun `地铁站搜索同时拿到站点与出入口`() = runBlocking<Unit> {
         val all = ok(api.metroStationsAround("121.4737,31.2304", radiusM = 1500, offset = 15))
         val stations = all.filter { !it.isEntrance }
         val entrances = all.filter { it.isEntrance }
@@ -168,7 +170,7 @@ class AmapIntegrationTest {
     }
 
     @Test
-    fun `公交站搜索只返回 150700`() {
+    fun `公交站搜索只返回 150700`() = runBlocking<Unit> {
         val stops = ok(api.busStopsAround("121.4737,31.2304", radiusM = 1500, offset = 15))
         assertTrue("应有 150700 公交站", stops.isNotEmpty())
         stops.forEach { s ->
@@ -181,13 +183,13 @@ class AmapIntegrationTest {
     }
 
     @Test
-    fun `行政区查询能查到上海`() {
+    fun `行政区查询能查到上海`() = runBlocking<Unit> {
         val cities = ok(api.searchCity("上海"))
         assertTrue("应能查到上海", cities.any { it.code == "021" })
     }
 
     @Test
-    fun `配额用尽时返回可识别的错误码`() {
+    fun `配额用尽时返回可识别的错误码`() = runBlocking<Unit> {
         // 故意用错 key，验证错误归一化链路（不消耗真实配额）
         val bad = AmapApi("INVALID_KEY_FOR_TEST")
         val r = bad.transit("1,2", "3,4", "021")
@@ -198,7 +200,7 @@ class AmapIntegrationTest {
     }
 
     @Test
-    fun `搜索POI能拿到候选地点`() {
+    fun `搜索POI能拿到候选地点`() = runBlocking<Unit> {
         val results = ok(api.searchPoi("虹桥火车站", city = "021"))
         assertTrue("应搜到结果", results.isNotEmpty())
         results.forEach {

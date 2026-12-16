@@ -16,19 +16,19 @@ data class Place(
  * 单测直接塞假实现即可，不用 mock HTTP。
  */
 interface RouteDataSource {
-    fun transit(
+    suspend fun transit(
         origin: Place,
         destination: Place,
         strategy: Int,
         alternatives: Int,
     ): AmapResult<List<Route>>
 
-    fun bicycling(origin: LatLng, destination: LatLng, alternatives: Int): AmapResult<List<Route>>
+    suspend fun bicycling(origin: LatLng, destination: LatLng, alternatives: Int): AmapResult<List<Route>>
 
-    fun metroStationsAround(center: LatLng, radiusM: Int, offset: Int): AmapResult<List<TransitStop>>
+    suspend fun metroStationsAround(center: LatLng, radiusM: Int, offset: Int): AmapResult<List<TransitStop>>
 
     /** 周边公交站（typecode 150700），公交 + 骑行枚举用 */
-    fun busStopsAround(center: LatLng, radiusM: Int, offset: Int): AmapResult<List<TransitStop>>
+    suspend fun busStopsAround(center: LatLng, radiusM: Int, offset: Int): AmapResult<List<TransitStop>>
 }
 
 /** 方案类型：地铁（含地铁+公交混合）、纯公交（不乘地铁）或两者都查放在一起比较。 */
