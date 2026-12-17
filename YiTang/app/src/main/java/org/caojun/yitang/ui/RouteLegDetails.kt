@@ -180,6 +180,8 @@ fun RouteLegDetails(
     destLabel: String,
     modifier: Modifier = Modifier,
     onShowMap: (MapPoint) -> Unit = {},
+    /** 导出分享图模式：展开所有中间站，隐藏可点击的地图按钮 */
+    exportMode: Boolean = false,
 ) {
     val segments = remember(route, originLabel, destLabel) {
         buildLegSegments(route, originLabel, destLabel)
@@ -191,7 +193,7 @@ fun RouteLegDetails(
                     val label = segments[index - 1].to.ifEmpty { segment.from }
                     if (label.isEmpty()) p else p.copy(name = label)
                 }
-                if (boundary != null) {
+                if (boundary != null && !exportMode) {
                     SegmentDivider(onClick = { onShowMap(boundary) })
                 } else {
                     HorizontalDivider(
@@ -200,7 +202,7 @@ fun RouteLegDetails(
                     )
                 }
             }
-            LegSegmentRow(segment = segment, leg = route.legs[index])
+            LegSegmentRow(segment = segment, leg = route.legs[index], exportMode = exportMode)
         }
     }
 }
@@ -247,9 +249,10 @@ private fun SegmentDivider(onClick: () -> Unit) {
 }
 
 @Composable
-private fun LegSegmentRow(segment: LegSegment, leg: Leg) {
+private fun LegSegmentRow(segment: LegSegment, leg: Leg, exportMode: Boolean = false) {
     val context = LocalContext.current
     var showVia by remember(segment) { mutableStateOf(false) }
+    val viaVisible = exportMode || showVia
 
     val title = when (segment.title) {
         LegTitle.LINE -> segment.lineName
@@ -280,7 +283,7 @@ private fun LegSegmentRow(segment: LegSegment, leg: Leg) {
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
                 )
-                if (segment.viaStops.isNotEmpty()) {
+                if (segment.viaStops.isNotEmpty() && !exportMode) {
                     TextButton(onClick = { showVia = !showVia }) {
                         Text(
                             text = if (showVia) {
@@ -304,7 +307,7 @@ private fun LegSegmentRow(segment: LegSegment, leg: Leg) {
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                 )
             }
-            if (showVia) {
+            if (viaVisible) {
                 Text(
                     text = segment.viaStops.joinToString(context.getString(R.string.list_separator)),
                     style = MaterialTheme.typography.bodySmall,

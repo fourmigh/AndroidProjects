@@ -2,8 +2,10 @@ package org.caojun.yitang.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,7 +50,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -82,6 +88,36 @@ fun RoutesScreen(
     var confirmRefresh by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     val fullscreenDesc = stringResource(R.string.map_fullscreen)
+
+    // 长按路线卡片：离屏渲染完整卡片后调起系统分享
+    val context = LocalContext.current
+    val rootView = LocalView.current
+    val density = LocalDensity.current
+    val haptics = LocalHapticFeedback.current
+    val shareScope = rememberCoroutineScope()
+    var sharing by remember { mutableStateOf(false) }
+    val shareRoute: (ScoredRoute) -> Unit = { scored ->
+        if (!sharing) {
+            val fallbackWidth = with(density) { 240.dp.roundToPx() }
+            val widthPx = if (rootView.width > 0) {
+                (rootView.width - with(density) { 24.dp.roundToPx() }).coerceAtLeast(fallbackWidth)
+            } else {
+                fallbackWidth
+            }
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            sharing = true
+            shareScope.launch {
+                shareRouteCardImage(
+                    context = context,
+                    widthPx = widthPx,
+                    scored = scored,
+                    originLabel = originLabel,
+                    destLabel = destLabel,
+                )
+                sharing = false
+            }
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -187,6 +223,29 @@ fun RoutesScreen(
                             destLabel = destLabel,
                             fromCache = state.fromCache,
                             onSelectedRouteChange = { currentRoute = it },
+                            onShare = shareRoute,
+                        )
+                    }
+                }
+            }
+            if (sharing) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator()
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = stringResource(R.string.share_loading),
+                            style = MaterialTheme.typography.bodyMedium,
                         )
                     }
                 }
@@ -257,6 +316,7 @@ private fun SuccessContent(
     destLabel: String,
     fromCache: Boolean,
     onSelectedRouteChange: (Route?) -> Unit,
+    onShare: (ScoredRoute) -> Unit,
 ) {
     val directRoutes = routes.filter { PlanTag.DIRECT in it.tags }
     val hasDirect = directRoutes.isNotEmpty()
@@ -338,6 +398,10 @@ private fun SuccessContent(
                         }
                     },
                     onShowMap = { fullscreenPoint = it },
+                    onLongClick = {
+                        selectedKey = key
+                        onShare(scored)
+                    },
                 )
             }
         }
@@ -358,6 +422,7 @@ private fun SuccessContent(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun RouteCard(
     scored: ScoredRoute,
@@ -367,11 +432,22 @@ fun RouteCard(
     destLabel: String,
     onClick: () -> Unit,
     onShowMap: (MapPoint) -> Unit = {},
+    onLongClick: (() -> Unit)? = null,
+    /** 导出分享图模式：禁用交互、去掉动画、展开全部详情并隐藏「收起/展开」行 */
+    exportMode: Boolean = false,
 ) {
     val route = scored.route
     val context = LocalContext.current
     Card(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (exportMode) Modifier
+                else Modifier.combinedClickable(
+                    onClick = onClick,
+                    onLongClick = onLongClick,
+                )
+            ),
         colors = CardDefaults.cardColors(
             containerColor = if (selected) {
                 MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
@@ -389,7 +465,7 @@ fun RouteCard(
         Column(
             modifier = Modifier
                 .padding(14.dp)
-                .animateContentSize(),
+                .then(if (exportMode) Modifier else Modifier.animateContentSize()),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -465,17 +541,20 @@ fun RouteCard(
                     originLabel = originLabel,
                     destLabel = destLabel,
                     onShowMap = onShowMap,
+                    exportMode = exportMode,
                 )
             }
 
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                Text(
-                    text = stringResource(
-                        if (expanded) R.string.routes_card_collapse else R.string.routes_card_expand
-                    ),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
+            if (!exportMode) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    Text(
+                        text = stringResource(
+                            if (expanded) R.string.routes_card_collapse else R.string.routes_card_expand
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
         }
     }

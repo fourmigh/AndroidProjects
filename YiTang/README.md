@@ -967,9 +967,13 @@ app/src/test/java/org/caojun/yitang/
   票价左边有一个交通工具文字胶囊（地铁 / 公交 / 地铁+公交 / 火车 / 步行），
   带对应配色与矢量图标；图标是通用地铁/公交图形，不是各地运营方商标。
   中间站默认收起，点「中间站 N」再展开。
+- **长按分享路线卡片**：长按任意卡片（同时设为选中）→ 离屏渲染选中蓝色圆角卡片的**完整长图**
+  （固定展开详情并展开所有中间站，不受屏幕高度限制；隐藏「收起/展开」文字与段间地图按钮）→
+  保存到 `cacheDir/share/route_*.png`，经 `FileProvider`（`res/xml/file_paths.xml`）调起系统分享；
+  生成期间显示 loading 遮罩，失败提示，只保留最新一张分享图。
 - **详情文本**：不推断方向，只显示线路名、上/下车站、出入口、乘坐站数、首末班、票价、时长。
 - **错误提示分流**：`AmapResult.Err.kind`（`AmapErrorKind`）分成 KEY / QUOTA / RATE_LIMIT / NETWORK / MALFORMED / OTHER，各给一句中文提示；QPS 重试与 UI 分支共用同一套判断。
-- **文案全部在 `res/values/strings.xml`**（190 条，按页面分组），代码里不写界面字面量。
+- **文案全部在 `res/values/strings.xml`**（195 条，按页面分组），代码里不写界面字面量。
   唯一保留的中文是 `Vehicle` 枚举的 `aliases`（`地铁`/`轨道`/`公交`…），
   它是高德 `busline.type` 的原始协议值，属于数据判定而不是文案，挪进资源会失效。
 - **骑行参数**：`SharedPreferences` 持久化，默认 地铁 / 800 米 / 5.0 公里 / 15 km/h，

@@ -213,6 +213,11 @@
     <string name="error_plan">规划失败：%1$s</string>
     <string name="error_too_close">起点和终点距离不到 %1$d 米，直接步行即可</string>
 
+    <!-- 路线截图分享 -->
+    <string name="share_loading">正在生成分享图片…</string>
+    <string name="share_capture_failed">生成分享图片失败</string>
+    <string name="share_chooser_title">分享路线</string>
+
     <!-- 隐私弹窗 -->
     <string name="privacy_title">隐私保护提示</string>
     <string name="privacy_message">本应用使用高德开放平台的地图与定位服务。首次启动需要向高德 SDK 告知隐私政策已展示并获得你的同意，否则地图将无法加载。\n\n仅在你发起路线查询和导航时才会获取位置信息。</string>

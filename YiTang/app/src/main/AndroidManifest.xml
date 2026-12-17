@@ -30,6 +30,17 @@
             android:name="com.amap.api.v2.apikey"
             android:value="${amapKey}" />
 
+        <!-- 路线卡片长按截图分享：通过 FileProvider 授权 cache/share 下的 PNG -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
