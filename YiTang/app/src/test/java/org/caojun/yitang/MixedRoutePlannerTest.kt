@@ -365,11 +365,12 @@ class MixedRoutePlannerTest {
         val result = ok(plan(source))
 
         assertEquals("起终点两侧各查一次周边站", 2, source.stationCalls)
-        // 退化路径：换乘基线照样做首末替换
-        assertTrue("应有骑行变体", result.substitutionCount >= 1)
+        // 退化路径：换乘基线照样做首末替换（规划过程不变）
+        assertTrue("替换统计应记录换乘基线的首末替换", result.substitutionCount >= 1)
+        assertTrue("应发出骑行请求", source.rideCallKeys.isNotEmpty())
         assertTrue(
-            "应存在带骑行的方案",
-            result.routes.any { sr -> sr.route.legs.any { it.kind == LegKind.RIDE } },
+            "本地生成的换乘变体不展示",
+            result.routes.none { sr -> sr.route.legs.any { it.kind == LegKind.RIDE } },
         )
     }
 
@@ -605,7 +606,7 @@ class MixedRoutePlannerTest {
     }
 
     @Test
-    fun `替换末段步行时保留中间换乘步行`() = runBlocking<Unit> {
+    fun `换乘基线做末段替换时保留中间换乘步行且最终不展示换乘变体`() = runBlocking<Unit> {
         // 换乘方案：步行 + 地铁 + 换乘步行 + 地铁 + 末段长步行
         val baseline = Route.from(
             legs = listOf(
@@ -626,17 +627,19 @@ class MixedRoutePlannerTest {
         )
 
         val result = ok(plan(source))
-        val variant = result.routes.firstOrNull { sr ->
+        assertTrue("末段长步行应触发骑行替换", result.substitutionCount >= 1)
+        // 本地生成的换乘变体不展示；保留原始基线，且中间换乘步行仍在
+        val original = result.routes.firstOrNull { sr ->
             sr.route.legs.map { it.kind } == listOf(
-                LegKind.WALK, LegKind.TRANSIT, LegKind.WALK, LegKind.TRANSIT, LegKind.RIDE
+                LegKind.WALK, LegKind.TRANSIT, LegKind.WALK, LegKind.TRANSIT, LegKind.WALK
             )
         }
-        assertNotNull("末段步行应被替换成骑行", variant)
+        assertNotNull("应保留原始换乘基线", original)
+        assertEquals("中间换乘步行不应被删", 150, original!!.route.legs[2].distanceM)
         assertTrue(
-            "中间换乘步行不应被删",
-            variant!!.route.legs[2].kind == LegKind.WALK,
+            "本地生成的换乘变体不展示",
+            result.routes.none { sr -> sr.route.legs.any { it.kind == LegKind.RIDE } },
         )
-        assertEquals(150, variant.route.legs[2].distanceM)
     }
 
     // ---------- 缓存与配额 ----------
@@ -1394,6 +1397,227 @@ class MixedRoutePlannerTest {
         )
     }
 
+    // ---------- 地铁换乘截断：坐到最后一段地铁下车站直接骑行到终点 ----------
+
+    private fun metroTransferBusRoute(
+        metroVia: List<org.caojun.yitang.domain.Stop> = emptyList(),
+    ): Route {
+        val metroFrom = LatLng(121.4700, 31.2300)
+        val metroTo = LatLng(121.4350, 31.1850)
+        val metroExit = LatLng(121.4345, 31.1845)
+        val busFrom = LatLng(121.4300, 31.1900)
+        val busTo = LatLng(121.3300, 31.1950) // 距终点约 1km
+        val metro = transitLeg(
+            lineId = "M4",
+            lineName = "地铁4号线",
+            durationS = 1800,
+            from = metroFrom,
+            to = metroTo,
+            entrance = metroFrom,
+            exit = metroExit,
+            vehicle = Vehicle.METRO,
+        ).copy(
+            to = org.caojun.yitang.domain.Stop.of("上海体育馆", metroTo),
+            viaStops = metroVia,
+            viaNum = if (metroVia.isEmpty()) 3 else metroVia.size,
+        )
+        val bus = transitLeg(
+            lineId = "B1",
+            lineName = "某路公交",
+            durationS = 600,
+            from = busFrom,
+            to = busTo,
+            entrance = null,
+            exit = null,
+            vehicle = Vehicle.BUS,
+        )
+        return Route.from(
+            legs = listOf(
+                walkLeg(300, 240, SH_ORIGIN.location, metroFrom),
+                metro,
+                walkLeg(120, 90, metroExit, busFrom),
+                bus,
+                walkLeg(100, 80, busTo, SH_DEST.location),
+            ),
+            durationS = 240 + 1800 + 90 + 600 + 80,
+            distanceM = 300 + 8000 + 120 + 3500 + 100,
+            fareYuan = 5.0,
+            nightFlag = false,
+        )
+    }
+
+    @Test
+    fun `地铁换乘公交截断成地铁下车站直接骑行`() = runBlocking<Unit> {
+        val metroTransfer = metroTransferBusRoute()
+        // 都查模式：地铁、公交各自独立规划，公交侧有 0 换乘直达，地铁侧仍应生成截断方案
+        val busDirect = threeLegRoute(firstWalkM = 200, firstWalkS = 160, vehicle = Vehicle.BUS)
+        val source = FakeRouteDataSource(
+            byStrategy = mapOf(
+                0 to listOf(metroTransfer),
+                2 to listOf(metroTransfer),
+                5 to listOf(busDirect),
+            ),
+            defaultRide = rideRoute(13000, 3200),
+        )
+        val result = ok(
+            plan(
+                source,
+                config = PlannerConfig(
+                    transportMode = TransportMode.ALL,
+                    maxRideM = 15_000,
+                ),
+            )
+        )
+
+        val truncated = result.routes.firstOrNull { sr ->
+            sr.route.hasMetro && !sr.route.hasBus &&
+                sr.route.legs.map { it.kind } == listOf(LegKind.WALK, LegKind.TRANSIT, LegKind.RIDE)
+        }
+        assertNotNull("即使有公交直达，也应生成「地铁 → 骑行」截断方案", truncated)
+        val route = truncated!!.route
+        assertEquals("应只剩一段地铁", 1, route.legs.count { it is TransitLeg })
+        assertEquals(0, route.transfers)
+        assertTrue("应打直达标签", PlanTag.DIRECT in truncated.tags)
+        val ride = route.legs.last() as PathLeg
+        assertEquals("骑行起点应是地铁下车站", "上海体育馆", ride.from.name)
+        assertTrue(
+            "应只请求上海体育馆出口到终点的骑行，实际 ${source.rideCallKeys}",
+            source.rideCallKeys.any { it.startsWith(LatLng(121.4345, 31.1845).toAmap()) },
+        )
+        // 原「地铁 + 公交换乘」基线仍保留
+        assertTrue(result.routes.any { sr -> sr.route.hasMetro && sr.route.hasBus })
+        // 都查时公交侧的结果也要保留，不能被新增的地铁截断挤掉
+        assertTrue(
+            "都查模式纯公交方案不应丢失",
+            result.routes.any { sr -> sr.route.hasBus && !sr.route.hasMetro },
+        )
+    }
+
+    @Test
+    fun `地铁下车站骑行超过最远距离时放弃截断`() = runBlocking<Unit> {
+        val metroTransfer = metroTransferBusRoute()
+        val busDirect = threeLegRoute(firstWalkM = 200, firstWalkS = 160, vehicle = Vehicle.BUS)
+        val metroExit = LatLng(121.4345, 31.1845)
+        val source = FakeRouteDataSource(
+            byStrategy = mapOf(0 to listOf(metroTransfer), 5 to listOf(busDirect)),
+            rides = mapOf(
+                "${metroExit.toAmap()}>${SH_DEST.location.toAmap()}" to rideRoute(16000, 4000),
+            ),
+        )
+        val result = ok(
+            plan(
+                source,
+                config = PlannerConfig(
+                    transportMode = TransportMode.ALL,
+                    maxRideM = 15_000,
+                ),
+            )
+        )
+
+        assertTrue(
+            "骑行超过上限时不应生成地铁截断方案",
+            result.routes.none { sr ->
+                sr.route.hasMetro && sr.route.legs.any { it.kind == LegKind.RIDE }
+            },
+        )
+        assertTrue(result.routes.any { sr -> sr.route.hasMetro && sr.route.hasBus })
+    }
+
+    @Test
+    fun `地铁截断优先在离终点最近的中间站下车`() = runBlocking<Unit> {
+        val near = org.caojun.yitang.domain.Stop.of("中间近站", LatLng(121.3200, 31.2000))
+        val other = org.caojun.yitang.domain.Stop.of("中间远站", LatLng(121.3210, 31.2050))
+        // 故意把近站放在 viaStops 第一个，检验按距离排序而不是按原顺序
+        val metroTransfer = metroTransferBusRoute(metroVia = listOf(near, other))
+        val busDirect = threeLegRoute(firstWalkM = 200, firstWalkS = 160, vehicle = Vehicle.BUS)
+        val source = FakeRouteDataSource(
+            byStrategy = mapOf(
+                0 to listOf(metroTransfer),
+                2 to listOf(metroTransfer),
+                5 to listOf(busDirect),
+            ),
+            rides = mapOf(
+                "${near.location.toAmap()}>${SH_DEST.location.toAmap()}" to rideRoute(1200, 300),
+            ),
+            defaultRide = rideRoute(13000, 3200),
+        )
+        val result = ok(
+            plan(
+                source,
+                config = PlannerConfig(
+                    transportMode = TransportMode.ALL,
+                    maxRideM = 15_000,
+                ),
+            )
+        )
+
+        val truncated = result.routes.firstOrNull { sr ->
+            sr.route.hasMetro && !sr.route.hasBus &&
+                sr.route.legs.map { it.kind } == listOf(LegKind.WALK, LegKind.TRANSIT, LegKind.RIDE)
+        }
+        assertNotNull("应生成中间站截断方案", truncated)
+        val route = truncated!!.route
+        val metro = route.legs[1] as TransitLeg
+        assertEquals("应在离终点最近的中间站下车", "中间近站", metro.to.name)
+        assertEquals("从起点坐到中间近站只乘 1 站", 1, metro.stationCount)
+        // 中间站没有出站口，骑行从站中心出发
+        val ride = route.legs.last() as PathLeg
+        assertEquals(near.location.toAmap(), ride.from.location.toAmap())
+        assertTrue(
+            "第一笔骑行请求应来自最近中间站，实际 ${source.rideCallKeys}",
+            source.rideCallKeys.first().startsWith(near.location.toAmap()),
+        )
+        assertTrue(
+            "不该请求原换乘站的骑行",
+            source.rideCallKeys.none { it.startsWith(LatLng(121.4345, 31.1845).toAmap()) },
+        )
+    }
+
+    @Test
+    fun `最近中间站骑行超限时换下一个候选站`() = runBlocking<Unit> {
+        val near = org.caojun.yitang.domain.Stop.of("中间近站", LatLng(121.3200, 31.2000))
+        val next = org.caojun.yitang.domain.Stop.of("中间次近站", LatLng(121.3210, 31.2050))
+        val metroTransfer = metroTransferBusRoute(metroVia = listOf(near, next))
+        val busDirect = threeLegRoute(firstWalkM = 200, firstWalkS = 160, vehicle = Vehicle.BUS)
+        val source = FakeRouteDataSource(
+            byStrategy = mapOf(
+                0 to listOf(metroTransfer),
+                2 to listOf(metroTransfer),
+                5 to listOf(busDirect),
+            ),
+            rides = mapOf(
+                "${near.location.toAmap()}>${SH_DEST.location.toAmap()}" to rideRoute(16000, 4000),
+                "${next.location.toAmap()}>${SH_DEST.location.toAmap()}" to rideRoute(1500, 380),
+            ),
+            defaultRide = rideRoute(13000, 3200),
+        )
+        val result = ok(
+            plan(
+                source,
+                config = PlannerConfig(
+                    transportMode = TransportMode.ALL,
+                    maxRideM = 15_000,
+                ),
+            )
+        )
+
+        val truncated = result.routes.firstOrNull { sr ->
+            sr.route.hasMetro && !sr.route.hasBus &&
+                sr.route.legs.map { it.kind } == listOf(LegKind.WALK, LegKind.TRANSIT, LegKind.RIDE)
+        }
+        assertNotNull("最近站超限后应在次近站生成截断方案", truncated)
+        val metro = truncated!!.route.legs[1] as TransitLeg
+        assertEquals("最近站超限后应改在次近站下车", "中间次近站", metro.to.name)
+        assertTrue(
+            "先尝试最近站，实际 ${source.rideCallKeys}",
+            source.rideCallKeys.first().startsWith(near.location.toAmap()),
+        )
+        assertTrue(
+            "再尝试次近站",
+            source.rideCallKeys.any { it.startsWith(next.location.toAmap()) },
+        )
+    }
+
     // ---------- 都查模式 ----------
 
     @Test
@@ -1454,7 +1678,16 @@ class MixedRoutePlannerTest {
             defaultRide = rideRoute(1500, 400),
             transitOverride = { origin, dest, strategy ->
                 when {
-                    strategy != MixedRoutePlanner.STRATEGY_NO_METRO -> AmapResult.ok(emptyList())
+                    strategy != MixedRoutePlanner.STRATEGY_NO_METRO ->
+                        if (strategy == MixedRoutePlanner.STRATEGY_RECOMMENDED &&
+                            origin.location == SH_ORIGIN.location &&
+                            dest.location == SH_DEST.location
+                        ) {
+                            // 地铁侧给一条换乘基线（非干净直达），让地铁站枚举也被触发
+                            AmapResult.ok(listOf(transferRoute()))
+                        } else {
+                            AmapResult.ok(emptyList())
+                        }
                     dest.location == stopPos -> AmapResult.ok(listOf(busDirect))
                     origin.location == SH_ORIGIN.location &&
                         dest.location == SH_DEST.location -> AmapResult.ok(listOf(transferBus))
@@ -1480,5 +1713,533 @@ class MixedRoutePlannerTest {
                 sr.route.hasBus && sr.route.legs.any { it.kind == LegKind.RIDE }
             },
         )
+    }
+
+    @Test
+    fun `都查模式地铁公交各查一遍 纯公交直达不阻止地铁站枚举`() = runBlocking<Unit> {
+        val station = metroStation("S1", "某地铁站", LatLng(121.4857, 31.2304))
+        val directFromStation = metroCoreRoute(
+            transitS = 1500,
+            entrance = LatLng(121.4857, 31.2304),
+            exit = SH_DEST.location,
+        )
+        val transferOnly = transferRoute(firstWalkM = 900, firstWalkS = 800)
+        val busDirect = threeLegRoute(
+            firstWalkM = 200, firstWalkS = 160, lineId = "B1", vehicle = Vehicle.BUS
+        )
+        val source = FakeRouteDataSource(
+            defaultRide = rideRoute(1500, 400),
+            stations = listOf(station),
+            transitOverride = { origin, dest, strategy ->
+                when {
+                    strategy == MixedRoutePlanner.STRATEGY_NO_METRO ->
+                        if (origin.location == SH_ORIGIN.location &&
+                            dest.location == SH_DEST.location
+                        ) {
+                            AmapResult.ok(listOf(busDirect))
+                        } else {
+                            AmapResult.ok(emptyList())
+                        }
+                    origin.name == station.name &&
+                        strategy == MixedRoutePlanner.STRATEGY_LEAST_TRANSFER ->
+                        AmapResult.ok(listOf(directFromStation))
+                    strategy == MixedRoutePlanner.STRATEGY_RECOMMENDED &&
+                        origin.location == SH_ORIGIN.location &&
+                        dest.location == SH_DEST.location ->
+                        AmapResult.ok(listOf(transferOnly))
+                    else -> AmapResult.ok(emptyList())
+                }
+            },
+        )
+        val result = ok(plan(source, config = PlannerConfig(transportMode = TransportMode.ALL)))
+
+        assertTrue("纯公交直达存在时地铁侧仍应枚举地铁站", source.stationCalls > 0)
+        assertTrue(
+            "应产出地铁站枚举的「骑行 + 直达地铁」方案",
+            result.routes.any { sr ->
+                sr.route.hasMetro && !sr.route.hasBus && sr.route.transfers == 0 &&
+                    sr.route.legs.any { it.kind == LegKind.RIDE }
+            },
+        )
+        assertTrue(
+            "公交侧方案应保留",
+            result.routes.any { sr -> sr.route.hasBus && !sr.route.hasMetro },
+        )
+    }
+
+    @Test
+    fun `都查模式合并后按时长排序并重新打标签`() = runBlocking<Unit> {
+        fun line(id: String, transitS: Int, vehicle: Vehicle) = Route.from(
+            legs = listOf(
+                walkLeg(200, 160, SH_ORIGIN.location, LatLng(121.4700, 31.2300)),
+                transitLeg(
+                    lineId = id,
+                    lineName = if (vehicle == Vehicle.METRO) "地铁$id" else "公交$id",
+                    durationS = transitS,
+                    from = LatLng(121.4700, 31.2300),
+                    to = LatLng(121.3200, 31.1940),
+                    entrance = null,
+                    exit = null,
+                    vehicle = vehicle,
+                ),
+            ),
+            durationS = 160 + transitS,
+            distanceM = 5200,
+            fareYuan = 5.0,
+            nightFlag = false,
+        )
+        val metro = line("M1", 3000, Vehicle.METRO)
+        val bus = line("B1", 600, Vehicle.BUS)
+        val source = FakeRouteDataSource(
+            byStrategy = mapOf(
+                0 to listOf(metro),
+                5 to listOf(bus),
+            ),
+            defaultRide = rideRoute(1500, 400),
+        )
+        val result = ok(plan(source, config = PlannerConfig(transportMode = TransportMode.ALL)))
+
+        assertEquals(2, result.routes.size)
+        val durations = result.routes.map { it.route.durationS }
+        assertEquals("合并后应按时长升序", durations, durations.sorted())
+        assertTrue("更快的公交应排第一", result.routes.first().route.hasBus)
+        assertEquals(
+            "RECOMMENDED 只留在合并后的第一条",
+            listOf(true, false),
+            result.routes.map { PlanTag.RECOMMENDED in it.tags },
+        )
+        assertTrue(
+            "FASTEST 应只给合并后最快的一条",
+            PlanTag.FASTEST in result.routes.first().tags,
+        )
+        assertTrue(
+            "其他方案不应有 FASTEST",
+            result.routes.drop(1).none { PlanTag.FASTEST in it.tags },
+        )
+    }
+
+    @Test
+    fun `都查模式地铁公交各自保留topK且合并后不再二次截断`() = runBlocking<Unit> {
+        fun line(id: String, transitS: Int, vehicle: Vehicle) = Route.from(
+            legs = listOf(
+                walkLeg(200, 160, SH_ORIGIN.location, LatLng(121.4700, 31.2300)),
+                transitLeg(
+                    lineId = id,
+                    lineName = if (vehicle == Vehicle.METRO) "地铁$id" else "公交$id",
+                    durationS = transitS,
+                    from = LatLng(121.4700, 31.2300),
+                    to = LatLng(121.3200, 31.1940),
+                    entrance = null,
+                    exit = null,
+                    vehicle = vehicle,
+                ),
+            ),
+            durationS = 160 + transitS,
+            distanceM = 5200,
+            fareYuan = 5.0,
+            nightFlag = false,
+        )
+        fun metroLine(id: String, transitS: Int) = line(id, transitS, Vehicle.METRO)
+        fun busLine(id: String, transitS: Int) = line(id, transitS, Vehicle.BUS)
+        val source = FakeRouteDataSource(
+            byStrategy = mapOf(
+                0 to listOf(
+                    metroLine("M1", 3000),
+                    metroLine("M2", 1000),
+                    metroLine("M3", 2000),
+                ),
+                5 to listOf(
+                    busLine("B1", 5000),
+                    busLine("B2", 100),
+                    busLine("B3", 4000),
+                ),
+            ),
+            defaultRide = rideRoute(1500, 400),
+        )
+        val result = ok(
+            plan(source, config = PlannerConfig(transportMode = TransportMode.ALL, topK = 2))
+        )
+
+        // 两边各取 topK=2：地铁 M2/M3、公交 B2/B3，合并后 4 条都能保留
+        assertEquals(4, result.routes.size)
+        assertEquals("baseCount 为两边基线数之和", 6, result.baseCount)
+        assertTrue("应保留地铁方案", result.routes.any { it.route.hasMetro && !it.route.hasBus })
+        assertTrue("应保留纯公交方案", result.routes.any { it.route.hasBus && !it.route.hasMetro })
+        val durations = result.routes.map { it.route.durationS }
+        assertEquals("合并后仍按时长升序", durations, durations.sorted())
+        assertEquals(listOf(260, 1160, 2160, 4160), durations)
+    }
+
+    @Test
+    fun `都查模式地铁基线失败时仍返回公交结果`() = runBlocking<Unit> {
+        val busDirect = threeLegRoute(
+            firstWalkM = 200, firstWalkS = 160, lineId = "B1", vehicle = Vehicle.BUS
+        )
+        val source = FakeRouteDataSource(
+            defaultRide = rideRoute(1500, 400),
+            transitOverride = { _, _, strategy ->
+                when (strategy) {
+                    MixedRoutePlanner.STRATEGY_NO_METRO -> AmapResult.ok(listOf(busDirect))
+                    else -> AmapResult.err("DAILY_QUERY_OVER_LIMIT", "10004")
+                }
+            },
+        )
+        val result = ok(plan(source, config = PlannerConfig(transportMode = TransportMode.ALL)))
+
+        // 地铁侧在 strategy=0 就失败，不再请求 2；公交侧照常请求 5
+        assertEquals(listOf(0, 5), source.transitCalls)
+        assertTrue("应返回公交方案", result.routes.isNotEmpty())
+        assertTrue(result.routes.all { it.route.hasBus && !it.route.hasMetro })
+    }
+
+    @Test
+    fun `都查模式两边都失败时返回错误`() = runBlocking<Unit> {
+        val source = FakeRouteDataSource(
+            transitOverride = { _, _, _ ->
+                AmapResult.err("DAILY_QUERY_OVER_LIMIT", "10004")
+            },
+        )
+        val result = plan(source, config = PlannerConfig(transportMode = TransportMode.ALL))
+
+        assertTrue("两边都失败应返回错误", result is AmapResult.Err)
+        assertEquals(listOf(0, 5), source.transitCalls)
+        assertEquals(
+            "优先返回地铁侧错误",
+            "10004",
+            (result as AmapResult.Err).infocode,
+        )
+    }
+
+    // ---------- 单查模式换乘结果最多 3 条 ----------
+
+    @Test
+    fun `单查地铁原始方案最多3条 截断出的0换乘全部保留`() = runBlocking<Unit> {
+        fun metroTransferWithBus(id: String, metroS: Int): Route = Route.from(
+            legs = listOf(
+                walkLeg(300, 240, SH_ORIGIN.location, LatLng(121.4700, 31.2300)),
+                transitLeg(
+                    lineId = id,
+                    lineName = "地铁$id",
+                    durationS = metroS,
+                    from = LatLng(121.4700, 31.2300),
+                    to = LatLng(121.3300, 31.1950),
+                    entrance = LatLng(121.475884, 31.231844),
+                    exit = LatLng(121.3300, 31.1950),
+                ),
+                walkLeg(600, 480, LatLng(121.3300, 31.1950), LatLng(121.3000, 31.1940)),
+                transitLeg(
+                    lineId = "${id}B",
+                    lineName = "公交$id",
+                    durationS = 500,
+                    from = LatLng(121.3000, 31.1940),
+                    to = SH_DEST.location,
+                    entrance = null,
+                    exit = null,
+                    vehicle = Vehicle.BUS,
+                ),
+                walkLeg(100, 80, SH_DEST.location, SH_DEST.location),
+            ),
+            durationS = 240 + metroS + 480 + 500 + 80,
+            distanceM = 300 + 8000 + 600 + 3000 + 100,
+            fareYuan = 5.0,
+            nightFlag = false,
+        )
+        val baselines = listOf(
+            metroTransferWithBus("M1", 1000),
+            metroTransferWithBus("M2", 2000),
+            metroTransferWithBus("M3", 3000),
+            metroTransferWithBus("M4", 4000),
+            metroTransferWithBus("M5", 5000),
+        )
+        val source = FakeRouteDataSource(
+            byStrategy = mapOf(0 to baselines),
+            defaultRide = rideRoute(1200, 300),
+        )
+        val result = ok(plan(source))
+
+        val transfers = result.routes.filter { it.route.transfers > 0 }
+        assertEquals("原始方案最多保留 3 条", 3, transfers.size)
+        assertEquals(
+            "只保留高德原始基线里时长最短的 3 条",
+            listOf("M1", "M2", "M3"),
+            transfers.map { sr ->
+                sr.route.legs.filterIsInstance<TransitLeg>().first().lineId
+            },
+        )
+        // 规划过程不变：对全部换乘基线都做了截断，截断出的 0 换乘方案全部保留
+        assertEquals(
+            "截断出的 0 换乘方案不受 3 条限制",
+            5,
+            result.routes.count { sr ->
+                sr.route.transfers == 0 &&
+                    sr.route.hasMetro && !sr.route.hasBus &&
+                    sr.route.legs.last().kind == LegKind.RIDE
+            },
+        )
+        // 5 条截断的骑行起终点相同（同一站到终点），骑行结果命中缓存只请求一次
+        assertEquals(1, source.rideCallKeys.size)
+        assertEquals("5 条截断方案都计入替换统计", 5, result.substitutionCount)
+    }
+
+    @Test
+    fun `单查公交原始方案最多3条 截断出的0换乘全部保留`() = runBlocking<Unit> {
+        fun busTransfer(id: String, firstS: Int): Route = Route.from(
+            legs = listOf(
+                walkLeg(300, 240, SH_ORIGIN.location, LatLng(121.4700, 31.2300)),
+                transitLeg(
+                    lineId = id,
+                    lineName = "公交$id",
+                    durationS = firstS,
+                    from = LatLng(121.4700, 31.2300),
+                    to = LatLng(121.3300, 31.1950),
+                    entrance = null,
+                    exit = null,
+                    vehicle = Vehicle.BUS,
+                ),
+                walkLeg(100, 80, LatLng(121.3300, 31.1950), LatLng(121.3200, 31.1940)),
+                transitLeg(
+                    lineId = "${id}B",
+                    lineName = "公交${id}B",
+                    durationS = 600,
+                    from = LatLng(121.3200, 31.1940),
+                    to = SH_DEST.location,
+                    entrance = null,
+                    exit = null,
+                    vehicle = Vehicle.BUS,
+                ),
+                walkLeg(100, 80, SH_DEST.location, SH_DEST.location),
+            ),
+            durationS = 240 + firstS + 80 + 600 + 80,
+            distanceM = 300 + 3600 + 100 + 2200 + 100,
+            fareYuan = 4.0,
+            nightFlag = false,
+        )
+        val source = FakeRouteDataSource(
+            byStrategy = mapOf(
+                5 to listOf(
+                    busTransfer("B1", 1000),
+                    busTransfer("B2", 2000),
+                    busTransfer("B3", 3000),
+                    busTransfer("B4", 4000),
+                    busTransfer("B5", 5000),
+                )
+            ),
+            defaultRide = rideRoute(1200, 300),
+        )
+        val result = ok(plan(source, config = PlannerConfig(transportMode = TransportMode.BUS)))
+
+        val transfers = result.routes.filter { it.route.transfers > 0 }
+        assertEquals("公交原始方案最多保留 3 条", 3, transfers.size)
+        assertEquals(
+            "只保留高德原始基线里时长最短的 3 条",
+            listOf("B1", "B2", "B3"),
+            transfers.map { sr ->
+                sr.route.legs.filterIsInstance<TransitLeg>().first().lineId
+            },
+        )
+        assertEquals(
+            "5 条基线的截断 0 换乘方案全部保留",
+            5,
+            result.routes.count { sr ->
+                sr.route.transfers == 0 && sr.route.hasBus && !sr.route.hasMetro &&
+                    sr.route.legs.last().kind == LegKind.RIDE
+            },
+        )
+        // 5 条截断的骑行起终点相同，骑行结果命中缓存只请求一次
+        assertEquals(1, source.rideCallKeys.size)
+        assertEquals("5 条截断方案都计入替换统计", 5, result.substitutionCount)
+    }
+
+    @Test
+    fun `单查含打车的换乘基线 打车替换后仍进入换乘候选`() = runBlocking<Unit> {
+        val mid1 = LatLng(121.4700, 31.2300)
+        val mid2 = LatLng(121.3200, 31.1940)
+        val base = Route.from(
+            legs = listOf(
+                walkLeg(300, 240, SH_ORIGIN.location, mid1),
+                transitLeg(lineId = "A", durationS = 700, from = mid1, to = SH_DEST.location),
+                transitLeg(lineId = "B", durationS = 700, from = mid1, to = mid2),
+                walkLeg(100, 80, mid2, SH_DEST.location),
+                taxiLeg(distanceM = 1500, durationS = 300, fare = 12.0),
+            ),
+            durationS = 240 + 700 + 700 + 80 + 300,
+            distanceM = 300 + 8000 + 6000 + 100 + 1500,
+            fareYuan = 16.0,
+            nightFlag = false,
+        )
+        val source = FakeRouteDataSource(
+            byStrategy = mapOf(0 to listOf(base)),
+            defaultRide = rideRoute(1500, 300),
+        )
+        val result = ok(plan(source))
+
+        assertTrue(
+            "不应出现仍含打车的方案",
+            result.routes.none { sr -> sr.route.legs.any { it is org.caojun.yitang.domain.TaxiLeg } },
+        )
+        val replaced = result.routes.filter { it.route.transfers > 0 }
+        assertEquals("打车替换后的换乘方案应保留 1 条", 1, replaced.size)
+        assertTrue(
+            "替换后应为两段地铁 + 骑行",
+            replaced.single().route.legs.any { it.kind == LegKind.RIDE },
+        )
+    }
+
+    @Test
+    fun `结果过滤按原始方案整体最优3条 本地0换乘不占名额`() = runBlocking<Unit> {
+        fun transfer(id: String, firstS: Int, secondS: Int): Route = Route.from(
+            legs = listOf(
+                walkLeg(200, 160, SH_ORIGIN.location, LatLng(121.4700, 31.2300)),
+                transitLeg(
+                    lineId = id,
+                    lineName = "地铁$id",
+                    durationS = firstS,
+                    from = LatLng(121.4700, 31.2300),
+                    to = LatLng(121.3200, 31.1940),
+                    entrance = null,
+                    exit = null,
+                ),
+                transitLeg(
+                    lineId = "${id}B",
+                    lineName = "地铁${id}B",
+                    durationS = secondS,
+                    from = LatLng(121.3200, 31.1940),
+                    to = SH_DEST.location,
+                    entrance = null,
+                    exit = null,
+                ),
+            ),
+            durationS = 160 + firstS + secondS,
+            distanceM = 10200,
+            fareYuan = 5.0,
+            nightFlag = false,
+        )
+        // 高德原始方案共 4 条：1 条直达（也参与整体最优 3 条评选）+ 3 条换乘
+        val direct = threeLegRoute(
+            firstWalkM = 900,
+            firstWalkS = 100,
+            lastWalkM = 100,
+            lastWalkS = 80,
+            transitS = 300,
+            lineId = "D1",
+        )
+        val source = FakeRouteDataSource(
+            byStrategy = mapOf(
+                0 to listOf(
+                    direct,
+                    transfer("T1", 400, 200), // 760s
+                    transfer("T2", 600, 200), // 960s
+                    transfer("T3", 800, 200), // 1160s
+                )
+            ),
+            defaultRide = rideRoute(1500, 400),
+        )
+        val result = ok(plan(source))
+
+        // 原始整体前 3：D1(480s)、T1(760s)、T2(960s)；T3 排第 4 被去掉
+        val originalIds = result.routes
+            .filter { sr -> sr.route.transfers > 0 || sr.route.legs.none { it.kind == LegKind.RIDE } }
+            .map { sr -> sr.route.legs.filterIsInstance<TransitLeg>().first().lineId }
+        assertEquals(listOf("D1", "T1", "T2"), originalIds)
+        // 本地生成的 0 换乘变体（D1 首段步行换骑行）保留，不占原始 3 条名额
+        assertEquals(
+            1,
+            result.routes.count { sr ->
+                sr.route.transfers == 0 && sr.route.legs.any { it.kind == LegKind.RIDE }
+            },
+        )
+        // 本地生成的换乘变体不展示：换乘方案只有原始 T1/T2 两条
+        assertEquals(2, result.routes.count { it.route.transfers > 0 })
+        assertTrue("T3 应被原始方案整体前 3 过滤掉", result.routes.none { sr ->
+            sr.route.legs.filterIsInstance<TransitLeg>().any { it.lineId == "T3" }
+        })
+    }
+
+    @Test
+    fun `都查结果等于单查地铁与单查公交合并 每边原始方案最多3条`() = runBlocking<Unit> {
+        fun transferLine(
+            prefix: String,
+            vehicle: Vehicle,
+            id: String,
+            firstS: Int,
+            secondS: Int,
+        ): Route = Route.from(
+            legs = listOf(
+                walkLeg(200, 160, SH_ORIGIN.location, LatLng(121.4700, 31.2300)),
+                transitLeg(
+                    lineId = "$prefix$id",
+                    lineName = "${if (vehicle == Vehicle.METRO) "地铁" else "公交"}$id",
+                    durationS = firstS,
+                    from = LatLng(121.4700, 31.2300),
+                    to = LatLng(121.3200, 31.1940),
+                    entrance = null,
+                    exit = null,
+                    vehicle = vehicle,
+                ),
+                transitLeg(
+                    lineId = "$prefix${id}B",
+                    lineName = "${if (vehicle == Vehicle.METRO) "地铁" else "公交"}${id}B",
+                    durationS = secondS,
+                    from = LatLng(121.3200, 31.1940),
+                    to = SH_DEST.location,
+                    entrance = null,
+                    exit = null,
+                    vehicle = vehicle,
+                ),
+            ),
+            durationS = 160 + firstS + secondS,
+            distanceM = 200 + 5000 + 5000,
+            fareYuan = 5.0,
+            nightFlag = false,
+        )
+        val metro = (1..5).map { i ->
+            transferLine("M", Vehicle.METRO, "M$i", 1000 * i, 500)
+        }
+        val bus = (1..5).map { i ->
+            transferLine("B", Vehicle.BUS, "B$i", 1000 * i, 500)
+        }
+        // 不给骑行结果，保证结果只来自两边的高德原始基线
+        val singleMetro = ok(
+            plan(
+                FakeRouteDataSource(byStrategy = mapOf(0 to metro), defaultRide = null),
+                config = PlannerConfig(transportMode = TransportMode.METRO),
+            )
+        )
+        val singleBus = ok(
+            plan(
+                FakeRouteDataSource(byStrategy = mapOf(5 to bus), defaultRide = null),
+                config = PlannerConfig(transportMode = TransportMode.BUS),
+            )
+        )
+        assertEquals("单查地铁原始方案最多 3 条", 3, singleMetro.routes.size)
+        assertEquals("单查公交原始方案最多 3 条", 3, singleBus.routes.size)
+        assertEquals(
+            listOf("MM1", "MM2", "MM3"),
+            singleMetro.routes.map { sr ->
+                sr.route.legs.filterIsInstance<TransitLeg>().first().lineId
+            },
+        )
+        assertEquals(
+            listOf("BB1", "BB2", "BB3"),
+            singleBus.routes.map { sr ->
+                sr.route.legs.filterIsInstance<TransitLeg>().first().lineId
+            },
+        )
+
+        val allSource = FakeRouteDataSource(byStrategy = mapOf(0 to metro, 5 to bus), defaultRide = null)
+        val result = ok(plan(allSource, config = PlannerConfig(transportMode = TransportMode.ALL)))
+
+        // 都查 = 单查地铁结果 ∪ 单查公交结果（3 + 3 = 6），不再多出额外换乘变体
+        assertEquals("都查结果应等于两次单查结果之和", 6, result.routes.size)
+        assertEquals(
+            singleMetro.routes.size + singleBus.routes.size,
+            result.routes.size,
+        )
+        assertEquals("应保留地铁侧 3 条原始方案", 3, result.routes.count { it.route.hasMetro })
+        assertEquals("应保留公交侧 3 条原始方案", 3, result.routes.count { it.route.hasBus })
+        val allIds = result.routes.map { sr ->
+            sr.route.legs.filterIsInstance<TransitLeg>().first().lineId
+        }.toSet()
+        assertEquals(setOf("MM1", "MM2", "MM3", "BB1", "BB2", "BB3"), allIds)
     }
 }

@@ -102,6 +102,14 @@ object PlanCacheCodec {
 
     // ---------- place ----------
 
+    // 原始数据缓存编解码复用这些对象级编解码函数（同模块 internal）
+    internal fun encodePlaceForRaw(p: Place): JsonObject = encodePlaceObject(p)
+    internal fun decodePlaceForRaw(o: JsonObject): Place = decodePlaceObject(o)
+    internal fun encodeRouteForRaw(r: Route): JsonObject = encodeRoute(r)
+    internal fun decodeRouteForRaw(o: JsonObject): Route = decodeRoute(o)
+    internal fun encodeLatLngForRaw(p: LatLng): JsonObject = encodeLatLng(p)
+    internal fun decodeLatLngForRaw(o: JsonObject): LatLng = decodeLatLng(o)
+
     private fun encodePlaceObject(p: Place): JsonObject = buildJsonObject {
         put("name", p.name)
         put("location", encodeLatLng(p.location))

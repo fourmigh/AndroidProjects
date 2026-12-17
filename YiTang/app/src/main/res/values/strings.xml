@@ -11,6 +11,8 @@
     <string name="action_retry">重试</string>
     <string name="action_refresh">重新查询</string>
     <string name="refresh_confirm_message">将跳过缓存重新请求高德，会消耗接口配额，确定吗？</string>
+    <string name="action_delete">删除</string>
+    <string name="delete_cache_confirm_message">确定删除当前路线的缓存记录吗？</string>
     <string name="cache_hit_hint">使用缓存结果</string>
     <string name="unit_meter">米</string>
     <string name="unit_kilometer">公里</string>
@@ -58,7 +60,7 @@
     <string name="mode_all">都查</string>
     <string name="mode_metro_hint">只查含地铁的方案</string>
     <string name="mode_bus_hint">只查不乘地铁的纯公交方案</string>
-    <string name="mode_all_hint">地铁和公交都查，放在一起按总时长排序</string>
+    <string name="mode_all_hint">地铁和公交分别查一遍，结果合并后按总时长排序</string>
     <string name="toggle_on">开</string>
     <string name="toggle_off">关</string>
     <string name="ride_min_walk">步行超过</string>

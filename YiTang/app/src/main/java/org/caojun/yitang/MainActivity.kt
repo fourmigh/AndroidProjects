@@ -61,6 +61,7 @@ class MainActivity : ComponentActivity() {
                 var origin by remember { mutableStateOf<Place?>(null) }
                 var dest by remember { mutableStateOf<Place?>(null) }
                 var cachedView by remember { mutableStateOf<PlanCacheEntry?>(null) }
+                var cachedDeleted by remember { mutableStateOf(false) }
 
                 val controller = remember {
                     PlanController(
@@ -80,6 +81,7 @@ class MainActivity : ComponentActivity() {
                         Screen.Routes -> {
                             if (cachedView != null) {
                                 cachedView = null
+                                cachedDeleted = false
                                 screen = Screen.Cache
                             } else {
                                 controller.resetPlan()
@@ -118,21 +120,28 @@ class MainActivity : ComponentActivity() {
                             val cached = cachedView
                             if (cached != null) {
                                 RoutesScreen(
-                                    state = PlanUiState.Success(cached.result, fromCache = true),
+                                    state = PlanUiState.Success(cached.result, fromCache = !cachedDeleted),
                                     originLabel = cached.origin.name.ifEmpty { getString(R.string.home_origin) },
                                     destLabel = cached.destination.name.ifEmpty { getString(R.string.home_dest) },
                                     onBack = {
                                         cachedView = null
+                                        cachedDeleted = false
                                         screen = Screen.Cache
                                     },
                                     onRetry = {},
                                     onRefresh = {
                                         cachedView = null
+                                        cachedDeleted = false
                                         controller.plan(
                                             cached.origin,
                                             cached.destination,
                                             forceRefresh = true,
                                         )
+                                    },
+                                    canDeleteCache = !cachedDeleted,
+                                    onDeleteCache = {
+                                        controller.deleteCacheEntry(cached.id)
+                                        cachedDeleted = true
                                     },
                                 )
                             } else {
@@ -160,6 +169,8 @@ class MainActivity : ComponentActivity() {
                                             controller.plan(o, d, forceRefresh = true)
                                         }
                                     },
+                                    canDeleteCache = controller.currentCacheEntryId != null,
+                                    onDeleteCache = { controller.deleteCurrentCache() },
                                 )
                             }
                         }
@@ -172,6 +183,7 @@ class MainActivity : ComponentActivity() {
                             },
                             onOpenEntry = {
                                 cachedView = it
+                                cachedDeleted = false
                                 screen = Screen.Routes
                             },
                         )

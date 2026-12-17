@@ -31,7 +31,16 @@ interface RouteDataSource {
     suspend fun busStopsAround(center: LatLng, radiusM: Int, offset: Int): AmapResult<List<TransitStop>>
 }
 
-/** 方案类型：地铁（含地铁+公交混合）、纯公交（不乘地铁）或两者都查放在一起比较。 */
+/**
+ * 方案类型：地铁（含地铁+公交混合）、纯公交（不乘地铁），或都查
+ * （地铁和公交各完整跑一遍并按同一规则过滤，再把结果合并按时长排序）。
+ *
+ * 每一遍最终列表的过滤规则：
+ * - 高德原始基线整体（不区分直达/换乘，含把打车换成骑行后的版本）按排序最多保留 3 条；
+ * - 本地生成的 0 换乘方案（截断、站点枚举、0 换乘基线的首末替换等）全部保留；
+ * - 本地生成的换乘变体不展示。
+ * 都查 = 单查地铁结果与单查公交结果合并去重（≈ 两者之和）。
+ */
 enum class TransportMode { METRO, BUS, ALL }
 
 /**
@@ -58,11 +67,14 @@ data class PlannerConfig(
     val leastTransferAlternatives: Int = 5,
     /** 不乘地铁基线返回几条（strategy=5），公交模式使用。文档上限 10 */
     val busAlternatives: Int = 10,
-    /** 方案类型：地铁（0/2/6 基线 + 地铁站枚举）、公交（strategy=5 基线 + 公交站枚举）或都查 */
+    /**
+     * 方案类型：地铁（0/2/6 基线 + 地铁站枚举）、公交（strategy=5 基线 + 公交站枚举），
+     * 或都查（两种模式各完整规划一遍，再合并排序）。
+     */
     val transportMode: TransportMode = TransportMode.METRO,
     /**
      * 是否主动枚举周边站点，拼「骑行到站 + 直达」的组合：
-     * 地铁模式枚举地铁站，公交模式枚举公交站，都查模式两者都做。
+     * 地铁模式枚举地铁站，公交模式枚举公交站；都查时两遍各自枚举。
      */
     val enableStationEnumeration: Boolean = true,
     /**
@@ -92,8 +104,8 @@ data class PlannerConfig(
     /** 开关：是否按 [rideSpeedKmh] 重算骑行时长；关掉则用高德 API 返回的 duration */
     val rideSpeedEnabled: Boolean = true,
     /**
-     * 一次规划最多发几个骑行算路请求，防止配额被打爆。
-     * 「都查」会同时跑截断、公交站枚举、地铁站枚举三路，给到 24 避免后面的候选被饿死。
+     * 单次规划（单模式）最多发几个骑行算路请求，防止配额被打爆。
+     * 「都查」拆成地铁、公交两遍各自独立规划，各有一份额度，最多 2 × 24 次。
      */
     val maxRideCalls: Int = 24,
     /**
@@ -127,7 +139,12 @@ data class PlannerConfig(
     val preferDirect: Boolean = false,
     /** 直达方案最多比最优方案慢多少秒，超过就不再强推直达 */
     val directToleranceS: Int = 1200,
-    /** 最终返回几条方案。默认给足，让用户自己挑 */
+    /**
+     * 单模式最终返回几条方案（默认给足，让用户自己挑）。
+     * 「都查」时地铁、公交各按单查过滤规则保留 topK 条再合并（理论上限 2 × topK；
+     * 实际每边受「原始基线最优 3 条 + 本地 0 换乘全保留」约束，约等于两次单查之和），
+     * 合并后不再二次截断。
+     */
     val topK: Int = 20,
 )
 

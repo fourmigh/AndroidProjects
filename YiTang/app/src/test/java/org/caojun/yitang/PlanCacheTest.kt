@@ -9,8 +9,10 @@ import org.caojun.yitang.domain.PlanResult
 import org.caojun.yitang.domain.RideSettings
 import org.caojun.yitang.domain.TransportMode
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlanCacheTest {
@@ -150,5 +152,59 @@ class PlanCacheTest {
         )
         assertEquals(3, cache.all().size)
         assertEquals(setOf("old", "far", "bus"), cache.all().map { it.id }.toSet())
+    }
+
+    @Test
+    fun `removeById 删除指定缓存条目`() {
+        val cache = PlanCache(listOf(entry("a"), entry("b")))
+        assertTrue(cache.removeById("a"))
+        assertEquals(listOf("b"), cache.all().map { it.id })
+        assertEquals("b", cache.find(origin, dest, RideSettings.DEFAULT, radiusM = 0)?.id)
+        assertFalse(cache.removeById("missing"))
+        assertEquals(1, cache.all().size)
+    }
+
+    @Test
+    fun `entryById 按 id 查找条目`() {
+        val cache = PlanCache(listOf(entry("a"), entry("b")))
+        assertEquals("a", cache.entryById("a")?.id)
+        assertNull(cache.entryById("missing"))
+    }
+
+    @Test
+    fun `removeMatching 删除起终点匹配的所有参数缓存`() {
+        val nearO = origin.copy(location = LatLng(origin.location.lng, origin.location.lat + 0.0002))
+        val nearD = dest.copy(location = LatLng(dest.location.lng, dest.location.lat + 0.0002))
+        val bus = RideSettings(transportMode = TransportMode.BUS)
+        val cache = PlanCache(
+            listOf(
+                entry("metro", o = nearO, d = nearD),
+                entry("bus", o = nearO, d = nearD, settings = bus),
+                entry("other", o = otherOrigin, d = otherDest),
+            )
+        )
+        assertEquals(2, cache.removeMatching(origin, dest, radiusM = 200))
+        assertEquals(listOf("other"), cache.all().map { it.id })
+    }
+
+    @Test
+    fun `删除某骑行参数下最后一条后分组消失`() {
+        val bus = RideSettings(transportMode = TransportMode.BUS)
+        val metro = RideSettings(transportMode = TransportMode.METRO)
+        val cache = PlanCache(
+            listOf(
+                entry("metro", settings = metro),
+                entry("bus", o = otherOrigin, d = otherDest, settings = bus),
+            )
+        )
+        assertTrue(cache.removeById("bus"))
+        assertEquals(listOf(metro), cache.settingsGroups())
+        assertTrue(cache.entriesFor(bus).isEmpty())
+
+        // 同参数还有条目时分组保留
+        cache.add(entry("metro2", o = otherOrigin, d = otherDest, settings = metro))
+        assertTrue(cache.removeById("metro"))
+        assertEquals(listOf(metro), cache.settingsGroups())
+        assertEquals(listOf("metro2"), cache.entriesFor(metro).map { it.id })
     }
 }

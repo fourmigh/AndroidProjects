@@ -28,6 +28,24 @@ class PlanCache(initial: List<PlanCacheEntry> = emptyList()) {
         entries.add(entry)
     }
 
+    fun entryById(id: String): PlanCacheEntry? = entries.firstOrNull { it.id == id }
+
+    /** 按条目 id 删除一条缓存；不存在返回 false。分组由条目动态得出，删空后参数分组自然消失。 */
+    fun removeById(id: String): Boolean = entries.removeAll { it.id == id }
+
+    /**
+     * 删除起终点都在匹配半径内的所有最终结果缓存（不区分参数）。
+     * 强制刷新成功后调用，避免旧参数/其它方案类型的结果继续命中。
+     */
+    fun removeMatching(origin: Place, destination: Place, radiusM: Int): Int {
+        val before = entries.size
+        entries.removeAll { entry ->
+            MixedRoutePlanner.haversineMeters(entry.origin.location, origin.location) <= radiusM &&
+                MixedRoutePlanner.haversineMeters(entry.destination.location, destination.location) <= radiusM
+        }
+        return before - entries.size
+    }
+
     /**
      * 写入新结果：同参数且在 [replaceRadiusM] 内已有旧条目时替换它（保留位置），否则追加。
      * 用于「强制刷新」成功后更新旧缓存，避免列表里堆重复条目。

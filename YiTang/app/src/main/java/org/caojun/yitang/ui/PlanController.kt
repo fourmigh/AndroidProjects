@@ -17,17 +17,22 @@ import org.caojun.yitang.data.AmapRouteDataSource
 import org.caojun.yitang.data.CacheSettingsStore
 import org.caojun.yitang.data.CityStore
 import org.caojun.yitang.data.PlanCacheStore
+import org.caojun.yitang.data.RawPlanCacheStore
 import org.caojun.yitang.data.RideSettingsStore
 import org.caojun.yitang.domain.AmapErrorKind
 import org.caojun.yitang.domain.AmapResult
 import org.caojun.yitang.domain.CacheSettings
+import org.caojun.yitang.domain.CachingRouteDataSource
 import org.caojun.yitang.domain.City
 import org.caojun.yitang.domain.MixedRoutePlanner
 import org.caojun.yitang.domain.PlanCache
 import org.caojun.yitang.domain.PlanCacheEntry
 import org.caojun.yitang.domain.Place
 import org.caojun.yitang.domain.PlanResult
+import org.caojun.yitang.domain.PlannerConfig
 import org.caojun.yitang.domain.Poi
+import org.caojun.yitang.domain.RawPlanCache
+import org.caojun.yitang.domain.RawPlanSnapshot
 import org.caojun.yitang.domain.RideSettings
 import org.caojun.yitang.R
 import java.util.UUID
@@ -63,6 +68,8 @@ class PlanController(
     private val cacheSettingsStore = CacheSettingsStore(context)
     private val cacheStore = PlanCacheStore(context)
     private val planCache = PlanCache(cacheStore.load())
+    private val rawCacheStore = RawPlanCacheStore(context)
+    private val rawCache = RawPlanCache(rawCacheStore.load())
 
     // 缓存文件写入串行化，防止连续写入/清空时后发先至
     private val cacheSaveDispatcher = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
@@ -74,6 +81,10 @@ class PlanController(
 
     /** 当前缓存条目（所有骑行参数下的，供缓存页分组展示）。 */
     var cacheEntries by mutableStateOf(planCache.all())
+        private set
+
+    /** 当前展示的规划结果对应哪条缓存；没有对应缓存（缓存关闭/已删除/重置）时为 null。 */
+    var currentCacheEntryId by mutableStateOf<String?>(null)
         private set
 
     private val cityStore = CityStore(context)
@@ -131,10 +142,40 @@ class PlanController(
         cacheSettingsStore.save(sanitized)
     }
 
-    /** 清空全部骑行参数下的缓存并落盘。 */
+    /** 清空全部骑行参数下的最终结果缓存与原始数据缓存并落盘。 */
     fun clearCache() {
         planCache.clear()
+        rawCache.clear()
+        currentCacheEntryId = null
         cacheEntries = emptyList()
+        persistCache()
+        persistRawCache()
+    }
+
+    /** 删除当前展示结果对应的那条缓存；屏幕上的方案保留，只是不再算作缓存。 */
+    fun deleteCurrentCache() {
+        val id = currentCacheEntryId ?: return
+        deleteCacheEntry(id)
+    }
+
+    /** 按条目 id 删除缓存并落盘；同时删掉匹配的原始数据快照，参数分组随条目删空自动消失。 */
+    fun deleteCacheEntry(id: String) {
+        val target = planCache.entryById(id)
+        if (!planCache.removeById(id)) return
+        cacheEntries = planCache.all()
+        if (target != null) {
+            val radiusM = cacheSettings.effectiveMatchRadiusM
+            if (rawCache.removeMatching(target.origin, target.destination, radiusM) > 0) {
+                persistRawCache()
+            }
+        }
+        if (currentCacheEntryId == id) {
+            currentCacheEntryId = null
+            val state = planState
+            if (state is PlanUiState.Success && state.fromCache) {
+                planState = state.copy(fromCache = false)
+            }
+        }
         persistCache()
     }
 
@@ -143,16 +184,27 @@ class PlanController(
         cacheSaveScope.launch { cacheStore.save(snapshot) }
     }
 
+    private fun persistRawCache() {
+        val snapshot = rawCache.all()
+        cacheSaveScope.launch { rawCacheStore.save(snapshot) }
+    }
+
     /**
      * 发起一次混合方案规划。
      *
-     * 先做「起终点太近不规划」拦截与缓存命中，都未命中（或 [forceRefresh]）才消耗配额请求高德；
-     * 成功后写入永久缓存并落盘。会消耗 1 次公交 + 最多 [PlannerConfig.maxRideCalls] 次骑行配额。
+     * 缓存分两层：
+     * 1. 先按完整 [RideSettings] 查最终结果缓存，命中直接返回；
+     * 2. 未命中时若存在同起终点的原始数据快照，用快照重放规划（已有的高德响应本地复用，
+     *    只补缺失请求并回写快照），再按当前模式/参数得到最终结果并写最终缓存。
+     *
+     * [forceRefresh] 为 true 时跳过两层缓存强制重新请求高德，成功后替换原始快照并清理同起终点的旧结果。
      */
     fun plan(origin: Place, dest: Place, forceRefresh: Boolean = false) {
         planJob?.cancel()
+        currentCacheEntryId = null
         val settings = rideSettings
         val cs = cacheSettings
+        val radiusM = cs.effectiveMatchRadiusM
 
         val minTripM = cs.effectiveMinTripM
         if (minTripM > 0 &&
@@ -170,39 +222,73 @@ class PlanController(
                 origin = origin,
                 destination = dest,
                 settings = settings,
-                radiusM = cs.effectiveMatchRadiusM,
+                radiusM = radiusM,
             )
             if (cached != null) {
+                currentCacheEntryId = cached.id
                 planState = PlanUiState.Success(cached.result, fromCache = true)
                 return
             }
         }
 
+        // 未命中最终结果缓存：有同起终点的原始数据快照就拿来重放，缺失的请求才调高德
+        val existingRaw = if (cs.cacheEnabled && !forceRefresh) {
+            rawCache.find(origin, dest, radiusM)
+        } else {
+            null
+        }
+
         planState = PlanUiState.Loading
         val config = settings.toPlannerConfig()
         planJob = scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                MixedRoutePlanner(AmapRouteDataSource(api), config).plan(origin, dest)
+            val execution = withContext(Dispatchers.IO) {
+                runPlan(
+                    origin = origin,
+                    dest = dest,
+                    config = config,
+                    cacheEnabled = cs.cacheEnabled,
+                    existingRaw = existingRaw,
+                )
             }
-            planState = when (result) {
+            if (cs.cacheEnabled) {
+                execution.snapshot?.let { snapshot ->
+                    if (forceRefresh) {
+                        // 刷新成功才替换旧原始快照；失败保留旧缓存
+                        if (execution.result is AmapResult.Ok) {
+                            rawCache.put(snapshot, radiusM)
+                            persistRawCache()
+                        }
+                    } else if (execution.rawChanged) {
+                        rawCache.put(snapshot, radiusM)
+                        persistRawCache()
+                    }
+                }
+            }
+            planState = when (val result = execution.result) {
                 is AmapResult.Ok -> {
                     if (cs.cacheEnabled) {
-                        // 强制刷新时替换匹配的旧缓存条目，普通新增才追加
-                        planCache.put(
-                            PlanCacheEntry(
-                                id = UUID.randomUUID().toString(),
-                                origin = origin,
-                                destination = dest,
-                                settings = settings,
-                                result = result.value,
-                                createdAtMs = System.currentTimeMillis(),
-                            ),
-                            replaceRadiusM = cs.effectiveMatchRadiusM,
+                        if (forceRefresh) {
+                            // 原始数据已更新：清掉同起终点的旧最终结果（含其它参数/方案类型）
+                            planCache.removeMatching(origin, dest, radiusM)
+                        }
+                        // 强制刷新时已清掉匹配旧条目；普通新增/替换维持 put 语义
+                        val entry = PlanCacheEntry(
+                            id = UUID.randomUUID().toString(),
+                            origin = origin,
+                            destination = dest,
+                            settings = settings,
+                            result = result.value,
+                            createdAtMs = System.currentTimeMillis(),
                         )
+                        planCache.put(entry, replaceRadiusM = radiusM)
+                        currentCacheEntryId = entry.id
                         cacheEntries = planCache.all()
                         persistCache()
                     }
-                    PlanUiState.Success(result.value)
+                    PlanUiState.Success(
+                        result.value,
+                        fromCache = execution.usedRawCache && execution.networkCalls == 0,
+                    )
                 }
                 is AmapResult.Err -> PlanUiState.Error(
                     info = result.info,
@@ -210,6 +296,43 @@ class PlanController(
                 )
             }
         }
+    }
+
+    private data class PlanExecution(
+        val result: AmapResult<PlanResult>,
+        val snapshot: RawPlanSnapshot?,
+        val rawChanged: Boolean,
+        val usedRawCache: Boolean,
+        val networkCalls: Int,
+    )
+
+    private suspend fun runPlan(
+        origin: Place,
+        dest: Place,
+        config: PlannerConfig,
+        cacheEnabled: Boolean,
+        existingRaw: RawPlanSnapshot?,
+    ): PlanExecution {
+        val apiSource = AmapRouteDataSource(api)
+        if (!cacheEnabled) {
+            val result = MixedRoutePlanner(apiSource, config).plan(origin, dest)
+            return PlanExecution(result, null, rawChanged = false, usedRawCache = false, networkCalls = 0)
+        }
+        val base = existingRaw ?: RawPlanSnapshot(
+            id = UUID.randomUUID().toString(),
+            origin = origin,
+            destination = dest,
+            createdAtMs = System.currentTimeMillis(),
+        )
+        val source = CachingRouteDataSource(apiSource, base)
+        val result = MixedRoutePlanner(source, config).plan(origin, dest)
+        return PlanExecution(
+            result = result,
+            snapshot = source.toSnapshot(),
+            rawChanged = source.changed,
+            usedRawCache = existingRaw != null,
+            networkCalls = source.networkCalls,
+        )
     }
 
     /** 关键字搜索起终点候选。 */
@@ -287,6 +410,7 @@ class PlanController(
 
     fun resetPlan() {
         planJob?.cancel()
+        currentCacheEntryId = null
         planState = PlanUiState.Idle
     }
 

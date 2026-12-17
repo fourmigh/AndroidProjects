@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -75,10 +74,13 @@ fun RoutesScreen(
     onBack: () -> Unit,
     onRetry: () -> Unit,
     onRefresh: () -> Unit,
+    canDeleteCache: Boolean = false,
+    onDeleteCache: () -> Unit = {},
 ) {
     var currentRoute by remember { mutableStateOf<Route?>(null) }
     var fullscreenRoute by remember { mutableStateOf(false) }
     var confirmRefresh by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
     val fullscreenDesc = stringResource(R.string.map_fullscreen)
 
     Scaffold(
@@ -91,6 +93,16 @@ fun RoutesScreen(
                 actions = {
                     val route = currentRoute
                     if (state is PlanUiState.Success && route != null) {
+                        // 删除按钮：移除当前路线的缓存记录，先二次确认
+                        if (canDeleteCache) {
+                            IconButton(onClick = { confirmDelete = true }) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_delete),
+                                    contentDescription = stringResource(R.string.action_delete),
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
                         // 刷新按钮：跳过缓存重新请求高德（成功后替换旧缓存），先二次确认
                         IconButton(onClick = { confirmRefresh = true }) {
                             Icon(
@@ -214,6 +226,27 @@ fun RoutesScreen(
             },
         )
     }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text(stringResource(R.string.action_delete)) },
+            text = { Text(stringResource(R.string.delete_cache_confirm_message)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    onDeleteCache()
+                }) {
+                    Text(stringResource(R.string.action_delete))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -243,9 +276,6 @@ private fun SuccessContent(
         ?: visible.firstOrNull()?.route
     // 把当前选中方案交给上层：标题栏右侧小地图与全屏地图使用
     LaunchedEffect(selectedRoute) { onSelectedRouteChange(selectedRoute) }
-    val transferList = remember(selectedRoute) {
-        selectedRoute?.let { transferPoints(it) }.orEmpty()
-    }
 
     Column(Modifier.fillMaxSize()) {
         Text(
@@ -261,42 +291,6 @@ private fun SuccessContent(
                 color = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
                 modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 4.dp),
             )
-        }
-
-        if (transferList.isNotEmpty()) {
-            LazyRow(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(transferList) { point ->
-                    val label = if (point.name.isBlank()) {
-                        stringResource(R.string.leg_transfer)
-                    } else {
-                        stringResource(R.string.map_transfer_title, point.name)
-                    }
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f))
-                            .clickable { fullscreenPoint = point }
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = stringResource(R.string.symbol_expand),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
-            }
         }
 
         if (hasDirect && routes.size > directRoutes.size) {

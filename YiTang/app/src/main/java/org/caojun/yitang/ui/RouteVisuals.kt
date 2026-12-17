@@ -37,7 +37,7 @@ fun transportKind(route: Route): TransportKind = when {
     else -> TransportKind.WALK
 }
 
-/** 换乘点：站名 + 坐标，用于方案地图上方的换乘点入口与放大地图。 */
+/** 换乘点：站名 + 坐标。 */
 data class MapPoint(val name: String, val location: LatLng)
 
 /**
@@ -46,6 +46,7 @@ data class MapPoint(val name: String, val location: LatLng)
  * 坐标优先用前一段的出站口（地铁 `alightingExit`），没有则用前一段下车站中心
  * （公交没有出入口）；名称取前一段下车站名，没有则取后一段上车站名。
  * 直达方案（不足两段乘车）返回空。
+ * 方案页的换乘点文字胶囊已移除，目前主要供单测使用；详情分界线用 [legBoundaryPoint]。
  */
 fun transferPoints(route: Route): List<MapPoint> {
     val rides = route.legs.filter { it is TransitLeg || it is TrainLeg }
