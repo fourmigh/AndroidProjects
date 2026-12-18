@@ -37,6 +37,88 @@ fun transportKind(route: Route): TransportKind = when {
     else -> TransportKind.WALK
 }
 
+/** 折叠卡片上单条线路胶囊的类型。 */
+enum class RouteLineKind { METRO, BUS, TRAIN, WALK }
+
+/**
+ * 一条乘车线路的展示数据：交通类型 + 精简线路号。
+ * [line] 已去掉方向区间（括号内容）与重复的「地铁 / 公交 / 号 / 路」等字，如「2」「4外圈」「71区间」；
+ * 空串表示只显示类型文字。
+ */
+data class RouteLineBadge(val kind: RouteLineKind, val line: String)
+
+/**
+ * 方案卡片折叠状态要展示的线路列表：按 legs 顺序列出每条乘车线路并去重。
+ * - 地铁：去掉「轨道交通」「地铁」前缀和「号线」，保留「内圈 / 外圈」等后缀
+ *   （如「地铁2号线(…--…)」→「2」，「地铁4号线外圈(…)」→「4外圈」）；
+ * - 公交（非地铁 TransitLeg）：去掉「公交」前缀与第一个「路」字，保留「路」后的「区间」等后缀
+ *   （如「123路(…)」→「123」，「71路区间(…)」→「71区间」，「浦东62路(…)」→「浦东62」；
+ *   没有「路」字的如「隧道六线」原样保留）；
+ * - 火车：取车次 `tripNo`；
+ * - 没有任何乘车段（纯步行/纯骑行）时返回单条 [RouteLineKind.WALK]。
+ */
+fun routeLineBadges(route: Route): List<RouteLineBadge> {
+    val out = LinkedHashSet<RouteLineBadge>()
+    route.legs.forEach { leg ->
+        val badge = when (leg) {
+            is TransitLeg -> {
+                val name = stripLineDirection(leg.lineName)
+                if (leg.isMetro) {
+                    RouteLineBadge(RouteLineKind.METRO, shortMetroLine(name))
+                } else {
+                    RouteLineBadge(RouteLineKind.BUS, shortBusLine(name))
+                }
+            }
+            is TrainLeg -> RouteLineBadge(RouteLineKind.TRAIN, leg.tripNo.trim())
+            else -> null
+        }
+        if (badge != null) out.add(badge)
+    }
+    if (out.isEmpty()) out.add(RouteLineBadge(RouteLineKind.WALK, ""))
+    return out.toList()
+}
+
+/** 地铁线路号精简：去前缀与「号线」，保留内圈/外圈等后缀；无「号线」可去的（如磁浮线）保留原名。 */
+private fun shortMetroLine(name: String): String =
+    name.removePrefix("轨道交通").removePrefix("地铁").replace("号线", "").trim()
+
+/** 公交线路号精简：去掉第一个「路」字并保留其后内容；没有「路」字的线路名（如隧道六线）原样保留。 */
+private fun shortBusLine(name: String): String {
+    val noPrefix = name.removePrefix("公交").trim()
+    val road = noPrefix.indexOf('路')
+    if (road < 0) return noPrefix
+    return (noPrefix.substring(0, road) + noPrefix.substring(road + 1)).trim()
+}
+
+/**
+ * 把若干宽度（像素）按 [maxWidth] 贪心分成多行，返回每行对应的下标列表。
+ * 同一行相邻项之间间隔 [gap]；单项宽度超过 [maxWidth] 时独占一行。
+ */
+internal fun badgeRows(widths: List<Int>, maxWidth: Int, gap: Int): List<List<Int>> {
+    if (widths.isEmpty()) return emptyList()
+    val rows = ArrayList<List<Int>>()
+    var current = ArrayList<Int>()
+    var used = 0
+    widths.forEachIndexed { index, width ->
+        val needed = if (current.isEmpty()) width else used + gap + width
+        if (current.isNotEmpty() && needed > maxWidth) {
+            rows.add(current)
+            current = ArrayList()
+            current.add(index)
+            used = width
+        } else {
+            current.add(index)
+            used = needed
+        }
+    }
+    if (current.isNotEmpty()) rows.add(current)
+    return rows
+}
+
+/** 高德线路名带方向区间，如「地铁2号线(浦东…--蟠祥路…)」；只保留括号前名称。 */
+private fun stripLineDirection(raw: String): String =
+    raw.substringBefore('(').substringBefore('（').trim()
+
 /** 换乘点：站名 + 坐标。 */
 data class MapPoint(val name: String, val location: LatLng)
 

@@ -51,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -468,26 +469,30 @@ fun RouteCard(
                 .then(if (exportMode) Modifier else Modifier.animateContentSize()),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = durationText(context, route.durationS),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = transfersText(context, route.transfers),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                )
-                Spacer(Modifier.weight(1f))
-                TransportBadge(transportKind(route))
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = context.getString(R.string.routes_fare, formatFare(route.fareYuan)),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-            }
+            RouteHeader(
+                left = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = durationText(context, route.durationS),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = transfersText(context, route.transfers),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                        )
+                    }
+                },
+                badges = routeLineBadges(route),
+                fare = {
+                    Text(
+                        text = context.getString(R.string.routes_fare, formatFare(route.fareYuan)),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                },
+            )
 
             if (scored.tags.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -616,24 +621,117 @@ private fun MapFullscreenDialog(
     }
 }
 
+/**
+ * 卡片首行：左侧时长 + 换乘说明、右侧票价；线路胶囊优先放在票价左边原来的位置。
+ * 一行放得下就留在首行靠右；放不下时整组线路胶囊换到下一行，
+ * 下一行按整行宽度自动折行，首行只保留时长/换乘说明/票价。
+ *
+ * 每个子节点（左/票价/每枚胶囊都是独立 Measurable）在一次 measure 中只测量一次，
+ * 不能先量再按另一组约束重测（Compose 会抛 IllegalStateException，列表预取重新测量时必现）。
+ */
 @Composable
-private fun TransportBadge(kind: TransportKind) {
-    val color = when (kind) {
-        TransportKind.METRO -> LegColors.Subway
-        TransportKind.BUS -> LegColors.Bus
-        TransportKind.METRO_BUS -> LegColors.Transfer
-        TransportKind.TRAIN -> LegColors.Transfer
-        TransportKind.WALK -> LegColors.Walk
-    }
-    val label = stringResource(
-        when (kind) {
-            TransportKind.METRO -> R.string.transport_metro
-            TransportKind.BUS -> R.string.transport_bus
-            TransportKind.METRO_BUS -> R.string.transport_metro_bus
-            TransportKind.TRAIN -> R.string.transport_train
-            TransportKind.WALK -> R.string.transport_walk
+private fun RouteHeader(
+    left: @Composable () -> Unit,
+    badges: List<RouteLineBadge>,
+    fare: @Composable () -> Unit,
+) {
+    Layout(
+        content = {
+            left()
+            badges.forEach { LineBadge(it) }
+            fare()
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val edgeGap = 8.dp.roundToPx()
+        val badgeGap = 6.dp.roundToPx()
+        val badgeRowGap = 4.dp.roundToPx()
+        val rowGap = 8.dp.roundToPx()
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val leftPlaceable = measurables[0].measure(loose)
+        val farePlaceable = measurables.last().measure(loose)
+        val badgePlaceables = if (badges.isEmpty()) {
+            emptyList()
+        } else {
+            measurables.subList(1, measurables.lastIndex).map { it.measure(loose) }
         }
-    )
+        val badgesWidth = if (badgePlaceables.isEmpty()) {
+            0
+        } else {
+            badgePlaceables.sumOf { it.width } + badgeGap * (badgePlaceables.size - 1)
+        }
+        val remaining = width - leftPlaceable.width - farePlaceable.width - edgeGap * 2
+        val inline = badgePlaceables.isEmpty() || badgesWidth <= remaining
+
+        if (inline) {
+            val rowHeight = maxOf(
+                leftPlaceable.height,
+                farePlaceable.height,
+                badgePlaceables.maxOfOrNull { it.height } ?: 0,
+            )
+            layout(width, rowHeight) {
+                leftPlaceable.placeRelative(0, (rowHeight - leftPlaceable.height) / 2)
+                farePlaceable.placeRelative(width - farePlaceable.width, (rowHeight - farePlaceable.height) / 2)
+                var x = width - farePlaceable.width - edgeGap - badgesWidth
+                badgePlaceables.forEach { p ->
+                    p.placeRelative(x, (rowHeight - p.height) / 2)
+                    x += p.width + badgeGap
+                }
+            }
+        } else {
+            val rows = badgeRows(badgePlaceables.map { it.width }, width, badgeGap)
+            val rowHeights = rows.map { row -> row.maxOf { badgePlaceables[it].height } }
+            val badgesHeight = rowHeights.sum() + badgeRowGap * (rows.size - 1)
+            val firstRowHeight = maxOf(leftPlaceable.height, farePlaceable.height)
+            layout(width, firstRowHeight + rowGap + badgesHeight) {
+                leftPlaceable.placeRelative(0, (firstRowHeight - leftPlaceable.height) / 2)
+                farePlaceable.placeRelative(
+                    width - farePlaceable.width,
+                    (firstRowHeight - farePlaceable.height) / 2,
+                )
+                var y = firstRowHeight + rowGap
+                rows.forEachIndexed { rowIndex, row ->
+                    val rowHeight = rowHeights[rowIndex]
+                    var x = 0
+                    row.forEach { index ->
+                        val p = badgePlaceables[index]
+                        p.placeRelative(x, y + (rowHeight - p.height) / 2)
+                        x += p.width + badgeGap
+                    }
+                    y += rowHeight + badgeRowGap
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LineBadge(badge: RouteLineBadge) {
+    val color = when (badge.kind) {
+        RouteLineKind.METRO -> LegColors.Subway
+        RouteLineKind.BUS -> LegColors.Bus
+        RouteLineKind.TRAIN -> LegColors.Transfer
+        RouteLineKind.WALK -> LegColors.Walk
+    }
+    val label = when (badge.kind) {
+        RouteLineKind.METRO -> if (badge.line.isEmpty()) {
+            stringResource(R.string.transport_metro)
+        } else {
+            badge.line
+        }
+        RouteLineKind.BUS -> if (badge.line.isEmpty()) {
+            stringResource(R.string.transport_bus)
+        } else {
+            badge.line
+        }
+        RouteLineKind.TRAIN -> if (badge.line.isEmpty()) {
+            stringResource(R.string.transport_train)
+        } else {
+            badge.line
+        }
+        RouteLineKind.WALK -> stringResource(R.string.transport_walk)
+    }
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(4.dp))
@@ -642,15 +740,11 @@ private fun TransportBadge(kind: TransportKind) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        when (kind) {
-            TransportKind.METRO, TransportKind.TRAIN ->
+        when (badge.kind) {
+            RouteLineKind.METRO, RouteLineKind.TRAIN ->
                 TransportGlyph(R.drawable.ic_transport_metro, color)
-            TransportKind.BUS -> TransportGlyph(R.drawable.ic_transport_bus, color)
-            TransportKind.METRO_BUS -> {
-                TransportGlyph(R.drawable.ic_transport_metro, color)
-                TransportGlyph(R.drawable.ic_transport_bus, color)
-            }
-            TransportKind.WALK -> TransportGlyph(R.drawable.ic_transport_walk, color)
+            RouteLineKind.BUS -> TransportGlyph(R.drawable.ic_transport_bus, color)
+            RouteLineKind.WALK -> TransportGlyph(R.drawable.ic_transport_walk, color)
         }
         Text(text = label, style = MaterialTheme.typography.labelSmall, color = color)
     }

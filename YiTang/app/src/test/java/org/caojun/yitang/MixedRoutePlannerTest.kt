@@ -4,7 +4,6 @@ import kotlinx.coroutines.runBlocking
 
 import org.caojun.yitang.domain.AmapErrorKind
 import org.caojun.yitang.domain.AmapResult
-import org.caojun.yitang.domain.ConnectionPreference
 import org.caojun.yitang.domain.LatLng
 import org.caojun.yitang.domain.LegKind
 import org.caojun.yitang.domain.MixedRoutePlanner
@@ -2253,61 +2252,6 @@ class MixedRoutePlannerTest {
             "无地铁时保留的公交换乘方案应与单查公交一致",
             noMetroResult.routes.all { it.route.transfers > 0 },
         )
-    }
-
-    @Test
-    fun `排序偏好 骑行距离优先按总骑行距离排序`() = runBlocking<Unit> {
-        val entranceA = LatLng(121.4800, 31.2304)
-        val entranceB = LatLng(121.4900, 31.2304)
-        val rideA = rideRoute(5000, 1200) // 长骑行
-        val rideB = rideRoute(1000, 240) // 短骑行
-        fun direct(id: String, firstWalkS: Int, transitS: Int, entrance: LatLng) =
-            threeLegRoute(
-                firstWalkM = 900,
-                firstWalkS = firstWalkS,
-                lastWalkM = 100,
-                lastWalkS = 80,
-                transitS = transitS,
-                lineId = id,
-                entrance = entrance,
-            )
-        val a = direct("A", 100, 100, entranceA) // 骑行后变体较快但骑 5000m
-        val b = direct("B", 100, 1200, entranceB) // 骑行后变体较慢但骑 1000m
-        val rides = mapOf(
-            "${SH_ORIGIN.location.toAmap()}>${entranceA.toAmap()}" to rideA,
-            "${SH_ORIGIN.location.toAmap()}>${entranceB.toAmap()}" to rideB,
-        )
-        val source = FakeRouteDataSource(
-            byStrategy = mapOf(0 to listOf(a, b)),
-            rides = rides,
-            defaultRide = null,
-        )
-        val balanced = ok(
-            plan(source, config = PlannerConfig(transportMode = TransportMode.METRO))
-        )
-        val shortest = ok(
-            plan(
-                source,
-                config = PlannerConfig(
-                    transportMode = TransportMode.METRO,
-                    connectionPreference = ConnectionPreference.SHORTEST_RIDE_DISTANCE,
-                ),
-            )
-        )
-        fun variantIndex(result: org.caojun.yitang.domain.PlanResult, lineId: String): Int =
-            result.routes.indexOfFirst { sr ->
-                sr.route.legs.firstOrNull()?.kind == LegKind.RIDE &&
-                    sr.route.legs.filterIsInstance<TransitLeg>().any { it.lineId == lineId }
-            }
-        assertTrue("总时长优先时更快的 A 骑行变体排在前面", variantIndex(balanced, "A") < variantIndex(balanced, "B"))
-        assertTrue("骑行距离优先时短骑行的 B 变体排在前面", variantIndex(shortest, "B") < variantIndex(shortest, "A"))
-        assertEquals(
-            "骑行距离优先时骑行距离单调不减",
-            shortest.routes.map { it.route.rideDistanceM }.sorted(),
-            shortest.routes.map { it.route.rideDistanceM },
-        )
-        // 不骑车的原始方案骑行距离为 0，排在带骑行方案前面
-        assertTrue(shortest.routes.take(2).all { it.route.rideDistanceM == 0 })
     }
 
     @Test

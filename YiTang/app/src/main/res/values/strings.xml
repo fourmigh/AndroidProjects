@@ -53,12 +53,7 @@
 
     <!-- 骑行参数 -->
     <string name="ride_title">骑行参数</string>
-    <string name="ride_summary">%1$s · %2$d 米 / %3$s 公里 / %4$d km/h</string>
-    <string name="ride_connection_pref">排序偏好</string>
-    <string name="connection_shortest_duration">总时长优先</string>
-    <string name="connection_shortest_ride_distance">骑行距离优先</string>
-    <string name="ride_connection_shortest_duration_hint">总时长优先：按总时长从短到长排序，时长相同再比等效时间</string>
-    <string name="ride_connection_shortest_ride_distance_hint">骑行距离优先：按总骑行距离从短到长排序（不骑车方案排最前），相同再比总时长</string>
+    <string name="ride_summary">%1$d 米 / %2$s 公里 / %3$d km/h</string>
     <string name="toggle_on">开</string>
     <string name="toggle_off">关</string>
     <string name="ride_min_walk">步行超过</string>

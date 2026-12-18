@@ -17,7 +17,7 @@ transit(O, D)                     高德公交算路，自带首末段步行
 |---|---|
 | 1. 高德 Key 申请与配置自检 | ✅ 两个 Key 已申请并实测通过，字段结构见第六节 |
 | 2. Web API 客户端 + 公交/骑行响应解析 | ✅ 解析层测试全绿，字段结构见第六节 |
-| 3. 混合方案生成、替换规则、评分、去重 | ✅ app 230 个测试（含 17 个真实网络集成测试）+ shared 跨平台测试 16(JVM)/18(JS) |
+| 3. 混合方案生成、替换规则、评分、去重 | ✅ app 238 个测试（含 17 个真实网络集成测试）+ shared 跨平台测试 16(JVM)/18(JS) |
 | 4. 起终点选择 / 方案列表 / 地图分段渲染 / 骑行参数 | ✅ 已完成，见「阶段 4」 |
 | 5. 分段导航（骑行步行轻量导航 + 地铁乘车引导） | ⬜ 下一步 |
 
@@ -451,7 +451,7 @@ app/src/main/java/org/caojun/yitang/
 └── ui/ ...                      Compose 界面
 app/src/test/java/org/caojun/yitang/
 ├── PlannerFixtures.kt         假数据源 + 合成路线构造器（RouteDataSource 为 suspend）
-├── MixedRoutePlannerTest.kt   77 个（测试体包 runBlocking）
+├── MixedRoutePlannerTest.kt   76 个（测试体包 runBlocking）
 ├── RawCacheReuseTest.kt       4 个（原始数据跨模式重放/改参数重算/补缺请求）
 ├── ScorerTest.kt              22 个
 ├── RideSettingsTest.kt        7 个
@@ -464,7 +464,7 @@ app/src/test/java/org/caojun/yitang/
 - `shared` 让 Android/JVM 与 Kotlin/JS 运行同一份算法、解析与缓存编解码：
   `:shared:jvmTest`（16 个）与 `:shared:jsNodeTest`（18 个，含 `JsBridgeTest` 验证 Promise 桥接）。
   `commonTest` 用最小内联 JSON 覆盖 City/Poi/Path/Transit 解析、PlanCacheCodec、RawPlanCacheCodec/CachingRouteDataSource、
-  `PlanJson` 端到端规划（含骑行替换）；原 `app/src/test` 的 230 个真实 fixture / 集成用例仍跑 JVM。
+  `PlanJson` 端到端规划（含骑行替换）；原 `app/src/test` 的 238 个真实 fixture / 集成用例仍跑 JVM。
 - 小程序（或浏览器）侧使用导出模块（`:shared:jsNodeProductionLibraryDistribution`
   生成到 `shared/build/dist/js/productionLibrary/`，生产编译 JS + 依赖约 1.1 MB）：
 
@@ -559,8 +559,7 @@ planSingle(origin, destination, mode)
 ├─ ④ 剔除仍含打车的方案（excludeTaxiRoutes=true；先替换再剔除）
 │
 ├─ ⑤ 评分排序：Scorer.equivalentSeconds
-│     排序偏好=总时长优先（默认）：durationS 升序，equivalentSeconds 兜底
-│     排序偏好=骑行距离优先：总骑行距离 rideDistanceM 升序 → durationS → equivalentSeconds
+│     固定按总时长升序：durationS 升序，equivalentSeconds 兜底
 │
 ├─ ⑥ 去重：按 Scorer.dedupeKey（必须在 take(topK) 之前）
 │
@@ -589,7 +588,7 @@ plan(origin, destination)
 │     └─ 高德没有地铁方案（只有公交）→ 保留公交换乘方案（原始最优 3 条）
 │
 ├─ mergeAll：合并两边 routes → 重新算 equivalentSeconds
-│     → 按排序偏好排序 → 按 dedupeKey 去重 → 重新 assignTags
+│     → 按总时长排序 → 按 dedupeKey 去重 → 重新 assignTags
 │     → 不再二次截断；诊断计数相加
 │
 ├─ 一边成功一边失败 → 返回成功的一边
@@ -681,16 +680,12 @@ plan(origin, dest, forceRefresh)
 - **公交合并规则（有地铁只展示一趟公交）**：
   - 若地铁侧有含地铁的方案：公交侧只保留 **0 换乘**方案（高德原始一趟公交直达、首辆公交截断出的「一趟公交 + 骑行」、公交站枚举拼出的「骑行 + 一趟公交」），隐藏公交换乘原始方案；
   - 若高德没有地铁方案（地铁侧无任何含地铁方案，或地铁侧失败只有公交结果）：保留公交换乘原始方案（最多 3 条），同时保留所有 0 换乘公交方案。
-  - 合并后按排序偏好排序、去重，并重新计算 `RECOMMENDED` / `FASTEST` 等标签；合并后**不再二次截断**。
+  - 合并后按总时长排序、去重，并重新计算 `RECOMMENDED` / `FASTEST` 等标签；合并后**不再二次截断**。
 - **单遍结果过滤（地铁 / 公交两遍各自应用）**：规划过程完全不变（所有基线照旧做截断、枚举、替换），
   只在单遍输出阶段：
   - **高德原始基线整体**（不区分直达/换乘，含「打车 → 骑行」替换后的版本）按排序只保留**最优的 3 条**；
   - **本地生成的 0 换乘方案全部保留**（换乘截断、站点枚举、0 换乘基线的首末替换/插入），不占 3 条名额；
   - **本地生成的换乘变体不展示**（换乘基线的首末骑行替换版本等）。
-- **排序偏好**（用户可选两项，枚举 `ConnectionPreference`）：
-  - **总时长优先**（默认，`SHORTEST_DURATION`）：按总时长升序、等效时间兜底，允许较长骑行换少换乘 / 更快；
-  - **骑行距离优先**（`SHORTEST_RIDE_DISTANCE`）：先按整条路线总骑行距离 `rideDistanceM` 升序（不骑车的方案为 0 排最前），再按总时长、等效时间；
-  - 只是排序偏好，不改变候选生成；`骑行最远` 仍是上限，不会主动找接近上限的远站。
 - 默认不再比较「骑行是不是比步行快」，也不计取还车缓冲：步行达到「步行超过」且骑行不超过「骑行最远」就直接换骑行，原步行方案仍保留。
 
 关键是**没有换乘方案 ≠ 没有直达方案**。`strategy=0` 按综合最优可能只给换乘线，
@@ -782,7 +777,6 @@ plan(origin, dest, forceRefresh)
 
 | 参数 | 默认 | 防呆范围 | 说明 |
 |---|---|---|---|
-| 排序偏好（`connectionPreference`） | 总时长优先 | 总时长优先 / 骑行距离优先 | 两选一分段控件（标题「排序偏好」）。**总时长优先**（`SHORTEST_DURATION`）：按总时长从短到长，时长相同再比等效时间；**骑行距离优先**（`SHORTEST_RIDE_DISTANCE`）：按总骑行距离从短到长（不骑车方案排最前），相同再比总时长。仅影响排序，不改变候选生成；旧名称 `BALANCED` / `SHORTEST_RIDE` 读取时兼容映射 |
 | 方案类型（`transportMode`） | 都查（固定） | 不显示切换 | 参数卡片不再显示此项；`RideSettings` 默认且强制 `ALL`，旧版单查缓存不再命中。都查=地铁、公交各跑一遍并按规则过滤；有地铁时公交只展示 0 换乘（含首辆公交截断），无地铁时保留公交换乘方案 |
 | 步行超过（`minWalkToReplaceM`） | 800 米 | 0 ~ 100 km | 步行短于它就不换骑行；开关关掉时不拦截 |
 | 骑行最远（`maxRideM`） | 5.0 公里 | 0.1 ~ 100 km | 骑行接驳上限，也是「打车换骑行」唯一的边界；同时决定站点枚举的搜索半径与最远距离；开关关掉时不限制 |
@@ -802,7 +796,7 @@ plan(origin, dest, forceRefresh)
 
 - **`busAlternatives = 10`**：公交「不乘地铁」基线返回条数（文档上限 10），候选多一点便于本地筛 0 换乘。
 - **`maxBusStopsPerSide = 3`**（与 `maxStationsPerSide = 3`）：每侧先枚举的最近站点数；范围由 `maxRideM` 决定。公交 0 换乘查不到时起点侧扩大到 **`EXPANDED_ORIGIN_BUS_STOPS = 10`**（同一页 POI 最近 25 站内，不翻页；只对查到 0 换乘的站发骑行请求）。
-- **排序偏好**：`ConnectionPreference.SHORTEST_DURATION`（总时长优先，默认）沿用总时长排序；`SHORTEST_RIDE_DISTANCE`（骑行距离优先）先按 `rideDistanceM` 升序，再按总时长/等效时间。`骑行最远` 始终只是上限，不追求接近上限。
+- **结果排序**：固定按总时长升序（`durationS` 升序，相同再比 `equivalentSeconds`），不提供额外排序切换；`骑行最远` 始终只是上限，不追求接近上限。
 - **`minRideToStationM = 600`**：站点枚举的直线距离下限，太近不值得骑。
 - **`baseAlternatives = 5`**：**别设太小**。实测「14 号线 + 打车」这种直达方案
   可能排在第 4、5 位，只取 3 条就会漏掉，导致「明明有直达却查不出来」。
@@ -820,8 +814,7 @@ plan(origin, dest, forceRefresh)
 ### 排序与展示（全部列出，用户自选）
 
 - **默认按时长升序**，单模式 `topK = 20`，把所有可行方案都列出来，由用户自己挑；都查时两边各取 20 条后合并（最多 40 条），不再二次截断。
-- **单遍结果过滤**：高德原始方案整体（直达/换乘同一池，含打车替换为骑行后的版本）按当前排序偏好只保留最优的 3 条；本地生成的 0 换乘方案（截断、枚举、首末替换产生的）全部保留；本地生成的换乘变体不展示。都查的地铁、公交两遍各自过滤后，再按「有地铁方案时隐藏公交换乘」规则合并。
-- **排序偏好**：默认「总时长优先」（总时长升序）；选「骑行距离优先」时先按总骑行距离升序（不骑车方案 0 骑排最前），再按总时长/等效时间。
+- **单遍结果过滤**：高德原始方案整体（直达/换乘同一池，含打车替换为骑行后的版本）按总时长排序只保留最优的 3 条；本地生成的 0 换乘方案（截断、枚举、首末替换产生的）全部保留；本地生成的换乘变体不展示。都查的地铁、公交两遍各自过滤后，再按「有地铁方案时隐藏公交换乘」规则合并。
 - `preferDirect = false`（默认）：不强制直达优先。
   打开后才会「直达优先 + 含打车排最后」，适合「绝不换乘」的场景。
 - 列表页有 **「全部 / 只看直达」** 筛选，**默认全部**。
@@ -852,7 +845,7 @@ plan(origin, dest, forceRefresh)
          + 有骑行接驳 ? 120s : 0
 ```
 
-排序后去重（**去重要在 `take(topK)` 之前**，否则重复项挤占名额）；地铁/公交两遍各自再按「高德原始方案整体最优 3 条 + 本地生成的 0 换乘全部保留」过滤，`take(topK)` 后打标签；都查合并前若地铁侧有含地铁方案，则公交侧只留 `transfers == 0`；最后合并、按排序偏好重新排序并重算标签：
+排序后去重（**去重要在 `take(topK)` 之前**，否则重复项挤占名额）；地铁/公交两遍各自再按「高德原始方案整体最优 3 条 + 本地生成的 0 换乘全部保留」过滤，`take(topK)` 后打标签；都查合并前若地铁侧有含地铁方案，则公交侧只留 `transfers == 0`；最后合并、按总时长重新排序并重算标签：
 
 | 标签 | 规则 |
 |---|---|
@@ -926,7 +919,7 @@ plan(origin, dest, forceRefresh)
 
 ```powershell
 cd YiTang
-.\gradlew.bat :app:testDebugUnitTest                          # 230 个全跑（含 17 个真实网络集成测试）
+.\gradlew.bat :app:testDebugUnitTest                          # 238 个全跑（含 17 个真实网络集成测试）
 .\gradlew.bat :app:testDebugUnitTest -Pskip.integration=true  # 213 个离线单测，不耗配额
 .\gradlew.bat :shared:jvmTest                                 # 共享层 JVM 16 个
 .\gradlew.bat :shared:jsNodeTest                              # 共享层 JS/Node 18 个（系统 Node + npm）
@@ -947,8 +940,8 @@ app/src/main/java/org/caojun/yitang/
 │   ├── HomeScreen.kt          起终点卡片（一键对调）、骑行参数卡片、查路线
 │   ├── RoutesScreen.kt        方案列表：卡片展开单选、全部/只看直达筛选
 │   ├── RouteLegDetails.kt     分段详情（线路、上下车站、出入口、乘几站、首末班、中间站）
-│   ├── RouteVisuals.kt        分段配色 + 时长/距离/标签的资源化格式化
-│   ├── RideSettingsCard.kt    骑行参数：排序偏好/开关（ComposeWidgets SegmentedControl）+ 数字输入
+│   ├── RouteVisuals.kt        分段配色 + 线路胶囊提取 + 时长/距离/标签的资源化格式化
+│   ├── RideSettingsCard.kt    骑行参数：开关 + 数字输入
 │   ├── RouteMapView.kt        地图分段着色（步行灰虚线 / 骑行橙 / 公交红 / 地铁蓝）
 │   ├── MapSection.kt          自检页地图 + 定位
 │   ├── PlanController.kt      状态与编排：搜索、规划、错误文案、参数注入
@@ -956,7 +949,7 @@ app/src/main/java/org/caojun/yitang/
 │   └── PrivacyDialog.kt       首次启动隐私同意
 app/src/test/java/org/caojun/yitang/
 ├── LegDetailTest.kt           8 个（分段结构：站数、首末班、中间站、票价）
-├── RouteVisualsTest.kt        5 个（HHMM / 票价 / 交通工具类型）
+├── RouteVisualsTest.kt        14 个（HHMM / 票价 / 交通工具类型 / 线路胶囊精简与折行）
 └── MapPointTest.kt            8 个（换乘点提取、分段衔接点）
 ├── PlanCacheTest.kt           14 个（命中/半径/参数隔离/分组/清空/put 替换/按 id 删除/删空分组消失/缓存设置/removeMatching/entryById）
 ├── RawCacheReuseTest.kt       4 个（原始快照跨模式重放、只补缺失请求、改速度本地重算、单查换乘仍限 3 条）
@@ -981,26 +974,33 @@ app/src/test/java/org/caojun/yitang/
   （以换乘点为中心 zoom≈17.5，画出整条路线并标记），关闭即销毁 MapView；
   不做静态地图缩略图，不占 Web 服务配额。
 - **方案卡片**：默认全部列出、按时长升序；点卡片展开详情，**同时只展开一条**；
-  票价左边有一个交通工具文字胶囊（地铁 / 公交 / 地铁+公交 / 火车 / 步行），
-  带对应配色与矢量图标；图标是通用地铁/公交图形，不是各地运营方商标。
-  中间站默认收起，点「中间站 N」再展开。
+  折叠时用**逐条线路胶囊**显示方案内所有乘车线路（按 legs 顺序去重），每枚胶囊是「类型图标 + 精简线路号」：
+  地铁显示 `2`、`4外圈`、`4内圈`、`11`（去掉「地铁 / 轨道交通」前缀和「号线」，保留内圈/外圈），
+  公交显示 `123`、`71`、`71区间`、`浦东62`（去掉「公交」前缀与「路」字，保留路后的「区间」和地名前缀；
+  「隧道六线」这类无「路」字的原样保留），火车显示车次 `G7024`，纯步行/纯骑行回退「步行」。
+  线路号由高德 `lineName` 去掉方向括号后按上述规则精简（`routeLineBadges`），线路名为空时回退显示「地铁 / 公交 / 火车」；
+  带地铁蓝/公交红/火车紫/步行灰配色与矢量图标（通用图形，不是各地运营方商标）。
+  原先单一的「地铁 / 公交 / 地铁+公交」整体徽章已移除；线路胶囊优先放在首行票价左边（即原先徽章的位置），
+  首行放不下时整组换到时长/票价下方一行并按整行宽度自动折行（`badgeRows` 贪心分行）。
+  `RouteHeader` 自定义布局中左侧、票价、每枚胶囊都是独立子节点且各只测量一次，避免列表预取重测时触发
+  「measure() may not be called multiple times on the same Measurable」崩溃。中间站默认收起，点「中间站 N」再展开。
 - **长按分享路线卡片**：长按任意卡片（同时设为选中）→ 离屏渲染选中蓝色圆角卡片的**完整长图**
   （固定展开详情并展开所有中间站，不受屏幕高度限制；隐藏「收起/展开」文字与段间地图按钮）→
   保存到 `cacheDir/share/route_*.png`，经 `FileProvider`（`res/xml/file_paths.xml`）调起系统分享；
   生成期间显示 loading 遮罩，失败提示，只保留最新一张分享图。
 - **详情文本**：不推断方向，只显示线路名、上/下车站、出入口、乘坐站数、首末班、票价、时长。
 - **错误提示分流**：`AmapResult.Err.kind`（`AmapErrorKind`）分成 KEY / QUOTA / RATE_LIMIT / NETWORK / MALFORMED / OTHER，各给一句中文提示；QPS 重试与 UI 分支共用同一套判断。
-- **文案全部在 `res/values/strings.xml`**（193 条，按页面分组），代码里不写界面字面量。
+- **文案全部在 `res/values/strings.xml`**（188 条，按页面分组），代码里不写界面字面量。
   唯一保留的中文是 `Vehicle` 枚举的 `aliases`（`地铁`/`轨道`/`公交`…），
   它是高德 `busline.type` 的原始协议值，属于数据判定而不是文案，挪进资源会失效。
-- **骑行参数**：`SharedPreferences` 持久化，方案类型固定都查、不再显示切换；新增「排序偏好」两选一（默认 总时长优先 / 骑行距离优先）；默认 800 米 / 5.0 公里 / 15 km/h，
+- **骑行参数**：`SharedPreferences` 持久化，方案类型固定都查、结果固定按时长排序，均不显示切换；默认 800 米 / 5.0 公里 / 15 km/h，
   所有开关默认开启；每个控件下方有一行灰色小字，随当前状态与数值说明影响；
   改完参数要重新点「查路线」才生效（不做自动重算，省配额）。
 - **骑行参数 / 缓存设置共用组件**：卡片壳、开关、数字行、弹窗与下方小字集中在 `ui/settings/SettingsKit.kt`，
   骑行参数卡片与缓存设置卡片复用同一套样式。
 - **两层缓存**：标题栏「缓存」进入缓存页（release 也显示）；设置包括启用缓存、太近不规划（默认 500 米）、
   匹配半径（默认 300 米），每个控件下同样有开/关说明；关闭「启用缓存」后不读也不写两层缓存。
-  1. **最终结果缓存**（`filesDir/plan_cache.json`，永久、无条数上限，只在成功结果时写入）：按完整 `RideSettings`（含排序偏好）隔离，
+  1. **最终结果缓存**（`filesDir/plan_cache.json`，永久、无条数上限，只在成功结果时写入）：按完整 `RideSettings` 隔离，
      只有起终点都在匹配半径内且参数完全一致才命中；方案类型固定都查，加载时过滤掉旧版单查地铁/公交条目；
      缓存页按参数分组展示（一行跑马灯摘要 + 下拉切换，摘要不含方案类型），
      点某条进入只读方案页（复用 `RoutesScreen`，不请求高德）；起终点距离小于「太近不规划」时直接提示步行、0 次调用。
@@ -1012,7 +1012,7 @@ app/src/test/java/org/caojun/yitang/
        只有请求更大半径才重新请求；失败响应不缓存，下次仍会重试。
   - **命中顺序**：先查当前 `RideSettings` 的最终结果缓存；未命中时有同起终点原始快照就用 `CachingRouteDataSource` 重放规划，
     已有请求全部本地复用，只对缺失请求（例如已查地铁后改查都查时缺的公交 `strategy=5`、公交站 POI）访问高德并回写快照，
-    算出的最终结果再写入最终结果缓存。切换排序偏好可能有缺失请求则只补缺失；改骑行速度/步行阈值等纯本地重算；
+    算出的最终结果再写入最终结果缓存。切换参数可能有缺失请求则只补缺失；改骑行速度/步行阈值等纯本地重算；
     只有确实一个请求都没发时才算缓存命中，顶部显示「使用缓存结果」。
   - 方案页标题栏删除按钮（仅当前结果对应缓存时显示）：二次确认后删除当前路线那条最终结果缓存并落盘，
     同时删除匹配的原始数据快照（其它参数分组已有结果不受影响），屏幕结果保留、不再显示「使用缓存结果」；
@@ -1021,10 +1021,10 @@ app/src/test/java/org/caojun/yitang/
   - 缓存页「清空缓存」同时清空最终结果缓存和原始数据缓存；原始数据缓存不单独在缓存页展示条目。
 - **控件复用**：`settings.gradle.kts` include 了 `ComposeWidgets` 的 `:widgets-theme`、
   `:widgets-segmented-common`、`:widgets-segmented-widgettheme`，`MixedTheme` 里包一层 `WidgetTheme`；
-  排序偏好（总时长优先 / 骑行距离优先）与每项参数的「开/关」都用胶囊分段选择器 `SegmentedControl`；方案类型已固定都查，不再显示。
+  每项参数的「开/关」都用胶囊分段选择器 `SegmentedControl`；方案类型已固定都查、结果固定按时长排序，均不再显示。
   都查会分别跑一遍地铁和公交再合并：有地铁方案时公交只保留 0 换乘方案（首辆公交截断 + 骑行 / 公交站枚举 / 高德一趟直达），无地铁方案时才保留公交换乘方案。
   公交查询请求 strategy=5（不乘地铁），并枚举终点/起点周边公交站（POI 150700）：终点侧最近 3 站；起点侧最近 3 站，0 换乘查不到时扩大到同一页最多 10 站（支持先骑行较远去坐一趟公交）。
-  两遍各自按「高德原始方案整体最多保留 3 条 + 本地生成 0 换乘全部保留」过滤后合并；默认「总时长优先」，选「骑行距离优先」则先按总骑行距离排序。
+  两遍各自按「高德原始方案整体最多保留 3 条 + 本地生成 0 换乘全部保留」过滤后合并，按总时长排序。
 
 ## 下一步：阶段 5 — 分段导航
 

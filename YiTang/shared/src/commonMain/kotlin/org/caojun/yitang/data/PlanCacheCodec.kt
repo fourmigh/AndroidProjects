@@ -10,7 +10,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
-import org.caojun.yitang.domain.ConnectionPreference
 import org.caojun.yitang.domain.FareSpace
 import org.caojun.yitang.domain.LatLng
 import org.caojun.yitang.domain.Leg
@@ -55,6 +54,16 @@ object PlanCacheCodec {
         buildList {
             arr.forEach { el ->
                 val obj = el as? JsonObject ?: return@forEach
+                // 旧版本「骑行距离优先」的缓存结果排序与现在不一致，直接丢弃；
+                // 旧「总时长优先」条目顺序本来就是默认顺序，保留。
+                val legacyPreference = (obj["settings"] as? JsonObject)
+                    ?.get("connectionPreference")
+                    ?.let { (it as? JsonPrimitive)?.contentOrNull }
+                if (legacyPreference == "SHORTEST_RIDE_DISTANCE" ||
+                    legacyPreference == "SHORTEST_RIDE"
+                ) {
+                    return@forEach
+                }
                 runCatching { decodeEntry(obj) }.getOrNull()?.let(::add)
             }
         }
@@ -136,7 +145,6 @@ object PlanCacheCodec {
         put("rideSpeedEnabled", s.rideSpeedEnabled)
         put("stationEnumEnabled", s.stationEnumEnabled)
         put("transportMode", s.transportMode.name)
-        put("connectionPreference", s.connectionPreference.name)
     }
 
     private fun decodeSettingsObject(o: JsonObject): RideSettings {
@@ -151,11 +159,6 @@ object PlanCacheCodec {
             stationEnumEnabled = o.bool("stationEnumEnabled", d.stationEnumEnabled),
             transportMode = runCatching { TransportMode.valueOf(o.str("transportMode")) }
                 .getOrDefault(d.transportMode),
-            connectionPreference = ConnectionPreference.fromStoredName(
-                o["connectionPreference"]?.let { el ->
-                    (el as? JsonPrimitive)?.contentOrNull
-                }
-            ) ?: d.connectionPreference,
         )
     }
 

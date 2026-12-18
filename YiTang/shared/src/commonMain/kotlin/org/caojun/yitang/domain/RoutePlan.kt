@@ -44,27 +44,6 @@ interface RouteDataSource {
 enum class TransportMode { METRO, BUS, ALL }
 
 /**
- * 排序偏好：最终方案如何排序。
- *
- * - [SHORTEST_DURATION]：总时长优先（默认），按总时长升序、等效时间兜底；
- * - [SHORTEST_RIDE_DISTANCE]：骑行距离优先，先按整条路线的总骑行距离升序（不骑车为 0 排最前），
- *   再按总时长/等效时间。
- */
-enum class ConnectionPreference {
-    SHORTEST_DURATION,
-    SHORTEST_RIDE_DISTANCE;
-
-    companion object {
-        /** 兼容旧版本缓存/设置里曾用过的 BALANCED / SHORTEST_RIDE 名称 */
-        fun fromStoredName(name: String?): ConnectionPreference? = when (name) {
-            "SHORTEST_DURATION", "BALANCED" -> SHORTEST_DURATION
-            "SHORTEST_RIDE_DISTANCE", "SHORTEST_RIDE" -> SHORTEST_RIDE_DISTANCE
-            else -> null
-        }
-    }
-}
-
-/**
  * 混合方案生成的可调参数。
  *
  * 默认值全部来自 README 第六节的实测结论，不是拍脑袋：
@@ -93,8 +72,6 @@ data class PlannerConfig(
      * 或都查（两种模式各完整规划一遍，再合并排序）。
      */
     val transportMode: TransportMode = TransportMode.METRO,
-    /** 排序偏好：总时长优先（默认）还是骑行距离优先 */
-    val connectionPreference: ConnectionPreference = ConnectionPreference.SHORTEST_DURATION,
     /**
      * 是否主动枚举周边站点，拼「骑行到站 + 直达」的组合：
      * 地铁模式枚举地铁站，公交模式枚举公交站；都查时两遍各自枚举。

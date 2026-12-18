@@ -1,11 +1,5 @@
 package org.caojun.yitang.ui
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -13,17 +7,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
-import org.caojun.widgets.segmented.widgettheme.SegmentedControl
 import org.caojun.yitang.R
-import org.caojun.yitang.domain.ConnectionPreference
 import org.caojun.yitang.domain.RideSettings
 import org.caojun.yitang.ui.settings.NumberEditDialog
 import org.caojun.yitang.ui.settings.NumberSettingRow
-import org.caojun.yitang.ui.settings.SettingHint
 import org.caojun.yitang.ui.settings.SettingsCard
 import org.caojun.yitang.ui.settings.ToggleSettingRow
 import org.caojun.yitang.ui.settings.formatKm
@@ -34,7 +23,7 @@ private enum class EditTarget { WALK, RIDE, SPEED }
 /**
  * 「骑行参数」卡片：默认折叠。
  *
- * - 方案类型固定为都查，不提供切换；新增「排序偏好」两项分段控件（总时长优先 / 骑行距离优先）；
+ * - 方案类型固定为都查，结果固定按总时长排序，都不提供切换；
  * - 每个参数前有两项分段控件「开 / 关」：关掉只是本次查询不参与该判断，数值仍保留；
  * - 数字用输入框而不是滑块：滑块上限会被写死在控件里，用户想设 20km 就该能设 20km。
  *   距离单位：骑行用**公里**，步行用**米**。
@@ -48,18 +37,10 @@ fun RideSettingsCard(
     var expanded by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<EditTarget?>(null) }
 
-    val preferenceLabel = stringResource(
-        when (settings.connectionPreference) {
-            ConnectionPreference.SHORTEST_DURATION -> R.string.connection_shortest_duration
-            ConnectionPreference.SHORTEST_RIDE_DISTANCE -> R.string.connection_shortest_ride_distance
-        }
-    )
-
     SettingsCard(
         title = stringResource(R.string.ride_title),
         summary = stringResource(
             R.string.ride_summary,
-            preferenceLabel,
             settings.minWalkM,
             formatKm(settings.maxRideM),
             settings.rideSpeedKmh,
@@ -67,18 +48,6 @@ fun RideSettingsCard(
         expanded = expanded,
         onExpandedChange = { expanded = it },
     ) {
-        ConnectionPreferenceSettingRow(
-            preference = settings.connectionPreference,
-            onChange = { onChange(settings.copy(connectionPreference = it)) },
-            hint = stringResource(
-                when (settings.connectionPreference) {
-                    ConnectionPreference.SHORTEST_DURATION ->
-                        R.string.ride_connection_shortest_duration_hint
-                    ConnectionPreference.SHORTEST_RIDE_DISTANCE ->
-                        R.string.ride_connection_shortest_ride_distance_hint
-                }
-            ),
-        )
         NumberSettingRow(
             label = stringResource(R.string.ride_min_walk),
             enabled = settings.minWalkEnabled,
@@ -188,44 +157,5 @@ fun RideSettingsCard(
             onDismiss = { editing = null },
         )
         null -> Unit
-    }
-}
-
-@Composable
-private fun ConnectionPreferenceSettingRow(
-    preference: ConnectionPreference,
-    onChange: (ConnectionPreference) -> Unit,
-    hint: String,
-) {
-    Column(Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = stringResource(R.string.ride_connection_pref),
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.weight(1f),
-            )
-            SegmentedControl(
-                options = ConnectionPreference.entries,
-                selected = preference,
-                onSelected = onChange,
-                modifier = Modifier.width(196.dp),
-                label = {
-                    Text(
-                        stringResource(
-                            when (it) {
-                                ConnectionPreference.SHORTEST_DURATION ->
-                                    R.string.connection_shortest_duration
-                                ConnectionPreference.SHORTEST_RIDE_DISTANCE ->
-                                    R.string.connection_shortest_ride_distance
-                            }
-                        )
-                    )
-                },
-            )
-        }
-        SettingHint(hint)
     }
 }

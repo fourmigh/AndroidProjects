@@ -8,7 +8,7 @@ package org.caojun.yitang.domain
  *
  * 距离统一按**米**存，只有界面展示时按公里换算。
  *
- * 开关默认全部开启、模式默认地铁，与历史行为一致；
+ * 开关默认全部开启、方案固定都查、结果固定按时长排序，与历史行为一致；
  * 关掉某项判断后，对应的数值仍保留，只是本次查询不参与过滤/计算。
  */
 data class RideSettings(
@@ -28,8 +28,6 @@ data class RideSettings(
     val stationEnumEnabled: Boolean = true,
     /** 方案类型：界面固定「都查」（内部保留枚举兼容 JS/测试显式传参） */
     val transportMode: TransportMode = TransportMode.ALL,
-    /** 排序偏好：总时长优先（默认）或骑行距离优先 */
-    val connectionPreference: ConnectionPreference = ConnectionPreference.SHORTEST_DURATION,
 ) {
 
     fun toPlannerConfig(): PlannerConfig = PlannerConfig(
@@ -41,7 +39,6 @@ data class RideSettings(
         rideSpeedEnabled = rideSpeedEnabled,
         enableStationEnumeration = stationEnumEnabled,
         transportMode = transportMode,
-        connectionPreference = connectionPreference,
     )
 
     /** 边界钳制，防止输入异常（比如手滑输成负数或几个 0）让算法跑飞。 */

@@ -1,7 +1,6 @@
 package org.caojun.yitang.data
 
 import android.content.Context
-import org.caojun.yitang.domain.ConnectionPreference
 import org.caojun.yitang.domain.RideSettings
 import org.caojun.yitang.domain.TransportMode
 
@@ -23,9 +22,6 @@ class RideSettingsStore(context: Context) {
             stationEnumEnabled = prefs.getBoolean(KEY_STATION_ENUM_ON, d.stationEnumEnabled),
             // 方案类型不再暴露给用户：始终使用都查；旧的 ride_mode 忽略
             transportMode = TransportMode.ALL,
-            connectionPreference = ConnectionPreference.fromStoredName(
-                prefs.getString(KEY_CONNECTION, null)
-            ) ?: d.connectionPreference,
         ).sanitized()
     }
 
@@ -40,7 +36,6 @@ class RideSettingsStore(context: Context) {
             .putBoolean(KEY_SPEED_ON, s.rideSpeedEnabled)
             .putBoolean(KEY_STATION_ENUM_ON, s.stationEnumEnabled)
             .putString(KEY_MODE, TransportMode.ALL.name)
-            .putString(KEY_CONNECTION, s.connectionPreference.name)
             .apply()
     }
 
@@ -55,6 +50,5 @@ class RideSettingsStore(context: Context) {
         const val KEY_SPEED_ON = "ride_speed_on"
         const val KEY_STATION_ENUM_ON = "ride_station_enum_on"
         const val KEY_MODE = "ride_mode"
-        const val KEY_CONNECTION = "ride_connection_preference"
     }
 }

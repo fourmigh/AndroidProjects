@@ -232,7 +232,7 @@ class MixedRoutePlanner(
                 !config.excludeTaxiRoutes || route.legs.none { it is TaxiLeg }
             }
             .map { ScoredRoute(it, Scorer.equivalentSeconds(it, config)) }
-        val ordered = orderByPreference(scored)
+        val ordered = orderRoutes(scored)
 
         // 去重要在 take(topK) 之前，否则重复项会挤占名额
         val seen = HashSet<String>()
@@ -305,7 +305,7 @@ class MixedRoutePlanner(
         val scored = (metro.routes + bus.routes).map {
             ScoredRoute(it.route, Scorer.equivalentSeconds(it.route, config))
         }
-        val ordered = orderByPreference(scored)
+        val ordered = orderRoutes(scored)
         val seen = HashSet<String>()
         val deduped = ordered.filter { Scorer.dedupeKey(it.route).let(seen::add) }
         val top = Scorer.assignTags(deduped)
@@ -326,17 +326,7 @@ class MixedRoutePlanner(
      * 其余按直达 + 等效时间排。直达比最优方案慢太多
      * （超过 [PlannerConfig.directToleranceS]）时不强推。
      */
-    private fun orderByPreference(scored: List<ScoredRoute>): List<ScoredRoute> {
-        if (config.connectionPreference == ConnectionPreference.SHORTEST_RIDE_DISTANCE) {
-            // 骑行距离优先：先比较总骑行距离（不骑车为 0），再比总时长 / 等效时间
-            return scored.sortedWith(
-                compareBy(
-                    { it.route.rideDistanceM },
-                    { it.route.durationS },
-                    { it.equivalentSeconds },
-                )
-            )
-        }
+    private fun orderRoutes(scored: List<ScoredRoute>): List<ScoredRoute> {
         if (!config.preferDirect) {
             // 时长优先，同长度时用等效时间兜底
             return scored.sortedWith(
