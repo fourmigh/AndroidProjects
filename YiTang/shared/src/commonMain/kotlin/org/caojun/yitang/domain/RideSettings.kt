@@ -26,8 +26,10 @@ data class RideSettings(
     val rideSpeedEnabled: Boolean = true,
     /** 开关：没有直达时枚举周边站点 */
     val stationEnumEnabled: Boolean = true,
-    /** 方案类型：地铁 / 公交 / 都查 */
-    val transportMode: TransportMode = TransportMode.METRO,
+    /** 方案类型：界面固定「都查」（内部保留枚举兼容 JS/测试显式传参） */
+    val transportMode: TransportMode = TransportMode.ALL,
+    /** 排序偏好：总时长优先（默认）或骑行距离优先 */
+    val connectionPreference: ConnectionPreference = ConnectionPreference.SHORTEST_DURATION,
 ) {
 
     fun toPlannerConfig(): PlannerConfig = PlannerConfig(
@@ -39,6 +41,7 @@ data class RideSettings(
         rideSpeedEnabled = rideSpeedEnabled,
         enableStationEnumeration = stationEnumEnabled,
         transportMode = transportMode,
+        connectionPreference = connectionPreference,
     )
 
     /** 边界钳制，防止输入异常（比如手滑输成负数或几个 0）让算法跑飞。 */

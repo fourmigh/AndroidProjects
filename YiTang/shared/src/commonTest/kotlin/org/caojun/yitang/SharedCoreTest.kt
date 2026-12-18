@@ -89,7 +89,16 @@ class SharedCoreTest {
             RideSettings.DEFAULT,
             org.caojun.yitang.data.PlanCacheCodec.decodeSettingsJson(text)?.sanitized(),
         )
-        assertTrue(text.contains("\"transportMode\":\"METRO\""), text)
+        assertTrue(text.contains("\"transportMode\":\"ALL\""), text)
+        assertTrue(text.contains("\"connectionPreference\":\"SHORTEST_DURATION\""), text)
+        assertEquals(
+            org.caojun.yitang.domain.ConnectionPreference.SHORTEST_DURATION,
+            org.caojun.yitang.domain.ConnectionPreference.fromStoredName("BALANCED"),
+        )
+        assertEquals(
+            org.caojun.yitang.domain.ConnectionPreference.SHORTEST_RIDE_DISTANCE,
+            org.caojun.yitang.domain.ConnectionPreference.fromStoredName("SHORTEST_RIDE"),
+        )
     }
 
     @Test

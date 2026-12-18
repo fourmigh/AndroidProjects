@@ -34,6 +34,7 @@ import org.caojun.yitang.domain.Poi
 import org.caojun.yitang.domain.RawPlanCache
 import org.caojun.yitang.domain.RawPlanSnapshot
 import org.caojun.yitang.domain.RideSettings
+import org.caojun.yitang.domain.TransportMode
 import org.caojun.yitang.R
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -67,7 +68,10 @@ class PlanController(
 
     private val cacheSettingsStore = CacheSettingsStore(context)
     private val cacheStore = PlanCacheStore(context)
-    private val planCache = PlanCache(cacheStore.load())
+    // 方案类型固定都查：旧版本单查地铁/公交的最终结果缓存不再可达，加载时过滤掉
+    private val planCache = PlanCache(
+        cacheStore.load().filter { it.settings.transportMode == TransportMode.ALL }
+    )
     private val rawCacheStore = RawPlanCacheStore(context)
     private val rawCache = RawPlanCache(rawCacheStore.load())
 
@@ -128,9 +132,9 @@ class PlanController(
         cityStore.save(normalized)
     }
 
-    /** 更新骑行参数，越界值会被钳制，并立即落盘。 */
+    /** 更新骑行参数，越界值会被钳制，并立即落盘；方案类型固定都查。 */
     fun updateRideSettings(settings: RideSettings) {
-        val sanitized = settings.sanitized()
+        val sanitized = settings.sanitized().copy(transportMode = TransportMode.ALL)
         rideSettings = sanitized
         settingsStore.save(sanitized)
     }

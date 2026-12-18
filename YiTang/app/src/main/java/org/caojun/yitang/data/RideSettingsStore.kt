@@ -1,6 +1,7 @@
 package org.caojun.yitang.data
 
 import android.content.Context
+import org.caojun.yitang.domain.ConnectionPreference
 import org.caojun.yitang.domain.RideSettings
 import org.caojun.yitang.domain.TransportMode
 
@@ -20,14 +21,16 @@ class RideSettingsStore(context: Context) {
             maxRideEnabled = prefs.getBoolean(KEY_MAX_RIDE_ON, d.maxRideEnabled),
             rideSpeedEnabled = prefs.getBoolean(KEY_SPEED_ON, d.rideSpeedEnabled),
             stationEnumEnabled = prefs.getBoolean(KEY_STATION_ENUM_ON, d.stationEnumEnabled),
-            transportMode = prefs.getString(KEY_MODE, null)
-                ?.let { runCatching { TransportMode.valueOf(it) }.getOrNull() }
-                ?: d.transportMode,
+            // 方案类型不再暴露给用户：始终使用都查；旧的 ride_mode 忽略
+            transportMode = TransportMode.ALL,
+            connectionPreference = ConnectionPreference.fromStoredName(
+                prefs.getString(KEY_CONNECTION, null)
+            ) ?: d.connectionPreference,
         ).sanitized()
     }
 
     fun save(settings: RideSettings) {
-        val s = settings.sanitized()
+        val s = settings.sanitized().copy(transportMode = TransportMode.ALL)
         prefs.edit()
             .putInt(KEY_MIN_WALK, s.minWalkM)
             .putInt(KEY_MAX_RIDE, s.maxRideM)
@@ -36,7 +39,8 @@ class RideSettingsStore(context: Context) {
             .putBoolean(KEY_MAX_RIDE_ON, s.maxRideEnabled)
             .putBoolean(KEY_SPEED_ON, s.rideSpeedEnabled)
             .putBoolean(KEY_STATION_ENUM_ON, s.stationEnumEnabled)
-            .putString(KEY_MODE, s.transportMode.name)
+            .putString(KEY_MODE, TransportMode.ALL.name)
+            .putString(KEY_CONNECTION, s.connectionPreference.name)
             .apply()
     }
 
@@ -51,5 +55,6 @@ class RideSettingsStore(context: Context) {
         const val KEY_SPEED_ON = "ride_speed_on"
         const val KEY_STATION_ENUM_ON = "ride_station_enum_on"
         const val KEY_MODE = "ride_mode"
+        const val KEY_CONNECTION = "ride_connection_preference"
     }
 }

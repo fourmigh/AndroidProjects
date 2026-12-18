@@ -63,7 +63,7 @@ class RideSettingsTest {
         assertTrue(config.maxRideEnabled)
         assertTrue(config.rideSpeedEnabled)
         assertTrue(config.enableStationEnumeration)
-        assertEquals(TransportMode.METRO, config.transportMode)
+        assertEquals(TransportMode.ALL, config.transportMode)
     }
 
     @Test

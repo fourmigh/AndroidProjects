@@ -32,7 +32,8 @@ class JsBridgeTest {
     fun exportedDefaultsAndModes() {
         val settings = defaultRideSettingsJson()
         assertTrue(settings.contains("\"minWalkM\":800"), settings)
-        assertTrue(settings.contains("\"transportMode\":\"METRO\""), settings)
+        assertTrue(settings.contains("\"transportMode\":\"ALL\""), settings)
+        assertTrue(settings.contains("\"connectionPreference\":\"SHORTEST_DURATION\""), settings)
         assertEquals("[\"METRO\",\"BUS\",\"ALL\"]", transportModesJson())
     }
 }

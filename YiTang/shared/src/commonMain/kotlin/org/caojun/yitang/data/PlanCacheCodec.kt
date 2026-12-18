@@ -10,6 +10,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import org.caojun.yitang.domain.ConnectionPreference
 import org.caojun.yitang.domain.FareSpace
 import org.caojun.yitang.domain.LatLng
 import org.caojun.yitang.domain.Leg
@@ -135,6 +136,7 @@ object PlanCacheCodec {
         put("rideSpeedEnabled", s.rideSpeedEnabled)
         put("stationEnumEnabled", s.stationEnumEnabled)
         put("transportMode", s.transportMode.name)
+        put("connectionPreference", s.connectionPreference.name)
     }
 
     private fun decodeSettingsObject(o: JsonObject): RideSettings {
@@ -149,6 +151,11 @@ object PlanCacheCodec {
             stationEnumEnabled = o.bool("stationEnumEnabled", d.stationEnumEnabled),
             transportMode = runCatching { TransportMode.valueOf(o.str("transportMode")) }
                 .getOrDefault(d.transportMode),
+            connectionPreference = ConnectionPreference.fromStoredName(
+                o["connectionPreference"]?.let { el ->
+                    (el as? JsonPrimitive)?.contentOrNull
+                }
+            ) ?: d.connectionPreference,
         )
     }
 

@@ -149,6 +149,7 @@ class MixedRoutePlanner(
 
         // 公交：截断第一辆公交 + 公交站枚举
         if (config.transportMode == TransportMode.BUS) {
+            var hasZeroTransferBus = baselines.any { it.transfers == 0 }
             // 1) 换乘方案截断：只坐第一辆公交，下车站（或中间最近站）直接骑行到终点。
             //    放在最前面，优先占用骑行请求预算。
             for (base in baselines) {
@@ -156,14 +157,40 @@ class MixedRoutePlanner(
                 if (truncated.isNotEmpty()) {
                     variants += truncated
                     session.substitutions += truncated.size
+                    if (truncated.any { it.transfers == 0 }) hasZeroTransferBus = true
                 }
             }
             // 2) 枚举终点/起点周边公交站，拼「骑行到站 + 一条公交线路」。
             if (config.enableStationEnumeration) {
-                val enumerated = session.enumerateBusStops()
+                val destStops = session.nearbyBusStops(
+                    destination.location, config.maxBusStopsPerSide
+                )
+                // 起点侧同一页 POI 最多取 10 站：先用最近 3 站，0 换乘查不到时再把剩余站点纳入枚举
+                val originStopCap = maxOf(config.maxBusStopsPerSide, EXPANDED_ORIGIN_BUS_STOPS)
+                val allOriginStops = session.nearbyBusStops(origin.location, originStopCap)
+                val initialOriginStops = allOriginStops.take(config.maxBusStopsPerSide)
+                val enumerated = session.enumerateBusStops(
+                    destStops = destStops,
+                    originStops = initialOriginStops,
+                )
                 if (enumerated.isNotEmpty()) {
                     variants += enumerated
                     session.substitutions += enumerated.size
+                    if (enumerated.any { it.transfers == 0 }) hasZeroTransferBus = true
+                }
+                // 0 换乘查不到 → 只扩大起点侧候选（骑行到更远公交站再坐一趟到终点）
+                if (!hasZeroTransferBus) {
+                    val extraOriginStops = allOriginStops.drop(initialOriginStops.size)
+                    if (extraOriginStops.isNotEmpty()) {
+                        val expanded = session.enumerateBusStops(
+                            destStops = emptyList(),
+                            originStops = extraOriginStops,
+                        )
+                        if (expanded.isNotEmpty()) {
+                            variants += expanded
+                            session.substitutions += expanded.size
+                        }
+                    }
                 }
             }
         }
@@ -255,7 +282,14 @@ class MixedRoutePlanner(
             source, config.copy(transportMode = TransportMode.BUS)
         ).planSingle(origin, destination)
         if (metro is AmapResult.Ok && bus is AmapResult.Ok) {
-            return AmapResult.ok(mergeAll(metro.value, bus.value))
+            // 都查：有地铁方案时公交只保留 0 换乘（高德直达 / 首辆公交截断 / 公交站枚举）；
+            // 只有高德没有地铁方案（只有公交）时才保留公交换乘方案。
+            val busResult = if (metro.value.routes.any { it.route.hasMetro }) {
+                bus.value.copy(routes = bus.value.routes.filter { it.route.transfers == 0 })
+            } else {
+                bus.value
+            }
+            return AmapResult.ok(mergeAll(metro.value, busResult))
         }
         if (metro is AmapResult.Ok) return metro
         if (bus is AmapResult.Ok) return bus
@@ -293,6 +327,16 @@ class MixedRoutePlanner(
      * （超过 [PlannerConfig.directToleranceS]）时不强推。
      */
     private fun orderByPreference(scored: List<ScoredRoute>): List<ScoredRoute> {
+        if (config.connectionPreference == ConnectionPreference.SHORTEST_RIDE_DISTANCE) {
+            // 骑行距离优先：先比较总骑行距离（不骑车为 0），再比总时长 / 等效时间
+            return scored.sortedWith(
+                compareBy(
+                    { it.route.rideDistanceM },
+                    { it.route.durationS },
+                    { it.equivalentSeconds },
+                )
+            )
+        }
         if (!config.preferDirect) {
             // 时长优先，同长度时用等效时间兜底
             return scored.sortedWith(
@@ -470,11 +514,14 @@ class MixedRoutePlanner(
          * 用 `strategy=5`（不乘地铁），只保留 `transfers == 0 && hasBus && !hasMetro` 的方案，
          * 所以不会混进地铁或换乘公交。
          */
-        suspend fun enumerateBusStops(): List<Route> {
+        suspend fun enumerateBusStops(
+            destStops: List<TransitStop>,
+            originStops: List<TransitStop>,
+        ): List<Route> {
             val out = ArrayList<Route>()
 
             // 终点侧：公交到离终点最近的站，再骑行到终点
-            for (stop in nearbyBusStops(destination.location)) {
+            for (stop in destStops) {
                 val toStop = source.transit(
                     origin,
                     Place(stop.name, stop.location, destination.cityCode),
@@ -501,7 +548,7 @@ class MixedRoutePlanner(
             }
 
             // 起点侧：骑行到附近公交站，再坐公交到终点
-            for (stop in nearbyBusStops(origin.location)) {
+            for (stop in originStops) {
                 val fromStop = source.transit(
                     Place(stop.name, stop.location, origin.cityCode),
                     destination,
@@ -628,6 +675,11 @@ class MixedRoutePlanner(
                 add(-1 to firstTransit.to)
             }
                 .sortedBy { (_, stop) -> haversineMeters(stop.location, destination.location) }
+                .filter { (_, stop) ->
+                    if (!config.maxRideEnabled) return@filter true
+                    // 实际骑行路径 ≥ 直线距离，直线已超上限的不用发请求（节省骑行配额）
+                    haversineMeters(stop.location, destination.location) <= config.maxRideM
+                }
                 .take(MAX_TRUNCATE_STOPS)
 
             for ((viaIndex, stop) in candidates) {
@@ -724,8 +776,11 @@ class MixedRoutePlanner(
         private val maxStationDistanceM: Double
             get() = config.maxRideM.coerceAtMost(MAX_AMAP_POI_RADIUS_M).toDouble()
 
-        /** 周边公交站，按直线距离排序，只留骑行最远范围内的。 */
-        private suspend fun nearbyBusStops(center: LatLng): List<TransitStop> {
+        /**
+         * 周边公交站，按直线距离排序，只留骑行最远范围内的；最多取 [limit] 个
+         * （仍来自同一页 POI 最近 25 个内，不额外翻页）。
+         */
+        suspend fun nearbyBusStops(center: LatLng, limit: Int): List<TransitStop> {
             val result = source.busStopsAround(center, stationSearchRadiusM, STATION_POI_OFFSET)
             if (result !is AmapResult.Ok) return emptyList()
             return result.value.asSequence()
@@ -735,7 +790,7 @@ class MixedRoutePlanner(
                     d >= config.minRideToStationM && d <= maxStationDistanceM
                 }
                 .sortedBy { (_, d) -> d }
-                .take(config.maxBusStopsPerSide)
+                .take(limit)
                 .map { (s, _) -> s }
                 .toList()
         }
@@ -1044,6 +1099,12 @@ class MixedRoutePlanner(
 
         /** 单遍最终结果里高德原始基线最多展示几条（直达/换乘同一池，按排序取前 N） */
         private const val MAX_ORIGINAL_RESULTS = 3
+
+        /**
+         * 公交 0 换乘查不到时，起点侧候选公交站从 3 站扩大到最多几个
+         * （仍只用同一页 POI 最近 25 个站，不额外翻页；只对命中的 0 换乘方案发骑行请求）
+         */
+        private const val EXPANDED_ORIGIN_BUS_STOPS = 10
 
         /** 上海普通公交单次乘车估算票价（元），用于截断方案重算总价 */
         private const val BUS_FARE_PER_BOARDING_YUAN = 2.0

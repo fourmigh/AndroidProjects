@@ -41,7 +41,7 @@ import org.caojun.yitang.R
 import org.caojun.yitang.domain.CacheSettings
 import org.caojun.yitang.domain.PlanCacheEntry
 import org.caojun.yitang.domain.RideSettings
-import org.caojun.yitang.domain.TransportMode
+import org.caojun.yitang.domain.ConnectionPreference
 import org.caojun.yitang.ui.settings.NumberEditDialog
 import org.caojun.yitang.ui.settings.NumberSettingRow
 import org.caojun.yitang.ui.settings.SettingsCard
@@ -354,16 +354,15 @@ private fun MarqueeText(
 
 @Composable
 private fun settingsLabel(settings: RideSettings): String {
-    val modeLabel = stringResource(
-        when (settings.transportMode) {
-            TransportMode.METRO -> R.string.mode_metro
-            TransportMode.BUS -> R.string.mode_bus
-            TransportMode.ALL -> R.string.mode_all
+    val preferenceLabel = stringResource(
+        when (settings.connectionPreference) {
+            ConnectionPreference.SHORTEST_DURATION -> R.string.connection_shortest_duration
+            ConnectionPreference.SHORTEST_RIDE_DISTANCE -> R.string.connection_shortest_ride_distance
         }
     )
     val base = stringResource(
         R.string.ride_summary,
-        modeLabel,
+        preferenceLabel,
         settings.minWalkM,
         formatKm(settings.maxRideM),
         settings.rideSpeedKmh,

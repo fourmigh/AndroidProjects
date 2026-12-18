@@ -54,13 +54,11 @@
     <!-- 骑行参数 -->
     <string name="ride_title">骑行参数</string>
     <string name="ride_summary">%1$s · %2$d 米 / %3$s 公里 / %4$d km/h</string>
-    <string name="ride_mode">方案类型</string>
-    <string name="mode_metro">地铁</string>
-    <string name="mode_bus">公交</string>
-    <string name="mode_all">都查</string>
-    <string name="mode_metro_hint">只查含地铁的方案</string>
-    <string name="mode_bus_hint">只查不乘地铁的纯公交方案</string>
-    <string name="mode_all_hint">地铁和公交分别查一遍，结果合并后按总时长排序</string>
+    <string name="ride_connection_pref">排序偏好</string>
+    <string name="connection_shortest_duration">总时长优先</string>
+    <string name="connection_shortest_ride_distance">骑行距离优先</string>
+    <string name="ride_connection_shortest_duration_hint">总时长优先：按总时长从短到长排序，时长相同再比等效时间</string>
+    <string name="ride_connection_shortest_ride_distance_hint">骑行距离优先：按总骑行距离从短到长排序（不骑车方案排最前），相同再比总时长</string>
     <string name="toggle_on">开</string>
     <string name="toggle_off">关</string>
     <string name="ride_min_walk">步行超过</string>
