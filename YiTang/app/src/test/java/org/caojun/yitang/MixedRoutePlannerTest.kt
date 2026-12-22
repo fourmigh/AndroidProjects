@@ -233,8 +233,8 @@ class MixedRoutePlannerTest {
         val destPoi = SH_DEST.copy(poiId = "BV10039905")
         val result = ok(plan(source, origin = withPoi, dest = destPoi))
 
-        // plan() 总是先请求 strategy=0，再请求最少换乘 2（无 poiId 时跳过 6）
-        assertEquals(listOf(0, 2, 6), source.transitCalls)
+        // 先请求 strategy=0、2、6，再对纯地铁 0 换乘方案查一次原站票价（strategy=2）
+        assertEquals(listOf(0, 2, 6, 2), source.transitCalls)
         // strategy=0/2 返回空、strategy=6 返回 1 条，只有 6 有基线
         assertEquals("基线只来自 strategy=6", 1, result.baseCount)
 
@@ -285,7 +285,7 @@ class MixedRoutePlannerTest {
             defaultRide = rideRoute(1500, 400),
         )
         plan(source)  // SH_ORIGIN / SH_DEST 都没 poiId
-        assertEquals("只该请求 strategy=0 和 2", listOf(0, 2), source.transitCalls)
+        assertEquals("只该请求 strategy=0、2 及一次原站票价重算", listOf(0, 2, 2), source.transitCalls)
     }
 
     // ---------- 站点枚举（无直达时） ----------
@@ -348,8 +348,8 @@ class MixedRoutePlannerTest {
 
         val result = ok(plan(source))
         assertEquals("有直达就不该查周边站", 0, source.stationCalls)
-        // 只请求 0 和 2，没有额外站点算路
-        assertEquals(listOf(0, 2), source.transitCalls)
+        // 只请求 0、2 和一次原站票价重算，没有额外站点算路
+        assertEquals(listOf(0, 2, 2), source.transitCalls)
         assertTrue(result.routes.isNotEmpty())
     }
 
@@ -1618,6 +1618,494 @@ class MixedRoutePlannerTest {
         )
     }
 
+    // ---------- 纯地铁提前下车省钱：查「上车站 → 提前下车站」的票价 ----------
+
+    /** 带站点 id 的中间站，模拟高德 viaStops（去重键依赖 id）。 */
+    private fun viaStop(id: String, name: String, location: LatLng) =
+        org.caojun.yitang.domain.Stop(id, name, location)
+
+    private fun pureMetroWithViaStops(
+        via: List<org.caojun.yitang.domain.Stop>,
+        fare: Double = 4.0,
+    ): Route {
+        val metroFrom = LatLng(121.4700, 31.2300)
+        val metroTo = LatLng(121.4350, 31.1850)
+        val metro = transitLeg(
+            lineId = "M2",
+            lineName = "地铁2号线(浦东1号2号航站楼--蟠祥路·国家会计学院)",
+            durationS = 1200,
+            from = metroFrom,
+            to = metroTo,
+            entrance = null,
+            exit = null,
+            vehicle = Vehicle.METRO,
+        ).copy(
+            to = viaStop("S_END", "原下车站", metroTo),
+            viaStops = via,
+            viaNum = via.size,
+        )
+        return Route.from(
+            legs = listOf(
+                walkLeg(300, 240, SH_ORIGIN.location, metroFrom),
+                metro,
+                walkLeg(100, 80, metroTo, SH_DEST.location),
+            ),
+            durationS = 240 + 1200 + 80,
+            distanceM = 300 + 8000 + 100,
+            fareYuan = fare,
+            nightFlag = false,
+        )
+    }
+
+    /** 模拟高德「上车站 → 提前下车站」返回的一条纯地铁方案。 */
+    private fun metroFareQuote(
+        to: org.caojun.yitang.domain.Stop,
+        fare: Double,
+        lineId: String = "M2",
+        lineName: String = "地铁2号线(浦东1号2号航站楼--蟠祥路·国家会计学院)",
+    ): Route {
+        val from = LatLng(121.4700, 31.2300)
+        val metro = transitLeg(
+            lineId = lineId,
+            lineName = lineName,
+            durationS = 300,
+            from = from,
+            to = to.location,
+            entrance = null,
+            exit = null,
+            vehicle = Vehicle.METRO,
+        ).copy(to = to, viaStops = emptyList(), viaNum = 0)
+        return Route.from(
+            legs = listOf(walkLeg(80, 60, from, from), metro),
+            durationS = 360,
+            distanceM = 80 + 2000,
+            fareYuan = fare,
+            nightFlag = false,
+        )
+    }
+
+    /** 默认的原下车站票价：与基线原票价相同（模拟高德同口径返回）。 */
+    private fun originalFareQuote(base: Route): AmapResult<List<Route>> {
+        val metro = base.legs.filterIsInstance<TransitLeg>().single()
+        return AmapResult.ok(
+            listOf(
+                metroFareQuote(
+                    to = metro.to,
+                    fare = base.fareYuan,
+                    lineId = metro.lineId,
+                    lineName = metro.lineName,
+                )
+            )
+        )
+    }
+
+    /**
+     * 基线请求返回 [base]；起点是「上车站」的请求视为票价查询，
+     * 记录 key 并按 [quotes] 返回。未单独指定的「原下车站」返回 [originalQuote]，
+     * 默认与基线票价相同。
+     */
+    private fun fareQuoteSource(
+        base: Route,
+        quotes: Map<String, AmapResult<List<Route>>>,
+        queries: MutableList<String>,
+        defaultRide: Route? = rideRoute(1500, 400),
+        originalQuote: AmapResult<List<Route>>? = null,
+    ): FakeRouteDataSource = FakeRouteDataSource(
+        transitOverride = { origin, dest, _ ->
+            if (origin.name == "上车站") {
+                val key = "${origin.name}>${dest.name}"
+                queries += key
+                quotes[key] ?: if (dest.name == "原下车站") {
+                    originalQuote ?: originalFareQuote(base)
+                } else {
+                    AmapResult.ok(emptyList<Route>())
+                }
+            } else {
+                AmapResult.ok(listOf(base))
+            }
+        },
+        defaultRide = defaultRide,
+    )
+
+    @Test
+    fun `纯地铁提前一站更便宜时生成省钱方案`() = runBlocking<Unit> {
+        val near = viaStop("S1", "提前1站", LatLng(121.3500, 31.1900))
+        val base = pureMetroWithViaStops(via = listOf(near))
+        val queries = mutableListOf<String>()
+        val source = fareQuoteSource(
+            base = base,
+            quotes = mapOf(
+                "上车站>提前1站" to AmapResult.ok(listOf(metroFareQuote(near, 3.0))),
+            ),
+            queries = queries,
+        )
+        val result = ok(plan(source, config = PlannerConfig(maxRideM = 5_000)))
+
+        val cheaper = result.routes.firstOrNull { sr ->
+            sr.route.hasMetro && !sr.route.hasBus &&
+                sr.route.legs.any { it.kind == LegKind.RIDE }
+        }
+        assertNotNull("应生成提前下车的省钱方案", cheaper)
+        val route = cheaper!!.route
+        assertEquals("票价应使用高德查询结果", 3.0, route.fareYuan, 0.001)
+        val metro = route.legs.filterIsInstance<TransitLeg>().single()
+        assertEquals("应提前一站下车", "提前1站", metro.to.name)
+        assertEquals(
+            "应先查原下车站基准，再查提前站票价，且原站只查一次",
+            listOf("上车站>原下车站", "上车站>提前1站"),
+            queries,
+        )
+        assertEquals("应只发一次骑行请求", 1, source.rideCallKeys.size)
+        assertTrue("应打直达标签", PlanTag.DIRECT in cheaper.tags)
+    }
+
+    @Test
+    fun `查询票价与原价相同不生成省钱方案`() = runBlocking<Unit> {
+        val near = viaStop("S1", "提前1站", LatLng(121.3500, 31.1900))
+        val base = pureMetroWithViaStops(via = listOf(near))
+        val source = fareQuoteSource(
+            base = base,
+            quotes = mapOf(
+                "上车站>提前1站" to AmapResult.ok(listOf(metroFareQuote(near, 4.0))),
+            ),
+            queries = mutableListOf(),
+        )
+        val result = ok(plan(source, config = PlannerConfig(maxRideM = 5_000)))
+
+        assertTrue(
+            "同价不应生成骑行方案",
+            result.routes.none { sr -> sr.route.legs.any { it.kind == LegKind.RIDE } },
+        )
+        assertTrue("同价不应发骑行请求", source.rideCallKeys.isEmpty())
+    }
+
+    @Test
+    fun `票价查询线路不匹配时不生成省钱方案`() = runBlocking<Unit> {
+        val near = viaStop("S1", "提前1站", LatLng(121.3500, 31.1900))
+        val base = pureMetroWithViaStops(via = listOf(near))
+        val source = fareQuoteSource(
+            base = base,
+            quotes = mapOf(
+                "上车站>提前1站" to AmapResult.ok(
+                    listOf(metroFareQuote(near, 3.0, lineId = "M9", lineName = "地铁9号线"))
+                ),
+            ),
+            queries = mutableListOf(),
+        )
+        val result = ok(plan(source, config = PlannerConfig(maxRideM = 5_000)))
+
+        assertTrue(
+            "线路不匹配不应生成方案",
+            result.routes.none { sr -> sr.route.legs.any { it.kind == LegKind.RIDE } },
+        )
+        assertTrue("线路不匹配不应发骑行请求", source.rideCallKeys.isEmpty())
+    }
+
+    @Test
+    fun `提前下车站超出骑行最远距离时不查票价`() = runBlocking<Unit> {
+        // 三个候选站到终点都在 5km 以上
+        val via = listOf(
+            viaStop("S3", "远站1", LatLng(121.4000, 31.2000)),
+            viaStop("S4", "远站2", LatLng(121.4050, 31.1980)),
+            viaStop("S5", "远站3", LatLng(121.4100, 31.1960)),
+        )
+        val base = pureMetroWithViaStops(via = via)
+        val queries = mutableListOf<String>()
+        val source = fareQuoteSource(
+            base = base,
+            quotes = emptyMap(),
+            queries = queries,
+        )
+        val result = ok(plan(source, config = PlannerConfig(maxRideM = 5_000)))
+
+        assertEquals("直线已超限时只查原站基准，不查提前站", listOf("上车站>原下车站"), queries)
+        assertTrue("不应发骑行请求", source.rideCallKeys.isEmpty())
+        assertTrue("原方案仍应保留", result.routes.any { !it.route.hasBus })
+    }
+
+    @Test
+    fun `提前一站同价提前两站更便宜时只生成两站方案`() = runBlocking<Unit> {
+        val one = viaStop("S1", "提前1站", LatLng(121.3400, 31.1920))
+        val two = viaStop("S2", "提前2站", LatLng(121.3550, 31.1925))
+        val base = pureMetroWithViaStops(via = listOf(two, one))
+        val queries = mutableListOf<String>()
+        val source = fareQuoteSource(
+            base = base,
+            quotes = mapOf(
+                "上车站>提前1站" to AmapResult.ok(listOf(metroFareQuote(one, 4.0))),
+                "上车站>提前2站" to AmapResult.ok(listOf(metroFareQuote(two, 3.0))),
+            ),
+            queries = queries,
+        )
+        val result = ok(plan(source, config = PlannerConfig(maxRideM = 5_000)))
+
+        val cheaper = result.routes.filter { sr ->
+            sr.route.hasMetro && sr.route.legs.any { it.kind == LegKind.RIDE }
+        }
+        assertEquals("只应生成提前两站的方案", 1, cheaper.size)
+        val metro = cheaper.single().route.legs.filterIsInstance<TransitLeg>().single()
+        assertEquals("应在提前2站下车", "提前2站", metro.to.name)
+        assertEquals(
+            "应先查原下车站基准，再按离终点距离查提前1站、提前2站",
+            listOf("上车站>原下车站", "上车站>提前1站", "上车站>提前2站"),
+            queries,
+        )
+        assertEquals("只应给便宜的站发骑行请求", 1, source.rideCallKeys.size)
+        assertTrue(
+            "骑行请求应来自提前2站",
+            source.rideCallKeys.first().startsWith(two.location.toAmap()),
+        )
+    }
+
+    @Test
+    fun `多个提前站都更便宜时全部生成`() = runBlocking<Unit> {
+        val one = viaStop("S1", "提前1站", LatLng(121.3400, 31.1920))
+        val two = viaStop("S2", "提前2站", LatLng(121.3550, 31.1925))
+        val base = pureMetroWithViaStops(via = listOf(two, one))
+        val source = fareQuoteSource(
+            base = base,
+            quotes = mapOf(
+                "上车站>提前1站" to AmapResult.ok(listOf(metroFareQuote(one, 3.5))),
+                "上车站>提前2站" to AmapResult.ok(listOf(metroFareQuote(two, 3.0))),
+            ),
+            queries = mutableListOf(),
+        )
+        val result = ok(plan(source, config = PlannerConfig(maxRideM = 5_000)))
+
+        val cheaper = result.routes.filter { sr ->
+            sr.route.hasMetro && sr.route.legs.any { it.kind == LegKind.RIDE }
+        }
+        assertEquals("两个更便宜的站都应生成方案", 2, cheaper.size)
+        assertEquals(
+            "票价应分别为 3.5 和 3.0",
+            listOf(3.0, 3.5),
+            cheaper.map { it.route.fareYuan }.sorted(),
+        )
+        assertEquals("两个站各发一次骑行请求", 2, source.rideCallKeys.size)
+    }
+
+    @Test
+    fun `含公交换乘的地铁方案不查提前下车票价`() = runBlocking<Unit> {
+        val base = metroTransferBusRoute()
+        val queries = mutableListOf<String>()
+        val source = fareQuoteSource(
+            base = base,
+            quotes = emptyMap(),
+            queries = queries,
+        )
+        val result = ok(plan(source, config = PlannerConfig(maxRideM = 15_000)))
+
+        // 换乘截断会查一次「上车站 → 截断下车站」的区间票价，
+        // 但不会走纯地铁提前下车的候选站查询。
+        assertEquals(listOf("上车站>上海体育馆"), queries)
+        assertTrue("原换乘方案仍应保留", result.routes.any { it.route.hasBus })
+    }
+
+    @Test
+    fun `地铁换乘截断后用区间纯地铁票价替换原总价`() = runBlocking<Unit> {
+        // 模拟「14 号线 5 元 + 公交 2 元」的换乘基线，截断后不应再显示 7 元。
+        val metroTransfer = metroTransferBusRoute().copy(fareYuan = 7.0)
+        val metroStop = metroTransfer.legs.filterIsInstance<TransitLeg>().first().to
+        val queries = mutableListOf<String>()
+        val source = fareQuoteSource(
+            base = metroTransfer,
+            quotes = mapOf(
+                "上车站>${metroStop.name}" to AmapResult.ok(
+                    listOf(
+                        metroFareQuote(
+                            to = metroStop,
+                            fare = 5.0,
+                            lineId = "M4",
+                            lineName = "地铁4号线",
+                        )
+                    )
+                ),
+            ),
+            queries = queries,
+            defaultRide = rideRoute(13000, 3200),
+        )
+        val result = ok(plan(source, config = PlannerConfig(maxRideM = 15_000)))
+
+        val truncated = result.routes.firstOrNull { sr ->
+            sr.route.hasMetro && !sr.route.hasBus &&
+                sr.route.legs.map { it.kind } == listOf(LegKind.WALK, LegKind.TRANSIT, LegKind.RIDE)
+        }
+        assertNotNull("应生成地铁换乘截断方案", truncated)
+        assertEquals(
+            "截断后应改为区间纯地铁票价，而不是保留含公交的原总价",
+            5.0,
+            truncated!!.route.fareYuan,
+            0.001,
+        )
+        assertEquals(
+            "只该查一次截断下车站的区间票价",
+            listOf("上车站>${metroStop.name}"),
+            queries,
+        )
+    }
+
+    @Test
+    fun `地铁截断区间票价查询失败时保留原总价`() = runBlocking<Unit> {
+        val metroTransfer = metroTransferBusRoute().copy(fareYuan = 7.0)
+        val metroStop = metroTransfer.legs.filterIsInstance<TransitLeg>().first().to
+        val source = fareQuoteSource(
+            base = metroTransfer,
+            quotes = mapOf(
+                "上车站>${metroStop.name}" to AmapResult.Err("网络错误", "10001"),
+            ),
+            queries = mutableListOf(),
+            defaultRide = rideRoute(13000, 3200),
+        )
+        val result = ok(plan(source, config = PlannerConfig(maxRideM = 15_000)))
+
+        val truncated = result.routes.firstOrNull { sr ->
+            sr.route.hasMetro && !sr.route.hasBus &&
+                sr.route.legs.map { it.kind } == listOf(LegKind.WALK, LegKind.TRANSIT, LegKind.RIDE)
+        }
+        assertNotNull("应生成地铁换乘截断方案", truncated)
+        assertEquals(
+            "查询失败应回退到原方案总价",
+            7.0,
+            truncated!!.route.fareYuan,
+            0.001,
+        )
+    }
+
+    @Test
+    fun `票价查询失败时跳过候选且不影响原方案`() = runBlocking<Unit> {
+        val near = viaStop("S1", "提前1站", LatLng(121.3500, 31.1900))
+        val base = pureMetroWithViaStops(via = listOf(near))
+        val queries = mutableListOf<String>()
+        val source = fareQuoteSource(
+            base = base,
+            quotes = mapOf(
+                "上车站>提前1站" to AmapResult.Err("网络错误", "10001"),
+            ),
+            queries = queries,
+        )
+        val result = ok(plan(source, config = PlannerConfig(maxRideM = 5_000)))
+
+        assertEquals(
+            "原站基准正常、提前站查询失败",
+            listOf("上车站>原下车站", "上车站>提前1站"),
+            queries,
+        )
+        assertTrue(
+            "查询失败不应生成骑行方案",
+            result.routes.none { sr -> sr.route.legs.any { it.kind == LegKind.RIDE } },
+        )
+        assertTrue("原方案仍应保留", result.routes.any { !it.route.hasBus })
+        assertTrue("查询失败不应发骑行请求", source.rideCallKeys.isEmpty())
+    }
+
+    @Test
+    fun `原方案票价按上车站到原下车站重算`() = runBlocking<Unit> {
+        val near = viaStop("S1", "提前1站", LatLng(121.3500, 31.1900))
+        // 高德原方案票价偏低（3 元），实际原下车站票价为 4 元
+        val base = pureMetroWithViaStops(via = listOf(near), fare = 3.0)
+        val originalTo = base.legs.filterIsInstance<TransitLeg>().single().to
+        val queries = mutableListOf<String>()
+        val source = fareQuoteSource(
+            base = base,
+            quotes = mapOf(
+                "上车站>原下车站" to AmapResult.ok(listOf(metroFareQuote(originalTo, 4.0))),
+                "上车站>提前1站" to AmapResult.ok(listOf(metroFareQuote(near, 3.0))),
+            ),
+            queries = queries,
+        )
+        val result = ok(plan(source, config = PlannerConfig(maxRideM = 5_000)))
+
+        val original = result.routes.first { sr ->
+            sr.route.hasMetro && sr.route.legs.none { it.kind == LegKind.RIDE }
+        }
+        assertEquals("原方案票价应改为原下车站查询价", 4.0, original.route.fareYuan, 0.001)
+        val cheaper = result.routes.first { sr ->
+            sr.route.hasMetro && sr.route.legs.any { it.kind == LegKind.RIDE }
+        }
+        assertEquals("提前站票价应为查询价", 3.0, cheaper.route.fareYuan, 0.001)
+        assertEquals(
+            "先查原下车站基准，再查提前站；同一原站只查一次",
+            listOf("上车站>原下车站", "上车站>提前1站"),
+            queries,
+        )
+    }
+
+    @Test
+    fun `原下车站查询价更低时原方案票价下调且同价提前站不生成`() = runBlocking<Unit> {
+        val near = viaStop("S1", "提前1站", LatLng(121.3500, 31.1900))
+        // 高德原方案票价偏高（4 元），实际原下车站票价为 3 元
+        val base = pureMetroWithViaStops(via = listOf(near), fare = 4.0)
+        val originalTo = base.legs.filterIsInstance<TransitLeg>().single().to
+        val source = fareQuoteSource(
+            base = base,
+            quotes = mapOf(
+                "上车站>原下车站" to AmapResult.ok(listOf(metroFareQuote(originalTo, 3.0))),
+                "上车站>提前1站" to AmapResult.ok(listOf(metroFareQuote(near, 3.0))),
+            ),
+            queries = mutableListOf(),
+        )
+        val result = ok(plan(source, config = PlannerConfig(maxRideM = 5_000)))
+
+        val original = result.routes.first { sr -> !sr.route.hasBus }
+        assertEquals("原方案票价应下调为原下车站查询价", 3.0, original.route.fareYuan, 0.001)
+        assertTrue(
+            "提前站与原下车站同价不应生成",
+            result.routes.none { sr -> sr.route.legs.any { it.kind == LegKind.RIDE } },
+        )
+        assertTrue("同价不应发骑行请求", source.rideCallKeys.isEmpty())
+    }
+
+    @Test
+    fun `原下车站票价查询失败时保留原价且跳过提前下车`() = runBlocking<Unit> {
+        val near = viaStop("S1", "提前1站", LatLng(121.3500, 31.1900))
+        val base = pureMetroWithViaStops(via = listOf(near), fare = 4.0)
+        val queries = mutableListOf<String>()
+        val source = fareQuoteSource(
+            base = base,
+            quotes = mapOf(
+                "上车站>原下车站" to AmapResult.Err("网络错误", "10001"),
+            ),
+            queries = queries,
+        )
+        val result = ok(plan(source, config = PlannerConfig(maxRideM = 5_000)))
+
+        assertEquals("原站基准失败后不应再查提前站", listOf("上车站>原下车站"), queries)
+        val original = result.routes.first { sr -> !sr.route.hasBus }
+        assertEquals("原方案应保留高德原票价", 4.0, original.route.fareYuan, 0.001)
+        assertTrue(
+            "基准不可靠时不应生成提前下车方案",
+            result.routes.none { sr -> sr.route.legs.any { it.kind == LegKind.RIDE } },
+        )
+        assertTrue("不应发骑行请求", source.rideCallKeys.isEmpty())
+    }
+
+    @Test
+    fun `原下车站查询线路不匹配时保留原价且跳过提前下车`() = runBlocking<Unit> {
+        val near = viaStop("S1", "提前1站", LatLng(121.3500, 31.1900))
+        val base = pureMetroWithViaStops(via = listOf(near), fare = 4.0)
+        val originalTo = base.legs.filterIsInstance<TransitLeg>().single().to
+        val queries = mutableListOf<String>()
+        val source = fareQuoteSource(
+            base = base,
+            quotes = mapOf(
+                "上车站>原下车站" to AmapResult.ok(
+                    listOf(metroFareQuote(originalTo, 5.0, lineId = "M9", lineName = "地铁9号线"))
+                ),
+            ),
+            queries = queries,
+        )
+        val result = ok(plan(source, config = PlannerConfig(maxRideM = 5_000)))
+
+        assertEquals("原站基准不匹配后不应再查提前站", listOf("上车站>原下车站"), queries)
+        val original = result.routes.first { sr -> !sr.route.hasBus }
+        assertEquals("原方案应保留高德原票价", 4.0, original.route.fareYuan, 0.001)
+        assertTrue(
+            "基准不可靠时不应生成提前下车方案",
+            result.routes.none { sr -> sr.route.legs.any { it.kind == LegKind.RIDE } },
+        )
+        assertTrue("不应发骑行请求", source.rideCallKeys.isEmpty())
+    }
+
     // ---------- 都查模式 ----------
 
     @Test
@@ -1634,7 +2122,7 @@ class MixedRoutePlannerTest {
             plan(source, config = PlannerConfig(transportMode = TransportMode.ALL))
         )
 
-        assertEquals(listOf(0, 2, 5), source.transitCalls)
+        assertEquals(listOf(0, 2, 2, 5), source.transitCalls)
         assertTrue("应含地铁方案", result.routes.any { it.route.hasMetro })
         assertTrue(
             "应含纯公交方案",
@@ -1661,7 +2149,7 @@ class MixedRoutePlannerTest {
             plan(source, config = PlannerConfig(transportMode = TransportMode.ALL))
         )
 
-        assertEquals(listOf(0, 2, 5), source.transitCalls)
+        assertEquals(listOf(0, 2, 2, 5), source.transitCalls)
         assertTrue("地铁方案应保留", result.routes.any { it.route.hasMetro })
     }
 

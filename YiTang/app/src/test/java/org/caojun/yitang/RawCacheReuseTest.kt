@@ -93,7 +93,8 @@ class RawCacheReuseTest {
             MixedRoutePlanner(firstCache, PlannerConfig(transportMode = TransportMode.METRO))
                 .plan(SH_ORIGIN, SH_DEST)
         )
-        assertEquals(listOf(0, 2), firstSource.transitCalls)
+        // 0/2 基线 + 一次纯地铁原站票价重算（strategy=2）
+        assertEquals(listOf(0, 2, 2), firstSource.transitCalls)
         val snapshot = firstCache.toSnapshot()
 
         val secondSource = FakeRouteDataSource(

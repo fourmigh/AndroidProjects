@@ -107,7 +107,7 @@ class MixedRoutePlanner(
         // 多个 strategy 可能返回同一方案；再按方案类型过滤：
         // 地铁模式保留含地铁的方案（混合也算）但排除纯公交；
         // 公交模式只保留不含地铁的纯公交方案。
-        val baselines = dedupe(baseline).filter { route ->
+        val rawBaselines = dedupe(baseline).filter { route ->
             if (config.transportMode == TransportMode.METRO) {
                 route.hasMetro || !route.hasBus
             } else {
@@ -117,11 +117,18 @@ class MixedRoutePlanner(
         // 公交即使基线为空，周边站点枚举也可能拼出方案
         val canEnumerateBus = config.transportMode == TransportMode.BUS &&
             config.enableStationEnumeration
-        if (baselines.isEmpty() && !canEnumerateBus) {
+        if (rawBaselines.isEmpty() && !canEnumerateBus) {
             return AmapResult.ok(PlanResult(emptyList(), 0, 0, 0, 0))
         }
 
         val session = Session(origin, destination)
+        // 纯地铁 0 换乘：原方案也用高德「上车站 → 原下车站」重算票价，
+        // 与提前下车方案统一口径（查询失败则保留高德原 transit_fee）。
+        val baselines = if (config.transportMode == TransportMode.METRO) {
+            session.revalueMetroBaselineFares(rawBaselines)
+        } else {
+            rawBaselines
+        }
         val variants = ArrayList<Route>(baselines.size * 2)
         variants += baselines
 
@@ -144,6 +151,16 @@ class MixedRoutePlanner(
             if (truncated.isNotEmpty()) {
                 variants += truncated
                 session.substitutions += truncated.size
+            }
+        }
+
+        // 纯地铁 0 换乘「提前下车省钱」：票价用高德「上车站 → 提前下车站」的查询结果，
+        // 不估算。独立于「干净直达」分支，放在换乘截断之后、站点枚举之前。
+        for (base in baselines) {
+            val cheaper = session.metroEarlyAlightCheaper(base)
+            if (cheaper.isNotEmpty()) {
+                variants += cheaper
+                session.substitutions += cheaper.size
             }
         }
 
@@ -414,6 +431,8 @@ class MixedRoutePlanner(
     /** 一次规划的可变状态：骑行请求缓存与计数。 */
     private inner class Session(val origin: Place, val destination: Place) {
         val cache = HashMap<String, AmapResult<List<Route>>>()
+        /** 本遍规划内的地铁票价查询缓存（key = 上车站坐标 > 下车站坐标）。 */
+        private val fareQuoteCache = HashMap<String, AmapResult<List<Route>>>()
         var rideCalls = 0
         var substitutions = 0
         var skipped = 0
@@ -617,6 +636,17 @@ class MixedRoutePlanner(
                 val kept = base.legs.subList(0, lastMetroIdx).toList() + cutMetro
                 val skippedMetroS = (metroLeg.durationS - cutMetro.durationS).coerceAtLeast(0)
                 val skippedMetroM = (metroLeg.distanceM - cutMetro.distanceM).coerceAtLeast(0)
+                // 截断后只剩一段地铁时，原总价里可能还含着已被截掉的公交换乘费
+                // （例如「地铁 5 元 + 公交 2 元」截成「地铁 + 骑行」仍显示 7 元）。
+                // 这里直接查「上车站 → 截断下车站」的纯地铁票价，查到就用它。
+                // 查询失败或 kept 里还有别的公交/火车/打车时，退回原总价。
+                val onlyOneMetro = kept.count { it is TransitLeg } == 1 &&
+                    kept.none { it is TrainLeg || it is TaxiLeg }
+                val fareYuan = if (onlyOneMetro) {
+                    quotedMetroFare(metroLeg, stop) ?: truncatedFare(base.fareYuan, kept)
+                } else {
+                    truncatedFare(base.fareYuan, kept)
+                }
                 val truncated = Route.from(
                     legs = kept,
                     durationS = (
@@ -629,7 +659,7 @@ class MixedRoutePlanner(
                             - afterDistanceM
                             - skippedMetroM
                         ).coerceAtLeast(0),
-                    fareYuan = truncatedFare(base.fareYuan, kept),
+                    fareYuan = fareYuan,
                     nightFlag = base.nightFlag,
                 )
                 val appended = append(truncated, rideLeg)
@@ -641,6 +671,171 @@ class MixedRoutePlanner(
             }
             return emptyList()
         }
+
+        /**
+         * 纯地铁 0 换乘方案的原方案票价重算：用高德「上车站 → 原下车站」的查询结果替换
+         * 整条方案的 `transit_fee`，与提前下车方案统一口径。
+         * 查询失败、无匹配或票价 ≤ 0 时保留原值。
+         */
+        suspend fun revalueMetroBaselineFares(routes: List<Route>): List<Route> =
+            routes.map { base ->
+                if (!isPureSingleMetro(base)) return@map base
+                val metroLeg = base.legs.filterIsInstance<TransitLeg>().single()
+                val fare = quotedMetroFare(metroLeg, metroLeg.to) ?: return@map base
+                if (fare <= 0.0) return@map base
+                base.copy(fareYuan = fare)
+            }
+
+        /**
+         * 纯地铁 0 换乘「提前下车省钱」：高德只给整条方案的 `transit_fee`，
+         * 拆不出单段地铁票价。原方案票价已由 [revalueMetroBaselineFares] 用
+         * 「上车站 → 原下车站」重算，这里逐个查「上车站 → 提前下车站」的票价；
+         * 只有比原下车站基准便宜才生成。
+         *
+         * 只处理「一段地铁 + 首末步行」的 0 换乘纯地铁方案；
+         * 含公交/火车/打车或换乘的方案不处理（拆不出单段价格）。
+         *
+         * 候选站取 `viaStops` 最后 [MAX_EARLY_ALIGHT_STOPS] 个中间站
+         * （= 提前 1~3 站，不含原下车站），按到终点直线距离升序；
+         * 直线已超「骑行最远」的站不发任何请求。
+         *
+         * 与换乘截断不同，这里**不提前返回**：每个候选都查票价，
+         * 所有确实更便宜且骑行合规的站都会生成方案。
+         */
+        suspend fun metroEarlyAlightCheaper(base: Route): List<Route> {
+            if (!isPureSingleMetro(base)) return emptyList()
+            val metroLeg = base.legs.filterIsInstance<TransitLeg>().single()
+            if (metroLeg.viaStops.isEmpty()) return emptyList()
+            // 原下车站票价基准必须能同口径查询到；查不到就不生成（避免拿不可靠的基准判断便宜）
+            val originalFare = quotedMetroFare(metroLeg, metroLeg.to) ?: return emptyList()
+            if (originalFare <= 0.0) return emptyList()
+
+            val firstCandidateIdx =
+                (metroLeg.viaStops.size - MAX_EARLY_ALIGHT_STOPS).coerceAtLeast(0)
+            val candidates = metroLeg.viaStops.withIndex()
+                .filter { (i, _) -> i >= firstCandidateIdx }
+                .map { (i, stop) -> i to stop }
+                .sortedBy { (_, stop) ->
+                    haversineMeters(stop.location, destination.location)
+                }
+                .filter { (_, stop) ->
+                    if (!config.maxRideEnabled) return@filter true
+                    // 实际骑行路径 ≥ 直线距离，直线已超上限的不用查票价/发骑行
+                    haversineMeters(stop.location, destination.location) <= config.maxRideM
+                }
+
+            val metroIdx = base.legs.indexOf(metroLeg)
+            val after = base.legs.subList(metroIdx + 1, base.legs.size)
+            val afterDurationS = after.sumOf { it.durationS }
+            val afterDistanceM = after.sumOf { it.distanceM }
+
+            val out = ArrayList<Route>(candidates.size)
+            for ((viaIndex, stop) in candidates) {
+                val fare = quotedMetroFare(metroLeg, stop) ?: continue
+                if (fare <= 0.0 || fare >= originalFare) continue
+
+                val ride = fetchRide(stop.location, destination.location) ?: continue
+                val rideLeg = toRideLeg(
+                    ride,
+                    from = stop.location,
+                    fromName = stop.name.ifEmpty { destination.name },
+                    to = destination.location,
+                    toName = destination.name,
+                ) ?: continue
+
+                val cutMetro = cutTransitAt(metroLeg, viaIndex, stop)
+                val kept = base.legs.subList(0, metroIdx).toList() + cutMetro
+                val skippedMetroS = (metroLeg.durationS - cutMetro.durationS).coerceAtLeast(0)
+                val skippedMetroM = (metroLeg.distanceM - cutMetro.distanceM).coerceAtLeast(0)
+                val truncated = Route.from(
+                    legs = kept,
+                    durationS = (
+                        base.durationS
+                            - afterDurationS
+                            - skippedMetroS
+                        ).coerceAtLeast(0),
+                    distanceM = (
+                        base.distanceM
+                            - afterDistanceM
+                            - skippedMetroM
+                        ).coerceAtLeast(0),
+                    fareYuan = fare,
+                    nightFlag = base.nightFlag,
+                )
+                val appended = append(truncated, rideLeg)
+                out += appended
+                // 首段步行还很长时也换成骑行：骑行 → 地铁 → 骑行
+                addOppositeRide(appended, Edge.START)?.let(out::add)
+            }
+            return out
+        }
+
+        /** 0 换乘、只有一段地铁、无公交/火车/打车：可查「上车站 → 下车站」票价的纯地铁方案。 */
+        private fun isPureSingleMetro(route: Route): Boolean {
+            if (route.transfers != 0) return false
+            if (!route.hasMetro || route.hasBus) return false
+            if (route.legs.any { it is TaxiLeg || it is TrainLeg }) return false
+            val metroLegs = route.legs.filterIsInstance<TransitLeg>()
+            return metroLegs.size == 1 && metroLegs[0].isMetro
+        }
+
+        /**
+         * 查「上车站 → [alightStop]」的地铁票价。
+         *
+         * 只接受 0 换乘、单段地铁、同一线路、终点站匹配的方案；
+         * 多个匹配时取最低价。查询失败或没有匹配返回 null。
+         * 本遍规划内按起终点坐标缓存，原下车站基准与提前站查询不重复发请求。
+         */
+        private suspend fun quotedMetroFare(
+            metroLeg: TransitLeg,
+            alightStop: Stop,
+        ): Double? {
+            val from = Place(metroLeg.from.name, metroLeg.from.location, origin.cityCode)
+            val to = Place(
+                alightStop.name.ifEmpty { metroLeg.to.name },
+                alightStop.location,
+                origin.cityCode,
+            )
+            val key = "${from.location.toAmap()}>${to.location.toAmap()}"
+            val result = fareQuoteCache[key] ?: source.transit(
+                from, to, STRATEGY_LEAST_TRANSFER, 2
+            ).also { fareQuoteCache[key] = it }
+            if (result !is AmapResult.Ok) return null
+            return result.value
+                .filter { isSameMetroFareQuote(it, metroLeg, alightStop) }
+                .minOfOrNull { it.fareYuan }
+        }
+
+        /** 判断一条「上车站 → 提前下车站」方案是否就是同一线路、同一终点站的地铁票价。 */
+        private fun isSameMetroFareQuote(
+            quote: Route,
+            metroLeg: TransitLeg,
+            alightStop: Stop,
+        ): Boolean {
+            if (quote.transfers != 0) return false
+            if (!quote.hasMetro || quote.hasBus) return false
+            if (quote.legs.any { it is TaxiLeg || it is TrainLeg }) return false
+            val legs = quote.legs.filterIsInstance<TransitLeg>()
+            if (legs.size != 1) return false
+            val leg = legs[0]
+            if (!leg.isMetro) return false
+            if (!sameMetroLine(leg, metroLeg)) return false
+            if (alightStop.name.isNotEmpty() && leg.to.name == alightStop.name) return true
+            return haversineMeters(leg.to.location, alightStop.location) <=
+                SAME_STATION_RADIUS_M
+        }
+
+        /** 同一线路：优先比 `lineId`，缺失时比去掉方向括号的线路名。 */
+        private fun sameMetroLine(a: TransitLeg, b: TransitLeg): Boolean {
+            if (a.lineId.isNotEmpty() && b.lineId.isNotEmpty()) return a.lineId == b.lineId
+            val aName = metroLineBaseName(a.lineName)
+            val bName = metroLineBaseName(b.lineName)
+            return aName.isNotEmpty() && aName == bName
+        }
+
+        /** 去掉方向括号：`地铁2号线(浦东1号2号航站楼--蟠祥路…)` → `地铁2号线`。 */
+        private fun metroLineBaseName(name: String): String =
+            name.substringBefore('(').substringBefore('（').trim()
 
         /**
          * 只坐第一辆公交，并在这段公交**经过的站点里挑离终点最近的**下车，再骑行到终点。
@@ -1086,6 +1281,12 @@ class MixedRoutePlanner(
 
         /** 截断公交/地铁时，按直线距离最多尝试几个候选下车站（骑行路径超上限就试下一个） */
         private const val MAX_TRUNCATE_STOPS = 3
+
+        /** 纯地铁提前下车省钱：最多尝试提前几站（取 viaStops 最后几个中间站） */
+        private const val MAX_EARLY_ALIGHT_STOPS = 3
+
+        /** 票价查询结果与提前下车站的坐标容差（米），名字对不上时按坐标匹配 */
+        private const val SAME_STATION_RADIUS_M = 200.0
 
         /** 单遍最终结果里高德原始基线最多展示几条（直达/换乘同一池，按排序取前 N） */
         private const val MAX_ORIGINAL_RESULTS = 3
