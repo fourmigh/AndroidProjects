@@ -35,6 +35,7 @@ OnDeviceOcr / OnDeviceTranslate / OnDeviceLlm（provider，模型与推理，独
 | `OnDeviceLlm/` | provider | system + user → 文本（Qwen3-0.6B int4，~347 MB 模型，APK 353 MB） |
 | `ShotOCR/` | client | 截图记账主 App（多模块：app、accounting、classification、database、llm-parser、shizuku 等，APK 20 MB） |
 | `AutoOcrTask/` | client | 自动化任务（app 单模块，APK 12 MB） |
+| `KuaishouCheckIn/` | 独立 App | 快手极速版“连续打卡白拿好礼”自动打卡：Shizuku 执行点击/返回/上滑，UI 树 + OnDeviceOcr 识别任务卡与倒计时；只执行免费看视频/看广告任务，视频倒计时停滞自动上滑下一个，广告跳直播间退出后重试；详见其 [README.md](KuaishouCheckIn/README.md) |
 | `WalletLoginDemo/` | 独立 Demo | Google Wallet 动态二维码 / NFC HCE 碰一碰替代登录，含 Node 后端；详见其 [README.md](WalletLoginDemo/README.md) |
 | `HowManyHanzi/` | 独立 App | 汉字识字量自测（Kotlin + Compose，完全离线；内置 8105 字资料、6866 字笔顺字模，含写字动画与写信彩蛋）；详见其 [README.md](HowManyHanzi/README.md) |
 | `QuotaMonitor/` | 独立 App | 套餐限额监控（Kotlin + Compose；内置 WebView 复用登录态，配置驱动 + 自动识别向导，无需改代码即可新增 AI 套餐额度查询；原生仪表盘展示）；详见其 [README.md](QuotaMonitor/README.md) |
@@ -47,7 +48,9 @@ OnDeviceOcr / OnDeviceTranslate / OnDeviceLlm（provider，模型与推理，独
 | `YiTang/` | 独立 App | 一趟：同城混合出行规划（地铁/公交 + 首末段骑行；高德开放平台 Web API 算路，地铁/公交/都查模式切换与参数开关可调，生成多套方案并按时长升序展示；分段导航自研、尚未实现）；详见其 [README.md](YiTang/README.md) |
 | `keystore/` | 签名资产 | `shared.p12` + `keystore.properties`，各 App 共用同一证书（便于 debug / release 互相覆盖升级）；已 gitignore，不要提交 |
 | `install.bat` | 脚本 | 对工作区里的工程执行 gradle 安装到设备，支持 `release` / `clean` 参数 |
+| `install.sh` | 脚本 | `install.bat` 的 macOS 对应版本：自动定位 Android Studio JDK、Android SDK 与 adb，支持无线设备选择、`ADB_SERIAL`、`release` / `clean` 参数 |
 | `download-models.bat` | 脚本 | `download-models <工程名>`：按工程内 `.url` 文件下载模型到对应位置，已存在则跳过，支持断点续传；`HF_MIRROR` 可指定 HuggingFace 镜像 |
+| `download-models.sh` | 脚本 | `download-models.bat` 的 macOS 对应版本：同样扫描 `.url` 文件（排除 `build` 目录）、跳过已有文件、断点续传；`HF_MIRROR=https://hf-mirror.com` 可走国内镜像 |
 | `start-backend.bat` | 脚本 | `start-backend <工程名> [port:xxx]`：启动工程内的后端服务（现在用于 WalletLoginDemo） |
 | `ON_DEVICE_AI.md` | 文档 | 拆分架构的详细说明：签名、权限、API 契约、运行时行为、构建与测试 |
 | `ON_DEVICE_TRANSLATE_HUB.md` | 文档 | OnDeviceTranslateHub 的实施文档：模型按需下载、多语种翻译 provider |
@@ -100,6 +103,13 @@ project(":widgets-segmented-widgettheme").projectDir = file("../ComposeWidgets/s
    .\download-models.bat OnDeviceOcr
    .\download-models.bat OnDeviceTranslate
    .\download-models.bat OnDeviceLlm
+   ```
+
+   macOS：
+
+   ```bash
+   HF_MIRROR=https://hf-mirror.com ./download-models.sh OnDeviceOcr
+   HF_MIRROR=https://hf-mirror.com ./download-models.sh OnDeviceLlm
    ```
 
 2. **按顺序安装**（三个 provider 必须先装，client 才能绑定）：
