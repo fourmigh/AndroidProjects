@@ -35,7 +35,7 @@ transit(O, D)                     高德公交算路，自带首末段步行
   `jsMain` 的 `setHttpTransport` 注入 `url => Promise<string>`，并导出 `@JsExport` 门面；
 - `app` 通过 Gradle product flavor 提供两个变体（同一包名 `org.caojun.yitang`，可互相覆盖安装）：
   - `full`：保留高德 Android SDK（地图 / 定位 / 搜索），`src/full` 放 `AmapLocationProvider`、`RouteMapView`、`MapSection`、`AmapSdkBridge` 和 manifest 的 Android Key meta-data；
-  - `lite`：不依赖 `com.amap.api:3dmap-location-search`，只需要 Web 服务 Key；`src/lite` 用 Compose Canvas 自绘路线示意图、用系统 `LocationManager` 定位（WGS-84→GCJ-02 后调高德逆地理 Web API 补地址与城市码），不弹高德隐私弹窗；
+  - `lite`：不依赖 `com.amap.api:3dmap-location-search`，只需要 Web 服务 Key；`src/lite` 用高德静态地图 Web API 做底图 + Compose Canvas 按 Web 墨卡托投影叠加路线（底图失败/无 Key 时回退纯自绘示意图，图片有内存 + 磁盘缓存）、用系统 `LocationManager` 定位（WGS-84→GCJ-02 后调高德逆地理 Web API 补地址与城市码），不弹高德隐私弹窗；
   - 公共代码、`SharedPreferences` 存储（`*Store`）与 Compose UI 仍在 `src/main`；
 - `kotlinx-coroutines` 统一 1.10.2（与 Kotlin 2.2.10 的 JS stdlib 对齐；1.11.0 会拉高 stdlib 并触发 JS 编译器内部错误）；
   `gradle.properties` 设 `kotlin.js.yarn=false`，Node 直接用系统 Node（`shared/build.gradle.kts` 关闭 Node 分发下载）；
@@ -188,7 +188,7 @@ cd YiTang
 - **地图能渲染出上海人民广场** → **Android Key 正确**（Key 错时地图白屏）
 - 定位蓝点出现 → 定位权限与 SDK 正常
 
-`lite` 版不弹高德隐私弹窗、也不显示地图预览；路线页的地图是自绘路线示意图，定位走系统 `LocationManager`，首次使用会申请系统定位权限。
+`lite` 版不弹高德隐私弹窗、也不显示地图预览；路线页地图用高德静态地图 Web API 做底图，再由 Canvas 叠加路线/换乘点（无 Key 或加载失败时退回自绘示意图），定位走系统 `LocationManager`，首次使用会申请系统定位权限。
 
 ## 常见错误码
 
@@ -239,7 +239,7 @@ add("fullImplementation", "com.amap.api:3dmap-location-search:11.3.100_loc11.3.1
 | Flavor | 高德 Android SDK | 地图 | 定位 | 需要的 Key | debug APK 体积约 |
 |---|---|---|---|---|---|
 | `full` | 包含 | 高德 MapView 底图 | 高德定位 SDK | Web + Android | 55 MB |
-| `lite` | 不含 | Compose Canvas 自绘路线/换乘点示意图（无底图） | 系统 `LocationManager` + 逆地理 Web API | 仅 Web | 12 MB |
+| `lite` | 不含 | 高德静态地图底图 + Canvas 叠加路线/换乘点（失败回退自绘，无手势缩放） | 系统 `LocationManager` + 逆地理 Web API | 仅 Web | 约 12 MB |
 
 ```powershell
 cd YiTang
@@ -495,7 +495,7 @@ app/src/full/AndroidManifest.xml   full：Android Key meta-data + WIFI 权限
 app/src/lite/java/org/caojun/yitang/
 ├── AmapSdkBridge.kt            lite：空实现
 ├── data/AmapLocationProvider.kt  lite：系统 LocationManager + WGS-84→GCJ-02 + 逆地理 Web API
-└── ui/RouteMapView.kt / MapSection.kt  lite：Compose Canvas 自绘示意图 / 占位
+└── ui/RouteMapView.kt / MapSection.kt  lite：静态地图 Web API 底图 + Canvas 叠加路线（失败回退自绘）/ 占位
 app/src/test/java/org/caojun/yitang/
 ├── PlannerFixtures.kt         假数据源 + 合成路线构造器（RouteDataSource 为 suspend）
 ├── MixedRoutePlannerTest.kt   90 个（测试体包 runBlocking）
@@ -1047,7 +1047,7 @@ app/src/main/java/org/caojun/yitang/
 │   ├── SetupScreen.kt         Key 自检（按 AMAP_SDK_ENABLED 隐藏 Android Key 相关项）
 │   └── PrivacyDialog.kt       首次启动隐私同意（仅 full）
 app/src/full/...                 AmapLocationProvider / RouteMapView / MapSection / AmapSdkBridge
-app/src/lite/...                 系统定位 / Canvas 自绘地图 / 占位 / 空桥接
+app/src/lite/...                 系统定位 / 静态地图底图 + Canvas 叠加 / 占位 / 空桥接
 app/src/test/java/org/caojun/yitang/
 ├── LegDetailTest.kt           8 个（分段结构：站数、首末班、中间站、票价）
 ├── RouteVisualsTest.kt        14 个（HHMM / 票价 / 交通工具类型 / 线路胶囊精简与折行）
@@ -1073,7 +1073,7 @@ app/src/test/java/org/caojun/yitang/
   换乘位置改由展开详情后各段（步行/骑行、地铁/公交）之间的分界线右端圆形地图按钮打开：
   点后按该衔接点（前段终点/出站口，回退后段起点/上车站）打开全屏 `PointMapView`
   （以换乘点为中心 zoom≈17.5，画出整条路线并标记），关闭即销毁 MapView；
-  不做静态地图缩略图，不占 Web 服务配额。
+  full 版不做静态地图缩略图，不占静态地图配额（lite 版没有高德 Android SDK，改用静态地图底图 + Canvas 叠加，图片缓存在内存与 `cacheDir/static_maps`，上限约 32MB）。
 - **方案卡片**：默认全部列出、按时长升序；点卡片展开详情，**同时只展开一条**；
   折叠时用**逐条线路胶囊**显示方案内所有乘车线路（按 legs 顺序去重），每枚胶囊是「类型图标 + 精简线路号」：
   地铁显示 `2`、`4外圈`、`4内圈`、`11`（去掉「地铁 / 轨道交通」前缀和「号线」，保留内圈/外圈），
