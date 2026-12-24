@@ -4,6 +4,17 @@ Android 工作区仓库，核心思路：把本地 AI 能力（OCR、翻译、LL
 做成三个**独立安装、内嵌模型**的 provider App；业务 App 只保留逻辑，通过 AIDL 跨进程调用。
 这样主 APK 体积从 ~893 MB 降到 ~20 MB，且各能力可独立更新、按需安装。
 
+## 一趟网页版（免安装，点开即用）
+
+[YiTang](YiTang/README.md) 的 lite 版另做了纯网页版，最终只分发单个 `YiTang/web/index.html`（约 1.3 MB，JS/CSS 全部内联，无外部脚本/样式请求）：
+地铁/公交 0 换乘与少换乘方案生成、首末段骑行替换、高德静态地图底图 + Canvas 路线叠加、本地结果缓存、长按卡片生成分享图，规划算法直接复用 `shared` 的 Kotlin/JS 产物。
+
+**不内置任何高德 Key**：首次打开是 Key 门禁页，写明申请步骤并带可点击的直达链接；填自己的高德「Web服务」Key 校验通过后保存在本机浏览器，之后直接进首页。同一份 HTML 发给别人，各自填各自的 Key、消耗各自的配额。
+
+- 在线直接打开（需仓库 `main` 已推送）：<https://raw.githack.com/fourmigh/AndroidProjects/main/YiTang/web/index.html>
+- 本地 / 已克隆：直接打开 [YiTang/web/index.html](YiTang/web/index.html)，或拷走这个单文件分发
+- 功能介绍、Key 申请与限制：见 [YiTang/README.md](YiTang/README.md) 的「网页版（单 HTML，免安装）」
+
 ## 术语与核心概念
 
 - **provider 工程**：自带模型和推理引擎的独立 Android App，自身不面向普通用户，
@@ -45,7 +56,7 @@ OnDeviceOcr / OnDeviceTranslate / OnDeviceLlm（provider，模型与推理，独
 | `PlayerKit/` | 播放器库 | 独立播放器工程；`:player` 模块提供 Media3 播放、默认播放器设置、播放方式菜单、观看历史、视频缓存与离线下载 |
 | `ShizukuKit/` | 提权库 | 工作区级 Shizuku 公共层：`shizuku`（状态/权限网关 + `ShizukuLauncher` + UserService 宿主）、`shizuku-automation`（dump / 截图 / tap / swipe / 前台包名）、`shizuku-return`（`ShizukuReturnHost`：启动 Shizuku 后自动返回）、`waiting-overlay`（Android 15+ 后台启动豁免用的轻量悬浮窗）；被 ShotOCR / AutoOcrTask / ShizukuLedger / QuickSettings 引用，详见其 [README.md](ShizukuKit/README.md) |
 | `QuickSettings/` | 独立 App | 快捷设置：无线调试一键开关（Shizuku 一次性授权 `WRITE_SECURE_SETTINGS`，之后不依赖 Shizuku）、mDNS 显示 `adb connect` 端口与配对命令、30+ 常用设置项搜索直达 + 系统搜索兜底；详见其 [README.md](QuickSettings/README.md) |
-| `YiTang/` | 独立 App | 一趟：同城混合出行规划（地铁/公交 + 首末段骑行；高德开放平台 Web API 算路，地铁/公交/都查模式切换与参数开关可调，生成多套方案并按时长升序展示；分段导航自研、尚未实现）；详见其 [README.md](YiTang/README.md) |
+| `YiTang/` | 独立 App + 网页版 | 一趟：同城混合出行规划（地铁/公交 + 首末段骑行；高德开放平台 API 实算，生成多套方案并按总时长升序全量展示；Android 分 `full`/`lite` 两个 flavor，lite 用静态地图底图 + Canvas 叠加；另有免安装单文件网页版 [web/index.html](YiTang/web/index.html)，首次打开填自己的高德 Web 服务 Key）；详见其 [README.md](YiTang/README.md) |
 | `keystore/` | 签名资产 | `shared.p12` + `keystore.properties`，各 App 共用同一证书（便于 debug / release 互相覆盖升级）；已 gitignore，不要提交 |
 | `install.bat` | 脚本 | 对工作区里的工程执行 gradle 安装到设备，支持 `release` / `clean` 参数 |
 | `install.sh` | 脚本 | `install.bat` 的 macOS 对应版本：自动定位 Android Studio JDK、Android SDK 与 adb，支持无线设备选择、`ADB_SERIAL`、`release` / `clean` 参数 |
@@ -172,5 +183,5 @@ project(":widgets-segmented-widgettheme").projectDir = file("../ComposeWidgets/s
 - [HowManyHanzi/README.md](HowManyHanzi/README.md) — 汉字识字量自测 App 的功能、离线数据管线与构建方式
 - [WebFilm/README.md](WebFilm/README.md) — 茶杯狐网页壳的功能、站点适配与构建方式
 - [ComposeWidgets/README.md](ComposeWidgets/README.md) — 独立 Compose 控件工程与配色约定
-- [YiTang/README.md](YiTang/README.md) — 一趟：高德 Key 申请步骤、配置自检与混合出行方案设计
+- [YiTang/README.md](YiTang/README.md) — 一趟：混合出行方案设计、Key 申请步骤、full/lite 构建与网页版说明；单文件网页版 [YiTang/web/index.html](YiTang/web/index.html)
 - [PlayerKit/README.md](PlayerKit/README.md) — 独立播放器工程：Media3、默认播放器、观看历史

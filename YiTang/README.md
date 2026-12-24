@@ -272,6 +272,8 @@ install YiTang lite release clean    :: 先 clean 再构建
 lite 版功能另做了一份纯网页版：源码在 `web/`，**最终只分发 `web/index.html` 一个文件**。
 规划算法、解析与缓存编解码直接复用 `shared` 的 Kotlin/JS 生产库，网页层只负责界面与浏览器 API。
 
+在线直接打开（需仓库 `main` 已推送）：<https://raw.githack.com/fourmigh/AndroidProjects/main/YiTang/web/index.html>
+
 **不内置高德 Key**：首次打开停在「填写高德 Web 服务 Key」门禁页，写明申请步骤并提供可点击直达的链接
 （[控制台创建应用 / Key](https://console.amap.com/dev/key/app)、[注册账号](https://lbs.amap.com/)、
 [个人实名认证](https://console.amap.com/dev/user/permission)、
