@@ -42,6 +42,20 @@ android {
         }
     }
 
+    // full：保留高德 Android SDK（地图 / 定位 / 搜索）
+    // lite：不依赖高德 Android SDK，仅保留 Web 服务 API；地图改为 Compose Canvas 自绘、定位用系统定位
+    flavorDimensions += "sdk"
+    productFlavors {
+        create("full") {
+            dimension = "sdk"
+            buildConfigField("boolean", "AMAP_SDK_ENABLED", "true")
+        }
+        create("lite") {
+            dimension = "sdk"
+            buildConfigField("boolean", "AMAP_SDK_ENABLED", "false")
+        }
+    }
+
     signingConfigs {
         create("shared") {
             storeFile = rootProject.file(
@@ -110,8 +124,8 @@ dependencies {
 
     implementation(libs.kotlinx.coroutines.android)
 
-    // 3D 地图 + 定位 + 搜索（已包含 so，无需再手动拷 libs）
-    implementation(libs.amap.sdk)
+    // 3D 地图 + 定位 + 搜索（已包含 so，无需再手动拷 libs），仅 full flavor 引入
+    add("fullImplementation", libs.amap.sdk)
 
     // 工作区通用控件（胶囊分段选择器，见 ComposeWidgets/README.md）
     implementation(project(":widgets-theme"))

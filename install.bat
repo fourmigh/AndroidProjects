@@ -12,15 +12,37 @@ if "%~1"=="--help" goto :usage
 set "PROJECT=%~1"
 set "BUILD_TYPE=debug"
 set "DO_CLEAN=0"
+set "FLAVOR="
 
 shift
 :parse_args
 if "%~1"=="" goto :done_args
-if /i "%~1"=="release" set "BUILD_TYPE=release"
-if /i "%~1"=="clean" set "DO_CLEAN=1"
+if /i "%~1"=="release" (
+    set "BUILD_TYPE=release"
+) else if /i "%~1"=="clean" (
+    set "DO_CLEAN=1"
+) else (
+    set "FLAVOR=%~1"
+)
 shift
 goto :parse_args
 :done_args
+
+rem Any non-keyword argument is treated as a Gradle product flavor (generic, not project-specific).
+rem assemble<Flavor><BuildType>, e.g. full + debug -> assembleFullDebug.
+set "TASK=assemble"
+if defined FLAVOR (
+    set "FLAVOR_FIRST=!FLAVOR:~0,1!"
+    for %%L in (A B C D E F G H I J K L M N O P Q R S T U V W X Y Z) do (
+        if /i "!FLAVOR_FIRST!"=="%%L" set "FLAVOR_FIRST=%%L"
+    )
+    set "TASK=!TASK!!FLAVOR_FIRST!!FLAVOR:~1!"
+)
+if /i "%BUILD_TYPE%"=="release" (
+    set "TASK=!TASK!Release"
+) else (
+    set "TASK=!TASK!Debug"
+)
 
 set "PROJECT_DIR=%~dp0%PROJECT%"
 if not exist "%PROJECT_DIR%" (
@@ -79,7 +101,7 @@ exit /b 1
 
 :device_selected
 
-echo [2/5] Building %BUILD_TYPE% APK...
+echo [2/5] Building !TASK! APK...
 
 set "PRE_BUILD_HOOK=%PROJECT_DIR%\hooks\pre-build.bat"
 if exist "%PRE_BUILD_HOOK%" (
@@ -99,11 +121,7 @@ if "%DO_CLEAN%"=="1" (
 )
 
 pushd "%PROJECT_DIR%"
-if "%BUILD_TYPE%"=="release" (
-    call gradlew.bat assembleRelease 2>&1
-) else (
-    call gradlew.bat assembleDebug 2>&1
-)
+call gradlew.bat !TASK! 2>&1
 if errorlevel 1 (
     popd
     echo [ERROR] Build failed.
@@ -112,17 +130,59 @@ if errorlevel 1 (
 popd
 
 echo [3/5] Finding APK...
-if "%BUILD_TYPE%"=="release" (
-    set "APK_DIR=%PROJECT_DIR%\app\build\outputs\apk\release"
+set "APK_ROOT=%PROJECT_DIR%\app\build\outputs\apk"
+if defined FLAVOR (
+    set "APK_DIR=!APK_ROOT!\!FLAVOR!\%BUILD_TYPE%"
 ) else (
-    set "APK_DIR=%PROJECT_DIR%\app\build\outputs\apk\debug"
+    set "APK_DIR=!APK_ROOT!\%BUILD_TYPE%"
 )
 
-set "APK_PATH="
-for %%f in ("%APK_DIR%\*.apk") do set "APK_PATH=%%f"
+rem Use the exact output dir only when it cannot be a stale pre-flavor folder:
+rem with a flavor specified, or when outputs\apk has no flavor subdirectories.
+set "HAS_FLAVOR_DIRS=0"
+if exist "!APK_ROOT!" (
+    for /d %%d in ("!APK_ROOT!\*") do (
+        if /i not "%%~nxd"=="debug" if /i not "%%~nxd"=="release" set "HAS_FLAVOR_DIRS=1"
+    )
+)
+set "ALLOW_EXACT=0"
+if defined FLAVOR set "ALLOW_EXACT=1"
+if not defined FLAVOR if "!HAS_FLAVOR_DIRS!"=="0" set "ALLOW_EXACT=1"
 
-if "%APK_PATH%"=="" (
-    echo [ERROR] APK not found in %APK_DIR%
+set "APK_PATH="
+if "!ALLOW_EXACT!"=="1" if exist "!APK_DIR!" (
+    for %%f in ("!APK_DIR!\*.apk") do set "APK_PATH=%%f"
+)
+
+if not defined APK_PATH (
+    echo        No APK in !APK_DIR!, scanning !APK_ROOT! for %BUILD_TYPE% APKs...
+    set "APK_COUNT=0"
+    for /f "delims=" %%f in ('dir /b /s /o-d "!APK_ROOT!\*.apk" 2^>nul ^| findstr /i /c:"%BUILD_TYPE%"') do (
+        set /a "APK_COUNT+=1"
+        set "APK_CANDIDATE_!APK_COUNT!=%%f"
+        if !APK_COUNT! LEQ 10 echo          [!APK_COUNT!] %%f
+    )
+    if "!APK_COUNT!"=="0" (
+        echo [ERROR] APK not found in !APK_ROOT!
+        exit /b 1
+    )
+    if defined FLAVOR (
+        set "APK_PATH=!APK_CANDIDATE_1!"
+    ) else if "!APK_COUNT!"=="1" (
+        set "APK_PATH=!APK_CANDIDATE_1!"
+    ) else (
+        echo [ERROR] Multiple matching APKs found. Please specify a flavor name, e.g.:
+        if /i "%BUILD_TYPE%"=="release" (
+            echo         install %PROJECT% ^<flavor^> release
+        ) else (
+            echo         install %PROJECT% ^<flavor^>
+        )
+        exit /b 1
+    )
+)
+
+if not defined APK_PATH (
+    echo [ERROR] APK not found in !APK_DIR!
     exit /b 1
 )
 
@@ -163,16 +223,19 @@ echo.
 echo ===== Done =====
 echo Project:  %PROJECT%
 echo Build:    %BUILD_TYPE%
+if defined FLAVOR echo Flavor:   %FLAVOR%
 echo APK:      %APK_PATH%
 echo Device:   %DEVICE_ID%
 echo.
 exit /b 0
 
 :usage
-echo Usage: install ^<project-folder^> [release] [clean]
+echo Usage: install ^<project-folder^> [flavor] [release] [clean]
 echo.
 echo Parameters:
 echo   project-folder   Project folder name (required)
+echo   flavor           Gradle product flavor / variant prefix, e.g. full, lite (optional)
+echo                    Any argument other than release/clean is treated as flavor.
 echo   release          Build release APK (default: debug)
 echo   clean            Clean before building
 echo.
@@ -184,6 +247,9 @@ echo Examples:
 echo   install WalletLoginDemo
 echo   install ShotOCR
 echo   install ShotOCR release clean
+echo   install YiTang full
+echo   install YiTang lite
+echo   install YiTang lite release
 echo   install OnDeviceOcr
 echo   install OnDeviceTranslate
 echo   install OnDeviceLlm

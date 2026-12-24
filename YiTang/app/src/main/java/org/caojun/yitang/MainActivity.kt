@@ -1,7 +1,6 @@
 package org.caojun.yitang
 
 import android.content.Context
-import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -16,9 +15,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import com.amap.api.location.AMapLocationClient
-import com.amap.api.maps.MapsInitializer
-import com.amap.api.services.core.ServiceSettings
 import org.caojun.yitang.data.AmapApi
 import org.caojun.yitang.domain.Place
 import org.caojun.yitang.domain.PlanCacheEntry
@@ -41,8 +37,9 @@ private sealed interface Screen {
 /**
  * 应用入口。
  *
- * 高德 SDK 要求在构造 MapView / PoiSearch / 定位之前完成隐私合规调用，
+ * full flavor 带高德 Android SDK，要求在构造 MapView / PoiSearch / 定位之前完成隐私合规调用，
  * 否则地图白屏、搜索抛异常。参考 README 第五节。
+ * lite flavor 不含高德 Android SDK，相关隐私弹窗与检查全部跳过。
  */
 class MainActivity : ComponentActivity() {
 
@@ -50,9 +47,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
+        val sdkEnabled = BuildConfig.AMAP_SDK_ENABLED
         val prefs = getSharedPreferences("amap_privacy", Context.MODE_PRIVATE)
-        val agreedInitially = prefs.getBoolean("agreed", false)
-        if (agreedInitially) applyAmapPrivacy()
+        val agreedInitially = !sdkEnabled || prefs.getBoolean("agreed", false)
+        if (sdkEnabled && agreedInitially) applyAmapSdkPrivacy(this)
 
         setContent {
             MixedTheme {
@@ -74,7 +72,7 @@ class MainActivity : ComponentActivity() {
                     onDispose { controller.dispose() }
                 }
 
-                val androidKeyConfigured = amapAndroidKey(this).isNotEmpty()
+                val androidKeyConfigured = sdkEnabled && readAmapAndroidKey(this).isNotEmpty()
 
                 BackHandler(enabled = screen != Screen.Home) {
                     when (screen) {
@@ -197,16 +195,16 @@ class MainActivity : ComponentActivity() {
                                 privacyApplied = false
                             },
                             webKey = BuildConfig.AMAP_WEB_KEY,
-                            showMap = privacyApplied && androidKeyConfigured,
+                            showMap = sdkEnabled && privacyApplied && androidKeyConfigured,
                             onBack = { screen = Screen.Home },
                         )
                     }
 
-                    if (!privacyApplied) {
+                    if (sdkEnabled && !privacyApplied) {
                         PrivacyDialog(
                             onAgree = {
                                 prefs.edit().putBoolean("agreed", true).apply()
-                                applyAmapPrivacy()
+                                applyAmapSdkPrivacy(this@MainActivity)
                                 privacyApplied = true
                             },
                             onExit = { finish() },
@@ -216,22 +214,4 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
-
-    private fun applyAmapPrivacy() {
-        // 地图
-        MapsInitializer.updatePrivacyShow(this, true, true)
-        MapsInitializer.updatePrivacyAgree(this, true)
-        // 搜索（POI / 输入提示 / 逆地理）
-        ServiceSettings.updatePrivacyShow(this, true, true)
-        ServiceSettings.updatePrivacyAgree(this, true)
-        // 定位（当前位置作为起点）
-        AMapLocationClient.updatePrivacyShow(this, true, true)
-        AMapLocationClient.updatePrivacyAgree(this, true)
-    }
-
-    private fun amapAndroidKey(context: Context): String = runCatching {
-        context.packageManager.getApplicationInfo(
-            context.packageName, PackageManager.GET_META_DATA
-        ).metaData?.getString("com.amap.api.v2.apikey") ?: ""
-    }.getOrDefault("")
 }

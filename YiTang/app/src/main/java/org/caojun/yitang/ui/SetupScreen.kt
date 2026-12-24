@@ -93,29 +93,38 @@ fun SetupScreen(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
         )
+        if (!BuildConfig.AMAP_SDK_ENABLED) {
+            Text(
+                text = context.getString(R.string.setup_lite_info),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+            )
+        }
 
         StatusRow(
             label = context.getString(R.string.setup_web_key),
             ok = webKeyConfigured,
             detail = if (webKeyConfigured) BuildConfig.AMAP_WEB_KEY.take(8) + "…" else null,
         )
-        StatusRow(
-            label = context.getString(R.string.setup_android_key),
-            ok = androidKeyConfigured,
-            detail = if (androidKeyConfigured) {
-                context.getString(R.string.setup_android_key_detail)
-            } else null,
-        )
-        StatusRow(
-            label = context.getString(R.string.setup_package),
-            ok = true,
-            detail = context.packageName,
-        )
-        StatusRow(
-            label = context.getString(R.string.setup_sha1),
-            ok = true,
-            detail = EXPECTED_SHA1,
-        )
+        if (BuildConfig.AMAP_SDK_ENABLED) {
+            StatusRow(
+                label = context.getString(R.string.setup_android_key),
+                ok = androidKeyConfigured,
+                detail = if (androidKeyConfigured) {
+                    context.getString(R.string.setup_android_key_detail)
+                } else null,
+            )
+            StatusRow(
+                label = context.getString(R.string.setup_package),
+                ok = true,
+                detail = context.packageName,
+            )
+            StatusRow(
+                label = context.getString(R.string.setup_sha1),
+                ok = true,
+                detail = EXPECTED_SHA1,
+            )
+        }
 
         Button(
             onClick = {
@@ -155,7 +164,7 @@ fun SetupScreen(
             fontFamily = FontFamily.Monospace,
         )
 
-        if (!androidKeyConfigured) {
+        if (BuildConfig.AMAP_SDK_ENABLED && !androidKeyConfigured) {
             Text(
                 text = context.getString(R.string.setup_map_missing_key),
                 style = MaterialTheme.typography.bodySmall,
@@ -163,11 +172,11 @@ fun SetupScreen(
             )
         }
 
-        if (showMap) {
+        if (BuildConfig.AMAP_SDK_ENABLED && showMap) {
             MapSection()
         }
 
-        if (privacyApplied) {
+        if (BuildConfig.AMAP_SDK_ENABLED && privacyApplied) {
             OutlinedButton(onClick = onDisposePrivacy, modifier = Modifier.fillMaxWidth()) {
                 Text(context.getString(R.string.setup_reset_privacy))
             }

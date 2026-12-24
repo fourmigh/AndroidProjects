@@ -17,7 +17,7 @@ transit(O, D)                     高德公交算路，自带首末段步行
 |---|---|
 | 1. 高德 Key 申请与配置自检 | ✅ 两个 Key 已申请并实测通过，字段结构见第六节 |
 | 2. Web API 客户端 + 公交/骑行响应解析 | ✅ 解析层测试全绿，字段结构见第六节 |
-| 3. 混合方案生成、替换规则、评分、去重 | ✅ app 252 个测试（含 17 个真实网络集成测试）+ shared 跨平台测试 16(JVM)/18(JS) |
+| 3. 混合方案生成、替换规则、评分、去重 | ✅ app 两个 flavor 各 252 个测试（含 17 个真实网络集成测试）+ shared 跨平台测试 16(JVM)/18(JS) |
 | 4. 起终点选择 / 方案列表 / 地图分段渲染 / 骑行参数 | ✅ 已完成，见「阶段 4」 |
 | 5. 分段导航（骑行步行轻量导航 + 地铁乘车引导） | ⬜ 下一步 |
 
@@ -33,10 +33,13 @@ transit(O, D)                     高德公交算路，自带首末段步行
   网络统一改为 `suspend`，JSON 使用 `kotlinx-serialization-json 1.8.1`；
 - `androidMain` / `jvmMain` 的 `AmapHttpTransport` 用 `HttpURLConnection`（`Dispatchers.IO`），
   `jsMain` 的 `setHttpTransport` 注入 `url => Promise<string>`，并导出 `@JsExport` 门面；
-- 定位 SDK（`AmapLocationProvider`）、`SharedPreferences` 存储（`*Store`）与 Compose UI 仍在 `app`；
+- `app` 通过 Gradle product flavor 提供两个变体（同一包名 `org.caojun.yitang`，可互相覆盖安装）：
+  - `full`：保留高德 Android SDK（地图 / 定位 / 搜索），`src/full` 放 `AmapLocationProvider`、`RouteMapView`、`MapSection`、`AmapSdkBridge` 和 manifest 的 Android Key meta-data；
+  - `lite`：不依赖 `com.amap.api:3dmap-location-search`，只需要 Web 服务 Key；`src/lite` 用 Compose Canvas 自绘路线示意图、用系统 `LocationManager` 定位（WGS-84→GCJ-02 后调高德逆地理 Web API 补地址与城市码），不弹高德隐私弹窗；
+  - 公共代码、`SharedPreferences` 存储（`*Store`）与 Compose UI 仍在 `src/main`；
 - `kotlinx-coroutines` 统一 1.10.2（与 Kotlin 2.2.10 的 JS stdlib 对齐；1.11.0 会拉高 stdlib 并触发 JS 编译器内部错误）；
   `gradle.properties` 设 `kotlin.js.yarn=false`，Node 直接用系统 Node（`shared/build.gradle.kts` 关闭 Node 分发下载）；
-- 验证：`:app:testDebugUnitTest :app:assembleDebug :shared:jvmTest :shared:jsNodeTest`；
+- 验证：`:app:testFullDebugUnitTest :app:testLiteDebugUnitTest :app:assembleFullDebug :app:assembleLiteDebug :shared:jvmTest :shared:jsNodeTest`；
   JS 生产库分发：`:shared:jsNodeProductionLibraryDistribution` → `shared/build/dist/js/productionLibrary/`。
 
 ---
@@ -57,6 +60,9 @@ transit(O, D)                     高德公交算路，自带首末段步行
 **为什么是两个 Key**：Web 服务 Key 走 HTTP 接口（算路、POI、逆地理），按服务类型区分；
 Android Key 绑定「包名 + SHA1」给 SDK 用（地图、定位、搜索）。两者不能混用，
 用错会报 `INVALID_USER_SCODE` 或 `USERKEY_PLAT_NOMATCH`。
+
+> `full` 版两个 Key 都需要；`lite` 版不含高德 Android SDK，**只需要 Web 服务 Key**，
+> 可以不申请 Android 平台 Key，`local.properties` 里的 `amap.android.key` 也可以留空。
 
 > 高德规定 **1 个 Key 只能用于 1 个应用**。本工程包名固定为 `org.caojun.yitang`，
 > 如果之后拆多个 App，要为每个包名单独建 Key。
@@ -142,9 +148,10 @@ amap.android.key=你的Android平台Key
 
 `app/build.gradle.kts` 会读取它们：
 
-- `amap.android.key` → 通过 `manifestPlaceholders` 注入
-  `AndroidManifest.xml` 的 `<meta-data android:name="com.amap.api.v2.apikey">`
-- `amap.web.key` → 注入 `BuildConfig.AMAP_WEB_KEY`
+- `amap.android.key` → 仅 `full` 版使用：通过 `manifestPlaceholders` 注入
+  `src/full/AndroidManifest.xml` 的 `<meta-data android:name="com.amap.api.v2.apikey">`
+  （`lite` 版 manifest 不合并这段，`amap.android.key` 可以留空）
+- `amap.web.key` → 注入 `BuildConfig.AMAP_WEB_KEY`（`full`、`lite` 都用）
 
 > 换机器或重新 clone 后 `local.properties` 不在，要重新填一遍（这是预期行为）。
 
@@ -154,12 +161,14 @@ amap.android.key=你的Android平台Key
 
 ```powershell
 cd YiTang
-.\gradlew.bat :app:assembleDebug
+.\gradlew.bat :app:assembleFullDebug   # 带高德 Android SDK 的完整版
+.\gradlew.bat :app:assembleLiteDebug   # 不含高德 Android SDK 的轻量版
 ```
 
-安装到 arm64 真机后打开「一趟」，首页点右上角 **「Key 自检」**（仅 debug 包显示，release 包隐藏），页面会显示四行状态：
+安装到 arm64 真机后打开「一趟」，首页点右上角 **「Key 自检」**（仅 debug 包显示，release 包隐藏）。
+`full` 版页面会显示四行状态，`lite` 版只显示 Web 服务 Key 一行和 lite 版说明（不需要 Android Key）：
 
-| 自检项 | 通过标准 |
+| 自检项（full） | 通过标准 |
 |---|---|
 | Web 服务 Key | 绿点 `OK` |
 | Android 平台 Key | 绿点 `OK` |
@@ -174,10 +183,12 @@ cd YiTang
 - 返回 `status=0 · info=DAILY_QUERY_OVER_LIMIT` → 当日配额用尽
 - 返回 `status=0 · info=USERKEY_PLAT_NOMATCH` 或 `INVALID_USER_SCODE` → 见下方排错表
 
-再点 **「申请定位权限」**、同意隐私弹窗后，页面下方会显示地图（通知权限只在 Manifest 声明，运行时暂不申请，等做分段导航时再加）：
+`full` 版再点 **「申请定位权限」**、同意隐私弹窗后，页面下方会显示地图（通知权限只在 Manifest 声明，运行时暂不申请，等做分段导航时再加）：
 
 - **地图能渲染出上海人民广场** → **Android Key 正确**（Key 错时地图白屏）
 - 定位蓝点出现 → 定位权限与 SDK 正常
+
+`lite` 版不弹高德隐私弹窗、也不显示地图预览；路线页的地图是自绘路线示意图，定位走系统 `LocationManager`，首次使用会申请系统定位权限。
 
 ## 常见错误码
 
@@ -211,23 +222,48 @@ cd YiTang
 依赖坐标（已在 `gradle/libs.versions.toml` 固定版本，来自 Maven Central）：
 
 ```kotlin
-implementation("com.amap.api:3dmap-location-search:11.3.100_loc11.3.101_sea9.8.1")
+// 仅 full flavor 引入
+add("fullImplementation", "com.amap.api:3dmap-location-search:11.3.100_loc11.3.101_sea9.8.1")
 ```
 
-该合并包**同时包含 3D 地图 + 定位 + 搜索**，自带 so，不需要手动下载 jar/aar 拷进 `libs/`。
+该合并包**同时包含 3D 地图 + 定位 + 搜索**，自带 so，不需要手动下载 jar/aar 拷进 `libs/`；
+只有 `full` flavor 依赖它，`lite` 的依赖树里没有 `com.amap.api`。
 不要与 `com.amap.api:navi`（导航 SDK）同时引入——本项目第一版用自研轻量导航，不引导航 SDK。
 
 ---
 
 # 四、构建与运行
 
+工程用 Gradle product flavor 提供两个变体（同一个包名 `org.caojun.yitang`，可以互相覆盖安装）：
+
+| Flavor | 高德 Android SDK | 地图 | 定位 | 需要的 Key | debug APK 体积约 |
+|---|---|---|---|---|---|
+| `full` | 包含 | 高德 MapView 底图 | 高德定位 SDK | Web + Android | 55 MB |
+| `lite` | 不含 | Compose Canvas 自绘路线/换乘点示意图（无底图） | 系统 `LocationManager` + 逆地理 Web API | 仅 Web | 12 MB |
+
 ```powershell
 cd YiTang
-.\gradlew.bat :app:assembleDebug     # 构建
-.\gradlew.bat :app:testDebugUnitTest # 单元测试
+.\gradlew.bat :app:assembleFullDebug   # → app/build/outputs/apk/full/debug/app-full-debug.apk
+.\gradlew.bat :app:assembleLiteDebug   # → app/build/outputs/apk/lite/debug/app-lite-debug.apk
+.\gradlew.bat :app:assembleFullRelease
+.\gradlew.bat :app:assembleLiteRelease
+.\gradlew.bat :app:testFullDebugUnitTest "-Pskip.integration=true"
+.\gradlew.bat :app:testLiteDebugUnitTest "-Pskip.integration=true"
 ```
 
-或用工作区脚本：`..\install.bat YiTang`
+用工作区根目录的 `install.bat` 安装（脚本是通用的，认识任意 flavor 名）：
+
+```bat
+install YiTang full                  :: 构建并安装 full debug，自动启动
+install YiTang lite                  :: 构建并安装 lite debug
+install YiTang lite release          :: lite release 包
+install YiTang lite release clean    :: 先 clean 再构建
+```
+
+- 除 `release`、`clean` 两个关键字外，其余参数一律当作 Gradle flavor 名，
+  脚本动态拼 `assemble<Flavor><BuildType>`，不写死 `full` / `lite`；
+- 不传 flavor 且输出目录存在多个 flavor 时，脚本会列出候选并提示指定 flavor，不会误装旧产物；
+- 其它无 flavor 的工程继续 `install <project> [release] [clean]` 不变。
 
 > APK 只带 `arm64-v8a`，x86 模拟器无法运行。
 
@@ -238,9 +274,10 @@ cd YiTang
 1. **只用开放平台 API**，不抓包、不逆向高德地图 App 的私有接口。
 2. **Web Key 放在客户端理论上可被反编译提取**。个人自用可接受；
    若要分发 APK 或开源，改成自建轻量代理（签名 + 限流 + 缓存）再暴露接口。
-3. **隐私合规是硬要求**：`MapsInitializer.updatePrivacyShow/Agree`、
+3. **隐私合规是硬要求（full 版）**：`MapsInitializer.updatePrivacyShow/Agree`、
    `ServiceSettings.updatePrivacyShow/Agree` 必须在构造 `MapView` / `PoiSearch` 之前调用，
-   否则地图白屏。本工程已在 `MainActivity` 里用首次启动弹窗处理。
+   否则地图白屏。本工程已在 `MainActivity` 里用首次启动弹窗处理；
+   `lite` 版不引入高德 Android SDK，启动不弹高德隐私弹窗。
 4. **共享单车没有开放实时数据**：只能规划骑行路线，不能保证地铁站有车，
    产品文案不得承诺「有车可骑」。
 5. **公交/地铁段没有官方导航 SDK**：只能做乘车引导 + 到站提醒；
@@ -412,8 +449,8 @@ app/src/test/resources/      7 份上海真实响应 fixture（strategy 0/5/6、
 
 ```powershell
 cd YiTang
-.\gradlew.bat :app:testDebugUnitTest                    # 解析层 62 个离线单测 + 8 个集成测试
-.\gradlew.bat :app:testDebugUnitTest --tests "*ParserTest"   # 只跑离线单测，不耗配额
+.\gradlew.bat :app:testFullDebugUnitTest                # full flavor；lite 用 :app:testLiteDebugUnitTest
+.\gradlew.bat :app:testFullDebugUnitTest --tests "*ParserTest"   # 只跑指定测试（lite 同理）
 ```
 
 集成测试读 `local.properties` 的 `amap.web.key`，没 key 时自动 `assume` 跳过。
@@ -447,8 +484,18 @@ shared/src/jsMain/.../
 └── api/YiTangJsApi.kt            @JsExport 门面：plan / setHttpTransport / 默认设置 / 模式列表
 shared/src/commonTest/...        SharedSmokeTest / SharedCoreTest / RawCacheTest（JVM 16 个；JS 另含 JsBridgeTest 共 18 个）
 app/src/main/java/org/caojun/yitang/
-├── data/AmapLocationProvider.kt / *Store.kt   定位 SDK 与 SharedPreferences 持久化
-└── ui/ ...                      Compose 界面
+├── MainActivity.kt             入口（按 BuildConfig.AMAP_SDK_ENABLED 区分 full/lite）
+├── data/*Store.kt              SharedPreferences 持久化
+└── ui/ ...                     公共 Compose 界面
+app/src/full/java/org/caojun/yitang/
+├── AmapSdkBridge.kt            full：高德 SDK 隐私合规 + 读取 Android Key
+├── data/AmapLocationProvider.kt  full：高德定位 SDK
+└── ui/RouteMapView.kt / MapSection.kt  full：高德 MapView
+app/src/full/AndroidManifest.xml   full：Android Key meta-data + WIFI 权限
+app/src/lite/java/org/caojun/yitang/
+├── AmapSdkBridge.kt            lite：空实现
+├── data/AmapLocationProvider.kt  lite：系统 LocationManager + WGS-84→GCJ-02 + 逆地理 Web API
+└── ui/RouteMapView.kt / MapSection.kt  lite：Compose Canvas 自绘示意图 / 占位
 app/src/test/java/org/caojun/yitang/
 ├── PlannerFixtures.kt         假数据源 + 合成路线构造器（RouteDataSource 为 suspend）
 ├── MixedRoutePlannerTest.kt   90 个（测试体包 runBlocking）
@@ -972,8 +1019,9 @@ plan(origin, dest, forceRefresh)
 
 ```powershell
 cd YiTang
-.\gradlew.bat :app:testDebugUnitTest                          # 252 个全跑（含 17 个真实网络集成测试）
-.\gradlew.bat :app:testDebugUnitTest -Pskip.integration=true  # 235 个离线单测，不耗配额
+.\gradlew.bat :app:testFullDebugUnitTest                          # full flavor 252 个全跑（含 17 个真实网络集成测试）
+.\gradlew.bat :app:testLiteDebugUnitTest                          # lite flavor 同样 252 个
+.\gradlew.bat :app:testFullDebugUnitTest "-Pskip.integration=true"  # 235 个离线单测，不耗配额（lite 同理）
 .\gradlew.bat :shared:jvmTest                                 # 共享层 JVM 16 个
 .\gradlew.bat :shared:jsNodeTest                              # 共享层 JS/Node 18 个（系统 Node + npm）
 .\gradlew.bat :shared:jsNodeProductionLibraryDistribution     # 生成小程序可用的 JS 包 + d.ts
@@ -988,18 +1036,18 @@ cd YiTang
 
 ```
 app/src/main/java/org/caojun/yitang/
-├── MainActivity.kt            入口：隐私弹窗 → PlanController → 首页/列表/自检切换
+├── MainActivity.kt            入口：隐私弹窗（仅 full）→ PlanController → 首页/列表/自检切换
 ├── ui/
 │   ├── HomeScreen.kt          起终点卡片（一键对调）、骑行参数卡片、查路线
 │   ├── RoutesScreen.kt        方案列表：卡片展开单选、全部/只看直达筛选
 │   ├── RouteLegDetails.kt     分段详情（线路、上下车站、出入口、乘几站、首末班、中间站）
 │   ├── RouteVisuals.kt        分段配色 + 线路胶囊提取 + 时长/距离/标签的资源化格式化
 │   ├── RideSettingsCard.kt    骑行参数：开关 + 数字输入
-│   ├── RouteMapView.kt        地图分段着色（步行灰虚线 / 骑行橙 / 公交红 / 地铁蓝）
-│   ├── MapSection.kt          自检页地图 + 定位
 │   ├── PlanController.kt      状态与编排：搜索、规划、错误文案、参数注入
-│   ├── SetupScreen.kt         Key 自检
-│   └── PrivacyDialog.kt       首次启动隐私同意
+│   ├── SetupScreen.kt         Key 自检（按 AMAP_SDK_ENABLED 隐藏 Android Key 相关项）
+│   └── PrivacyDialog.kt       首次启动隐私同意（仅 full）
+app/src/full/...                 AmapLocationProvider / RouteMapView / MapSection / AmapSdkBridge
+app/src/lite/...                 系统定位 / Canvas 自绘地图 / 占位 / 空桥接
 app/src/test/java/org/caojun/yitang/
 ├── LegDetailTest.kt           8 个（分段结构：站数、首末班、中间站、票价）
 ├── RouteVisualsTest.kt        14 个（HHMM / 票价 / 交通工具类型 / 线路胶囊精简与折行）

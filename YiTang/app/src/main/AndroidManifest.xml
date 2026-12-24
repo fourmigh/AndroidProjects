@@ -1,12 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- 高德地图 SDK 必需权限 -->
+    <!-- 网络：两个 flavor 调高德 Web 服务 API 都需要 -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
-    <!-- 精确定位：导航与接驳点判断必需 -->
+    <!-- 精确定位：full 用高德定位 SDK，lite 用系统定位；导航与接驳点判断也需要 -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- Android 13+ 通知权限：到站提醒 -->
@@ -24,11 +22,6 @@
         android:supportsRtl="true"
         android:usesCleartextTraffic="false"
         android:theme="@style/Theme.YiTang">
-
-        <!-- 高德 Android 平台 Key（值来自 local.properties 的 amap.android.key） -->
-        <meta-data
-            android:name="com.amap.api.v2.apikey"
-            android:value="${amapKey}" />
 
         <!-- 路线卡片长按截图分享：通过 FileProvider 授权 cache/share 下的 PNG -->
         <provider

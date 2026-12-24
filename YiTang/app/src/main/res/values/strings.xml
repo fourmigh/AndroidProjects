@@ -196,6 +196,7 @@
     <string name="setup_check_fail">HTTP %1$d · status=%2$s · info=%3$s</string>
     <string name="setup_web_key_empty">Web Key 为空</string>
     <string name="setup_http_error">HTTP 异常 · %1$s: %2$s</string>
+    <string name="setup_lite_info">当前为 lite 版：不含高德 Android SDK，只需 Web 服务 Key；地图为自绘路线示意图，定位使用系统定位。</string>
 
     <!-- 错误提示 -->
     <string name="error_place_not_found">没有找到这个地点</string>
