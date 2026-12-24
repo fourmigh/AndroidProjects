@@ -2,12 +2,19 @@ package org.caojun.kuaishoucheckin.logic
 
 object CountdownParser {
 
+    private const val COUNT_PREFIX = "(?:倒计时|倒记时|倒计吋|还需|剩余|还剩)"
+
+    // 视频任务倒计时可能长达 35 分钟以上（例如 34:00 = 2040 秒）。
+    private const val MAX_COUNTDOWN_SECONDS = 3600
+
     private val COLON = Regex("(?<!\\d)(\\d{1,2})[:：](\\d{2})(?!\\d)")
     private val SECONDS = Regex("(?<![A-Za-z0-9])(\\d{1,3})\\s*(?:秒|s|S)(?![A-Za-z])")
-    private val COUNT_NUMBER = Regex("(?:倒计时|还需|剩余|还剩)\\D{0,4}(\\d{1,3})(?!\\d)")
+    private val COUNT_NUMBER = Regex("$COUNT_PREFIX\\D{0,4}(\\d{1,3})(?!\\d|[:：.])")
+    // OCR 可能把“倒计时 32:24”里的冒号漏掉/识别成点，变成“倒计时3224”。
+    private val COUNT_MMSS = Regex("$COUNT_PREFIX\\D{0,4}(\\d{1,2})[.:：]?(\\d{2})(?!\\d)")
 
     private val HIGH_CUES = listOf(
-        "倒计时", "后可", "还需", "剩余", "还剩", "观看", "领取", "奖励",
+        "倒计", "后可", "还需", "剩余", "还剩", "观看", "领取", "奖励",
         "关闭", "跳过", "广告", "即可", "完成"
     )
 
@@ -32,15 +39,21 @@ object CountdownParser {
                 val minutes = match.groupValues[1].toIntOrNull() ?: return@forEach
                 val seconds = match.groupValues[2].toIntOrNull() ?: return@forEach
                 val total = minutes * 60 + seconds
-                if (total in 0..600) candidates.add(Candidate(total, priority))
+                if (total in 0..MAX_COUNTDOWN_SECONDS) candidates.add(Candidate(total, priority))
             }
             SECONDS.findAll(text).forEach { match ->
                 val seconds = match.groupValues[1].toIntOrNull() ?: return@forEach
-                if (seconds in 0..600) candidates.add(Candidate(seconds, priority))
+                if (seconds in 0..MAX_COUNTDOWN_SECONDS) candidates.add(Candidate(seconds, priority))
             }
             COUNT_NUMBER.findAll(text).forEach { match ->
                 val seconds = match.groupValues[1].toIntOrNull() ?: return@forEach
-                if (seconds in 0..600) candidates.add(Candidate(seconds, priority))
+                if (seconds in 0..MAX_COUNTDOWN_SECONDS) candidates.add(Candidate(seconds, priority))
+            }
+            COUNT_MMSS.findAll(text).forEach { match ->
+                val minutes = match.groupValues[1].toIntOrNull() ?: return@forEach
+                val seconds = match.groupValues[2].toIntOrNull() ?: return@forEach
+                val total = minutes * 60 + seconds
+                if (total in 0..MAX_COUNTDOWN_SECONDS) candidates.add(Candidate(total, priority))
             }
         }
 

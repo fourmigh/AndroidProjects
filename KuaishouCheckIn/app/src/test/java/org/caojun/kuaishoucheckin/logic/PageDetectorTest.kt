@@ -56,6 +56,44 @@ class PageDetectorTest {
     }
 
     @Test
+    fun taskCenterWithActivityEntryIsNotTaskList() {
+        val kind = PageDetector.detect(
+            listOf(
+                el("任务中心", 150),
+                el("金币商城 规则", 200),
+                el("日常任务", 900),
+                el("连续打卡 白拿好礼", 1100),
+                el("新玩法 打卡中 还差255天拿奖，继续加油", 1180),
+                el("去打卡", 1150),
+                el("看广告得金币", 1350),
+                el("领福利", 1400)
+            ),
+            expectingList = true
+        )
+        assertEquals(PageKind.TASK_CENTER, kind)
+    }
+
+    @Test
+    fun optionSheetOverDimmedTaskListWinsOverTaskList() {
+        val kind = PageDetector.detect(
+            listOf(
+                el("连续打卡白拿好礼", 150),
+                el("今日打卡任务 1/4", 300),
+                el("观看精彩视频", 420),
+                el("去观看", 450),
+                el("今日视频任务", 900),
+                el("可任选一方式完成任务", 1000),
+                el("观看视频35分钟完成任务", 1150),
+                el("跳过今日任务 快速通", 1350),
+                el("支付0.12元+4100金币", 1420),
+                el("去看视频", 1650)
+            ),
+            expectingList = true
+        )
+        assertEquals(PageKind.OPTION_SHEET, kind)
+    }
+
+    @Test
     fun liveRoomDetectedFromLiveCues() {
         val kind = PageDetector.detect(
             listOf(

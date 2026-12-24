@@ -15,11 +15,13 @@ object AppConfig {
 
 data class CheckInConfig(
     val dryRun: Boolean,
-    val maxTotalMs: Long = 20 * 60_000L,
+    // 视频任务倒计时可能长达 35 分钟，单任务和总时长上限必须覆盖完整倒计时。
+    val maxTotalMs: Long = 120 * 60_000L,
     val waitTaskListMs: Long = 180_000L,
-    val maxTaskMs: Long = 150_000L,
+    val maxTaskMs: Long = 45 * 60_000L,
+    // 没有次数标注的任务最多尝试次数；有“0/10”等标注的任务按文字次数 + 这里的失败重试次数。
     val maxAttempts: Int = 3,
-    val maxTotalAttempts: Int = 20,
+    val maxTotalAttempts: Int = 40,
     val maxSwipesPerAttempt: Int = 6,
     val maxScrolls: Int = 8,
     val pollMs: Long = 700L,

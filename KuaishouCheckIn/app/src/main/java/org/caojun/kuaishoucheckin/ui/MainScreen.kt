@@ -198,7 +198,7 @@ fun MainScreen() {
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "连续打卡白拿好礼 · 自动完成免费视频/广告任务",
+                    text = "连续打卡白拿好礼 · 自动完成免费打卡任务",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.outline
                 )
@@ -286,7 +286,7 @@ fun MainScreen() {
                         }
                         Spacer(Modifier.height(10.dp))
                         Text(
-                            text = "仅执行标题明确为“看视频/看广告”的任务；含支付、开通、会员、下载、登录等字样的一律跳过。单任务最多尝试 3 次，总时长上限 20 分钟。",
+                            text = "仅执行明确免费的看视频、看广告、观看热门内容、每日签到任务；含支付、开通、会员、下载、登录、补签等字样的一律跳过。需完成次数按任务文字标注执行（如 0/10 就做 10 次，失败最多重试 3 次）；单任务最长 45 分钟，总时长上限 120 分钟。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -681,7 +681,7 @@ private fun GuideCard() {
             Text(
                 text = "1. 启动 Shizuku，授予悬浮窗权限，并确认已安装 OnDeviceOcr。\n" +
                     "2. 先开启演练模式，手动进入活动页后点“开始演练扫描”，看最近记录里的任务识别是否正确。\n" +
-                    "3. 关闭演练后开始自动打卡：应用会等待活动页出现，再逐个完成免费视频/广告任务。\n" +
+                    "3. 关闭演练后开始自动打卡：应用会等待活动页出现，再逐个完成免费视频、广告、热门内容和每日签到任务。\n" +
                     "4. 视频倒计时停住会自动上滑下一个视频；广告跳直播间会退出后重试；点悬浮“停”可随时停止。\n" +
                     "5. 付费、开通、会员、下载、登录、验证码等一律不碰；识别不清的任务会跳过并记录原因。",
                 style = MaterialTheme.typography.bodySmall,

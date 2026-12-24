@@ -92,11 +92,14 @@ class CheckInRunner(
     }
 
     private var lastStatus: String = ""
+    private var latestDebugLines: List<String> = emptyList()
+    private val actionLog = mutableListOf<String>()
 
     suspend fun run(): RunnerResult {
         val startedAt = now()
         val records = LinkedHashMap<String, RunTaskRecord>()
         var lastDebug: List<String> = emptyList()
+        actionLog.clear()
 
         setStatus("请切换到快手极速版，进入“连续打卡白拿好礼”页面")
         val entered = waitForTaskPage()
@@ -124,7 +127,20 @@ class CheckInRunner(
             val fg = foreground()
             if (fg == AppConfig.TARGET_PACKAGE || fg == null) {
                 val scan = scanner.scan(useOcr = true)
-                if (PageDetector.detect(scan.elements) == PageKind.TASK_LIST) return true
+                when (PageDetector.detect(scan.elements)) {
+                    PageKind.TASK_LIST, PageKind.OPTION_SHEET -> return true
+                    PageKind.TASK_CENTER -> {
+                        // 如果用户停在快手“任务中心”，点“去打卡”进入连续打卡活动页。
+                        val enter = Controls.find(scan.elements, Controls.ENTER_ACTIVITY)
+                        if (enter != null) {
+                            noteAction("tap '去打卡' @(${enter.bounds.centerX},${enter.bounds.centerY})")
+                            session.tap(enter.bounds.centerX, enter.bounds.centerY)
+                            delay(1_200)
+                        }
+                    }
+
+                    else -> Unit
+                }
             }
             delay(config.waitPollMs)
         }
@@ -134,6 +150,14 @@ class CheckInRunner(
     private suspend fun runDry(records: LinkedHashMap<String, RunTaskRecord>): RunnerResult {
         val snap = scan()
         val debug = debugLines(snap)
+        if (PageDetector.detect(snap.elements) == PageKind.OPTION_SHEET) {
+            return RunnerResult(
+                message = "演练扫描：当前停留在任务方式选择弹窗，请先关闭弹窗回到任务列表再试",
+                records = emptyList(),
+                debugLines = debug,
+                stopped = false
+            )
+        }
         val cards = extractCards(snap)
         val completion = CompletionDetector.detect(snap.elements)
         if (cards.isEmpty() && completion.allDone) {
@@ -144,7 +168,8 @@ class CheckInRunner(
                 stopped = false
             )
         }
-        cards.forEachIndexed { index, card ->
+        // 演练结果也按实际执行顺序展示：从最后一个任务开始，自下而上。
+        cards.asReversed().forEachIndexed { index, card ->
             val status = if (card.eligible) RecordStatus.DRY_ELIGIBLE else RecordStatus.DRY_SKIPPED
             val detail = if (card.eligible) {
                 "${card.mode?.label.orEmpty()}，${card.classification.reason}"
@@ -237,8 +262,9 @@ class CheckInRunner(
                         .filter { it.status == RecordStatus.PENDING && it.key !in terminal }
                         .map { it.key }
                         .toSet()
-                    val pendingCard = cards.firstOrNull { it.key in pendingKeys && it.eligible }
-                    val freshCard = cards.firstOrNull {
+                    // 执行顺序：同一屏任务从最后一个（最下方）开始，自下而上。
+                    val pendingCard = cards.lastOrNull { it.key in pendingKeys && it.eligible }
+                    val freshCard = cards.lastOrNull {
                         it.eligible && it.key !in terminal && it.key !in records.keys
                     }
                     val card = pendingCard ?: freshCard
@@ -292,6 +318,7 @@ class CheckInRunner(
                         "内部状态异常，已停止", records, lastDebug
                     )
 
+                    val limit = attemptLimit(card)
                     if (outcome.kind == AttemptKind.STOPPED || stopped()) {
                         records[card.key] = current.copy(
                             status = RecordStatus.PENDING,
@@ -329,7 +356,7 @@ class CheckInRunner(
                         }
 
                         AttemptKind.LIVE_RETRY -> {
-                            if (attempt >= config.maxAttempts) {
+                            if (attempt >= limit) {
                                 records[card.key] = current.copy(
                                     status = RecordStatus.SKIPPED,
                                     detail = "${outcome.detail}（已尝试 $attempt 次）"
@@ -344,7 +371,7 @@ class CheckInRunner(
                         }
 
                         AttemptKind.INCOMPLETE -> {
-                            if (attempt >= config.maxAttempts) {
+                            if (attempt >= limit) {
                                 records[card.key] = current.copy(
                                     status = RecordStatus.SKIPPED,
                                     detail = "${outcome.detail}（已尝试 $attempt 次）"
@@ -397,6 +424,7 @@ class CheckInRunner(
     // ---------------------------------------------------------------- one attempt
 
     private suspend fun executeAttempt(card: TaskCard): AttemptOutcome {
+        noteAction("tap task '${card.action}' @(${card.button.bounds.centerX},${card.button.bounds.centerY})")
         val clicked = session.tap(card.button.bounds.centerX, card.button.bounds.centerY)
         if (!clicked) {
             return AttemptOutcome(AttemptKind.INCOMPLETE, "点击任务按钮失败")
@@ -481,6 +509,7 @@ class CheckInRunner(
 
     private suspend fun watchTask(card: TaskCard): WatchOutcome {
         val mode = card.mode ?: return WatchOutcome(WatchKind.TIMEOUT, "任务类型未知")
+        if (mode == TaskMode.SIGN_IN) return watchSignInTask()
         val started = now()
         val tracker = CountdownTracker()
         var everCountdown = false
@@ -488,6 +517,17 @@ class CheckInRunner(
         var noCountdownSince = started
         var swipeCount = 0
         var startWatchClicks = 0
+        var optionConfirmTaps = 0
+        val targetCount = card.targetCount ?: 1
+        val currentCount = card.progressCurrent ?: 0
+        val adsNeededThisWatch = if (mode == TaskMode.AD && targetCount > 1) {
+            (targetCount - currentCount).coerceAtLeast(1)
+        } else {
+            1
+        }
+        var adsCompletedThisWatch = 0
+        var adRewardPending = false
+        var adRewardBackAttempts = 0
         var externalBacks = 0
         var rewardClicks = 0
         var lastRewardClickAt: Long? = null
@@ -533,6 +573,25 @@ class CheckInRunner(
             }
             emptyScans = 0
 
+            // 激励广告结束后顶部出现“已成功领取奖励 ×”即视为本次观看完成。
+            if (Controls.hasRewardSuccessBanner(els, snap.height)) {
+                // 计数广告任务（如 3/10）还差多次时：按返回回到方式选择弹窗，
+                // 继续点底部“去看广告”看下一个，而不是把弹窗关掉重新进任务页。
+                if (mode == TaskMode.AD &&
+                    adsCompletedThisWatch + 1 < adsNeededThisWatch &&
+                    adRewardBackAttempts < 2
+                ) {
+                    adRewardBackAttempts++
+                    adRewardPending = true
+                    optionConfirmTaps = 0
+                    noteAction("back(ad reward -> next ad)")
+                    session.pressBack()
+                    delay(1_000)
+                    continue
+                }
+                return WatchOutcome(WatchKind.COMPLETED, "广告奖励已领取")
+            }
+
             when (PageDetector.detect(els)) {
                 PageKind.AUTH_DIALOG -> return WatchOutcome(
                     WatchKind.AUTH, "检测到登录/验证页面，已停止"
@@ -541,6 +600,47 @@ class CheckInRunner(
                 PageKind.PAY_DIALOG -> return WatchOutcome(
                     WatchKind.PAY, "检测到支付/开通弹窗"
                 )
+
+                PageKind.OPTION_SHEET -> {
+                    // 看完一个广告按返回后重新回到这个方式弹窗：计一次完成，
+                    // 然后直接再点底部“去看广告”继续下一个。
+                    if (mode == TaskMode.AD && adRewardPending) {
+                        adsCompletedThisWatch++
+                        adRewardPending = false
+                        adRewardBackAttempts = 0
+                        setStatus("已看完 ${currentCount + adsCompletedThisWatch} 个广告，继续下一个")
+                    }
+                    // 和手动操作保持一致：弹窗默认已经选中免费选项，直接点底部确认。
+                    // 不点免费选项卡片（避免把它反选），也绝不点“跳过今日任务/支付快速通”。
+                    if (optionConfirmTaps >= 2) {
+                        return WatchOutcome(WatchKind.TIMEOUT, "方式选择页未能继续进入观看")
+                    }
+                    val (w, h) = screenSize(snap)
+                    val confirm = Controls.findOptionConfirm(els, h)
+                    setStatus("点击弹窗底部确认按钮")
+                    if (confirm != null) {
+                        tap(confirm)
+                    } else if (w > 0 && h > 0) {
+                        // OCR 完全读不出底部按钮文字时，按弹窗底部胶囊按钮的相对位置兜底点击。
+                        // 实测 1216x2688 屏幕上按钮中心在 89.7% 高度；之前按 73.5% 会点到
+                        // 上方的付费选项/“查看快速通详细规则”。
+                        noteAction("tap option-confirm fallback @(${(w * 0.5f).toInt()},${(h * 0.90f).toInt()})")
+                        session.tap((w * 0.5f).toInt(), (h * 0.90f).toInt())
+                    } else {
+                        return WatchOutcome(WatchKind.TIMEOUT, "方式选择页无法定位确认按钮")
+                    }
+                    optionConfirmTaps++
+                    delay(900)
+                    continue
+                }
+
+                PageKind.TASK_CENTER -> {
+                    return if (everCountdown || lastRewardClickAt != null) {
+                        WatchOutcome(WatchKind.COMPLETED, "已回到任务中心")
+                    } else {
+                        WatchOutcome(WatchKind.RETURNED_TO_LIST, "点击后已回到任务中心")
+                    }
+                }
 
                 PageKind.TASK_LIST -> {
                     return if (everCountdown || lastRewardClickAt != null) {
@@ -634,6 +734,8 @@ class CheckInRunner(
                                 return WatchOutcome(WatchKind.TIMEOUT, "广告倒计时停滞")
                             }
                         }
+
+                        TaskMode.SIGN_IN -> Unit
                     }
                 }
 
@@ -691,7 +793,35 @@ class CheckInRunner(
 
             if (everCountdown) {
                 val lastSeen = lastCountdownSeenAt ?: sampledAt
-                if (sampledAt - lastSeen >= config.countdownMissingMs) {
+                val missingFor = sampledAt - lastSeen
+
+                if (mode == TaskMode.VIDEO) {
+                    // 视频任务在快手首页信息流里，倒计时悬浮标 OCR 偶尔会读不到；
+                    // 这里绝不能因此按返回（按返回会退出信息流甚至退出快手）。
+                    // 按用户经验，上滑下一个视频通常能让倒计时重新出现，只做有限次上滑。
+                    if (missingFor >= 2_500L) {
+                        if (swipeCount < config.maxSwipesPerAttempt) {
+                            if (swipeNextVideo(snap)) {
+                                swipeCount++
+                                lastCountdownSeenAt = sampledAt
+                                tracker.markAction(sampledAt)
+                                setStatus("倒计时未识别，上滑下一个视频")
+                                delay(900)
+                                continue
+                            }
+                        } else if (missingFor >= 20_000L) {
+                            return WatchOutcome(
+                                WatchKind.TIMEOUT,
+                                "视频倒计时消失且上滑 ${config.maxSwipesPerAttempt} 次仍未恢复"
+                            )
+                        }
+                    }
+                    delay(config.pollMs)
+                    continue
+                }
+
+                // 广告页仍按原逻辑：倒计时消失后短暂等待，再返回。
+                if (missingFor >= config.countdownMissingMs) {
                     if (backAfterCountdownCount >= 2) {
                         return WatchOutcome(WatchKind.TIMEOUT, "倒计时结束后未能退出当前页面")
                     }
@@ -755,6 +885,132 @@ class CheckInRunner(
         return WatchOutcome(WatchKind.STOPPED, "已停止")
     }
 
+    /** 每日签到任务：点“去签到”后，在签到页点“立即签到/签到”，成功或返回任务页即结束。 */
+    private suspend fun watchSignInTask(): WatchOutcome {
+        val started = now()
+        var signClickedAt: Long? = null
+        var externalBacks = 0
+        var emptyScans = 0
+
+        while (!stopped()) {
+            if (now() - started >= config.maxTaskMs) {
+                return WatchOutcome(
+                    WatchKind.TIMEOUT,
+                    "签到任务超过 ${config.maxTaskMs / 1000} 秒"
+                )
+            }
+            setStatus("执行每日签到")
+            val snap = scan()
+            val sampledAt = now()
+            val fg = snap.fg
+
+            if (fg == ownPackage) {
+                return WatchOutcome(WatchKind.EXTERNAL_BLOCKED, "已切换到本助手")
+            }
+            if (fg != null && fg != AppConfig.TARGET_PACKAGE) {
+                if (externalBacks >= 2) {
+                    return WatchOutcome(WatchKind.EXTERNAL_BLOCKED, "跳转到其他应用：$fg")
+                }
+                externalBacks++
+                session.pressBack()
+                delay(800)
+                continue
+            }
+
+            val els = snap.elements
+            if (els.isEmpty()) {
+                emptyScans++
+                if (emptyScans >= 4) {
+                    return WatchOutcome(WatchKind.TIMEOUT, "无法读取屏幕内容")
+                }
+                delay(config.pollMs)
+                continue
+            }
+            emptyScans = 0
+
+            when (PageDetector.detect(els)) {
+                PageKind.AUTH_DIALOG -> return WatchOutcome(
+                    WatchKind.AUTH, "检测到登录/验证页面，已停止"
+                )
+
+                PageKind.PAY_DIALOG -> return WatchOutcome(
+                    WatchKind.PAY, "检测到支付/开通弹窗"
+                )
+
+                PageKind.TASK_LIST -> return WatchOutcome(WatchKind.COMPLETED, "已返回任务页")
+
+                PageKind.TASK_CENTER -> return WatchOutcome(WatchKind.COMPLETED, "已回到任务中心")
+
+                PageKind.OPTION_SHEET -> Unit
+
+                PageKind.LIVE_ROOM -> {
+                    setStatus("进入直播间，直接退出")
+                    exitLiveRoom()
+                    return WatchOutcome(WatchKind.LIVE_ROOM_EXITED, "签到任务跳转直播间，已退出")
+                }
+
+                PageKind.LIVE_EXIT_DIALOG -> {
+                    val control = Controls.find(els, Controls.EXIT_LIVE)
+                    if (control != null) {
+                        tap(control)
+                        delay(800)
+                    } else {
+                        session.pressBack()
+                        delay(700)
+                    }
+                    continue
+                }
+
+                PageKind.ABANDON_DIALOG -> {
+                    val cont = Controls.find(els, Controls.ABANDON_CONTINUE)
+                    if (cont != null) {
+                        tap(cont)
+                        delay(800)
+                    } else {
+                        session.pressBack()
+                        delay(800)
+                    }
+                    continue
+                }
+
+                PageKind.UNKNOWN -> Unit
+            }
+
+            val texts = els.map { Rules.normalize(it.text) }
+
+            val successCue = texts.firstOrNull { text ->
+                Controls.SIGN_IN_SUCCESS_CUES.any { text.contains(it) }
+            }
+            if (successCue != null) {
+                return WatchOutcome(WatchKind.COMPLETED, "已签到")
+            }
+
+            val clickedAt = signClickedAt
+            if (clickedAt != null) {
+                if (sampledAt - clickedAt >= 2_500L) {
+                    return WatchOutcome(WatchKind.COMPLETED, "已点击签到按钮")
+                }
+                delay(300)
+                continue
+            }
+
+            val control = Controls.find(els, Controls.SIGN_IN)
+            if (control != null) {
+                tap(control)
+                signClickedAt = now()
+                delay(900)
+                continue
+            }
+
+            if (sampledAt - started >= 12_000L) {
+                return WatchOutcome(WatchKind.TIMEOUT, "未找到签到按钮")
+            }
+            delay(config.pollMs)
+        }
+
+        return WatchOutcome(WatchKind.STOPPED, "已停止")
+    }
+
     // ---------------------------------------------------------------- navigation
 
     /** 直播间只退出，不点赞、不关注、不上滑。 */
@@ -765,9 +1021,19 @@ class CheckInRunner(
             val fg = snap.fg
             if (fg == ownPackage) return ReturnKind.LEFT_APP
             if (fg == null || fg == AppConfig.TARGET_PACKAGE) {
-                when (PageDetector.detect(snap.elements)) {
+                val kind = PageDetector.detect(snap.elements)
+                when (kind) {
                     PageKind.TASK_LIST -> return ReturnKind.LIST
                     PageKind.AUTH_DIALOG -> return ReturnKind.AUTH
+                    PageKind.TASK_CENTER -> {
+                        val enter = Controls.find(snap.elements, Controls.ENTER_ACTIVITY)
+                        if (enter != null) {
+                            tap(enter)
+                            delay(1_000)
+                            return@repeat
+                        }
+                        return ReturnKind.LOST
+                    }
                     PageKind.LIVE_EXIT_DIALOG -> {
                         val control = Controls.find(snap.elements, Controls.EXIT_LIVE)
                         if (control != null) {
@@ -798,6 +1064,7 @@ class CheckInRunner(
     private suspend fun returnToList(forceExit: Boolean): ReturnKind {
         var externalBacks = 0
         var payHits = 0
+        var unknownBackTries = 0
         repeat(7) {
             if (stopped()) return ReturnKind.STOPPED
             val snap = scan()
@@ -815,6 +1082,17 @@ class CheckInRunner(
             when (PageDetector.detect(els, expectingList = true)) {
                 PageKind.TASK_LIST -> return ReturnKind.LIST
                 PageKind.AUTH_DIALOG -> return ReturnKind.AUTH
+
+                PageKind.TASK_CENTER -> {
+                    val enter = Controls.find(els, Controls.ENTER_ACTIVITY)
+                    if (enter != null) {
+                        tap(enter)
+                        delay(1_000)
+                    } else {
+                        session.pressBack()
+                        delay(800)
+                    }
+                }
 
                 PageKind.LIVE_EXIT_DIALOG -> {
                     val control = Controls.find(els, Controls.EXIT_LIVE)
@@ -851,8 +1129,27 @@ class CheckInRunner(
                     if (payHits >= 2) return ReturnKind.PAY_STUCK
                 }
 
-                PageKind.LIVE_ROOM, PageKind.UNKNOWN -> {
+                PageKind.LIVE_ROOM, PageKind.OPTION_SHEET -> {
                     session.pressBack()
+                    delay(800)
+                }
+
+                PageKind.UNKNOWN -> {
+                    // 广告结束页优先按返回键（实测按返回可直接回到任务页/任务中心）；
+                    // 连续两次返回都没离开，再尝试点“已成功领取奖励 ×”的关闭符。
+                    if (unknownBackTries < 2) {
+                        unknownBackTries++
+                        noteAction("back(unknown page)")
+                        session.pressBack()
+                    } else {
+                        val close = Controls.findClosePoint(els, snap.width, snap.height)
+                        if (close != null) {
+                            noteAction("tap ad close @(${close.first},${close.second})")
+                            session.tap(close.first, close.second)
+                        } else {
+                            session.pressBack()
+                        }
+                    }
                     delay(800)
                 }
             }
@@ -895,7 +1192,9 @@ class CheckInRunner(
     private suspend fun scan(): Snapshot {
         val fg = foreground()
         val scan = scanner.scan(useOcr = true)
-        return Snapshot(fg, scan)
+        val snapshot = Snapshot(fg, scan)
+        latestDebugLines = debugLines(snapshot)
+        return snapshot
     }
 
     private suspend fun foreground(): String? =
@@ -908,7 +1207,12 @@ class CheckInRunner(
     }
 
     private suspend fun tap(element: ScreenElement) {
+        noteAction("tap '${Rules.normalize(element.text)}' @(${element.bounds.centerX},${element.bounds.centerY})")
         session.tap(element.bounds.centerX, element.bounds.centerY)
+    }
+
+    private fun noteAction(text: String) {
+        if (actionLog.size < 60) actionLog.add("ACT $text")
     }
 
     private fun screenSize(snap: Snapshot): Pair<Int, Int> {
@@ -922,6 +1226,7 @@ class CheckInRunner(
         val (w, h) = screenSize(snap)
         if (w <= 0 || h <= 0) return false
         val x = (w * 0.35f).toInt()
+        noteAction("swipe next video @($x,${(h * 0.72f).toInt()}->${(h * 0.28f).toInt()})")
         return session.swipe(
             x, (h * 0.72f).toInt(),
             x, (h * 0.28f).toInt(),
@@ -933,6 +1238,7 @@ class CheckInRunner(
         val (w, h) = screenSize(snap)
         if (w <= 0 || h <= 0) return false
         val x = (w * 0.5f).toInt()
+        noteAction("swipe task list @($x,${(h * 0.74f).toInt()}->${(h * 0.38f).toInt()})")
         return session.swipe(
             x, (h * 0.74f).toInt(),
             x, (h * 0.38f).toInt(),
@@ -1005,6 +1311,16 @@ class CheckInRunner(
         }
     }
 
+    /**
+     * 单任务尝试次数不写死：文字标注了“0/10”“观看10个广告”等次数时，
+     * 要求完成次数按文字取（10 就是 10），额外只保留 maxAttempts 次失败重试；
+     * 没有标注次数的任务按 maxAttempts 次尝试。
+     */
+    private fun attemptLimit(card: TaskCard): Int {
+        val target = card.targetCount ?: 1
+        return if (target > 1) target + config.maxAttempts else config.maxAttempts
+    }
+
     private fun summaryMessage(records: Map<String, RunTaskRecord>): String {
         val done = records.values.count {
             it.status == RecordStatus.DONE || it.status == RecordStatus.UNVERIFIED
@@ -1034,10 +1350,11 @@ class CheckInRunner(
                 record
             }
         }
+        val effectiveDebug = latestDebugLines.ifEmpty { debugLines }
         return RunnerResult(
             message = message,
             records = finalRecords,
-            debugLines = debugLines.distinct().take(100),
+            debugLines = (actionLog + effectiveDebug).distinct().take(100),
             stopped = stopped
         )
     }

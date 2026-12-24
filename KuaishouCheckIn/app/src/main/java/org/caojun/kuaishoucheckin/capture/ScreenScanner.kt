@@ -5,6 +5,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import org.caojun.ai.ocr.api.OcrEngine
 import org.caojun.kuaishoucheckin.logic.Bounds
+import org.caojun.kuaishoucheckin.logic.CountdownParser
 import org.caojun.kuaishoucheckin.logic.Rules
 import org.caojun.kuaishoucheckin.logic.ScreenElement
 import org.caojun.shizuku.automation.ShizukuUiAutomationSession
@@ -21,8 +22,10 @@ data class ScreenScan(
 /**
  * 读取当前屏幕文字：UI 树 + 截图 OCR 合并。
  *
- * 快手部分页面使用自定义绘制/WebView，UI 树可能拿不到倒计时和任务标题，
- * 因此实际执行时每次扫描都带 OCR；UI 树优先用于去重（保留 clickable 信息）。
+ * 快手任务页是持续有动画的 WebView，`uiautomator dump` 经常要等十几秒后
+ * 报 “could not get idle state”，所以正常扫描以截图 OCR 为主、速度更快；
+ * 只有截图或 OCR 失败时才回退到 UI 树（`uiautomator dump`）。
+ * 这样也避免扫描被 WebView 的持续动画拖住。
  */
 class ScreenScanner(
     private val session: ShizukuUiAutomationSession,
@@ -32,7 +35,7 @@ class ScreenScanner(
 ) {
 
     suspend fun scan(useOcr: Boolean = true): ScreenScan {
-        val uiElements = runCatching { collectUiTree() }.getOrDefault(emptyList())
+        var uiElements: List<ScreenElement> = emptyList()
         var ocrElements: List<ScreenElement> = emptyList()
         var ocrError: String? = null
         var width = 0
@@ -42,17 +45,43 @@ class ScreenScanner(
             val screenshot = runCatching { session.screenshot() }.getOrNull()
             if (screenshot == null) {
                 ocrError = "截图失败"
+                uiElements = runCatching { collectUiTree() }.getOrDefault(emptyList())
             } else {
                 width = screenshot.width
                 height = screenshot.height
                 try {
                     ocrElements = collectOcr(screenshot)
+                    // 整屏长边会被 OCR 检测模型缩到 640，角落里的“倒计时 34:00”
+                    // 这种小号悬浮标容易漏检。整屏没找到倒计时时，分别裁剪左上角和
+                    // 右上角区域（广告倒计时常在左上角，视频任务倒计时常在右上角）
+                    // 再识别一次。
+                    if (CountdownParser.extract(ocrElements) == null && width > 0 && height > 0) {
+                        val cropBottom = (height * 0.30f).toInt().coerceAtLeast(1)
+                        val cropWidth = (width * 0.38f).toInt().coerceAtLeast(1)
+                        val cropLefts = listOf(0, (width - cropWidth).coerceAtLeast(0))
+                        for (cropLeft in cropLefts) {
+                            val actualWidth = cropWidth.coerceAtMost(width - cropLeft)
+                            if (actualWidth <= 0) continue
+                            val crop = runCatching {
+                                Bitmap.createBitmap(screenshot, cropLeft, 0, actualWidth, cropBottom)
+                            }.getOrNull() ?: continue
+                            try {
+                                val cornerElements = collectOcr(crop, cropLeft, 0)
+                                ocrElements = dedupe(ocrElements + cornerElements)
+                            } finally {
+                                if (!crop.isRecycled) crop.recycle()
+                            }
+                        }
+                    }
                 } catch (t: Throwable) {
                     ocrError = t.message ?: t.javaClass.simpleName
+                    uiElements = runCatching { collectUiTree() }.getOrDefault(emptyList())
                 } finally {
                     if (!screenshot.isRecycled) screenshot.recycle()
                 }
             }
+        } else {
+            uiElements = runCatching { collectUiTree() }.getOrDefault(emptyList())
         }
 
         val merged = dedupe(uiElements + ocrElements)
@@ -104,16 +133,20 @@ class ScreenScanner(
         return dedupe(result)
     }
 
-    private suspend fun collectOcr(bitmap: Bitmap): List<ScreenElement> {
+    private suspend fun collectOcr(
+        bitmap: Bitmap,
+        offsetX: Int = 0,
+        offsetY: Int = 0
+    ): List<ScreenElement> {
         val results = ocrEngine.detect(bitmap)
         val result = mutableListOf<ScreenElement>()
         for (item in results) {
             val text = item.text.replace('\n', ' ').trim()
             if (text.isEmpty() || text.length > MAX_TEXT_LENGTH) continue
-            val left = item.box.left.roundToInt()
-            val top = item.box.top.roundToInt()
-            val right = item.box.right.roundToInt()
-            val bottom = item.box.bottom.roundToInt()
+            val left = item.box.left.roundToInt() + offsetX
+            val top = item.box.top.roundToInt() + offsetY
+            val right = item.box.right.roundToInt() + offsetX
+            val bottom = item.box.bottom.roundToInt() + offsetY
             if (right <= left || bottom <= top) continue
             result.add(
                 ScreenElement(

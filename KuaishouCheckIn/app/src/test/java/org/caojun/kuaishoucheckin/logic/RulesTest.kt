@@ -1,5 +1,6 @@
 package org.caojun.kuaishoucheckin.logic
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -20,6 +21,14 @@ class RulesTest {
         assertFalse(Rules.isRewardOnly("看视频得金币"))
         assertFalse(Rules.isRewardOnly("支付0.1元领好礼"))
         assertFalse(Rules.isRewardOnly("看广告下载应用得奖励"))
+    }
+
+    @Test
+    fun actionLabelToleratesOcrPrefixNoise() {
+        assertEquals("去观看", Rules.actionLabelOf("這去观看"))
+        assertEquals("去观看", Rules.actionLabelOf("点击去观看"))
+        assertEquals("去签到", Rules.actionLabelOf("去签到"))
+        assertEquals(null, Rules.actionLabelOf("观看精彩视频"))
     }
 
     @Test

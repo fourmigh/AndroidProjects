@@ -21,6 +21,13 @@ class CountdownTest {
     }
 
     @Test
+    fun parsesLongVideoCountdownOver35Minutes() {
+        assertEquals(2040, CountdownParser.extractTexts(listOf("倒计时 34:00")))
+        assertEquals(1944, CountdownParser.extractTexts(listOf("倒计时 3224")))
+        assertEquals(2040, CountdownParser.extractTexts(listOf("倒计吋 34：00")))
+    }
+
+    @Test
     fun highCueWinsOverBareVideoDuration() {
         assertEquals(
             20,

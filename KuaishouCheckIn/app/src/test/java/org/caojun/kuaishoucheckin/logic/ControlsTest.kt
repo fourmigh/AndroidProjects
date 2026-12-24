@@ -27,6 +27,95 @@ class ControlsTest {
     }
 
     @Test
+    fun optionConfirmIgnoresPaidLinkAndBackgroundButtons() {
+        val chosen = Controls.findOptionConfirm(
+            listOf(
+                el("去观看", 1434),
+                el("2.跳过今日任务快速通查看快速通详细规则", 1955),
+                el("支付0.06元+4200金币", 2056),
+                el("去看视频", 2411),
+                el("支付后不可退款", 2595)
+            ),
+            screenHeight = 2688
+        )
+        assertEquals("去看视频", chosen?.text)
+        assertEquals(2411, chosen?.bounds?.centerY)
+
+        assertNull(
+            Controls.findOptionConfirm(
+                listOf(el("去观看", 1500), el("去观看", 1627)),
+                screenHeight = 2400
+            )
+        )
+    }
+
+    @Test
+    fun optionConfirmToleratesOneCharacterOcrError() {
+        val chosen = Controls.findOptionConfirm(
+            listOf(
+                el("支付0.06元+4200金币", 2056),
+                el("去着视频", 2411),
+                el("支付后不可退款", 2595)
+            ),
+            screenHeight = 2688
+        )
+        assertEquals("去着视频", chosen?.text)
+    }
+
+    @Test
+    fun detectsRewardSuccessBannerOnAdEndPage() {
+        val elements = listOf(
+            el("已成功领取奖励 ×", 300).copy(bounds = Bounds(50, 160, 540, 230)),
+            el("支付宝", 1300)
+        )
+        assertEquals(true, Controls.hasRewardSuccessBanner(elements, 2688))
+        assertEquals(false, Controls.hasRewardSuccessBanner(listOf(el("已成功领取奖励 ×", 1500)), 2688))
+    }
+
+    @Test
+    fun detectsBannerMergedWithAdTitleAndUsesSafeClosePosition() {
+        val merged = el("已成功领取奖励×同城门窗维修专业可靠价格透明广告", 195).copy(
+            bounds = Bounds(50, 160, 1150, 230)
+        )
+        assertEquals(true, Controls.hasRewardSuccessBanner(listOf(merged), 2688))
+
+        val point = Controls.findClosePoint(listOf(merged), screenWidth = 1216, screenHeight = 2688)
+        assertEquals((1216 * 0.405f).toInt() to 195, point)
+    }
+
+    @Test
+    fun findsRewardedAdCloseOnSuccessBanner() {
+        val merged = Controls.findClosePoint(
+            listOf(
+                el("已成功领取奖励 ×", 300).copy(
+                    bounds = Bounds(50, 160, 540, 230)
+                ),
+                el("了解详情", 1900)
+            ),
+            screenWidth = 1216,
+            screenHeight = 2688
+        )
+        assertEquals(true, merged != null)
+        assertEquals(540 - (70 * 0.45f).toInt(), merged?.first)
+        assertEquals(195, merged?.second)
+
+        val explicit = Controls.findClosePoint(
+            listOf(el("×", 80)),
+            screenWidth = 1216,
+            screenHeight = 2688
+        )
+        assertEquals(200 to 80, explicit)
+
+        assertNull(
+            Controls.findClosePoint(
+                listOf(el("了解详情", 1900), el("立即下载", 1700)),
+                screenWidth = 1216,
+                screenHeight = 2688
+            )
+        )
+    }
+
+    @Test
     fun findsRewardButtonByPriority() {
         val chosen = Controls.find(
             listOf(el("取消"), el("领取"), el("领取奖励")),

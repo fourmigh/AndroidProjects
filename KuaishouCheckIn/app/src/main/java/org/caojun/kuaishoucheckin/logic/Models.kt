@@ -23,7 +23,8 @@ data class ScreenElement(
 
 enum class TaskMode(val label: String) {
     VIDEO("看视频"),
-    AD("看广告")
+    AD("看广告"),
+    SIGN_IN("签到")
 }
 
 enum class TaskDecision {
@@ -48,7 +49,11 @@ data class TaskCard(
     val context: List<String>,
     val action: String,
     val button: ScreenElement,
-    val classification: TaskClassification
+    val classification: TaskClassification,
+    /** 任务文字里标注的需完成次数，例如“观看广告（0/10）”→ 10；没有标注则为 null。 */
+    val targetCount: Int? = null,
+    /** 任务文字里当前已完成的次数，例如“观看广告（3/10）”→ 3；没有标注则为 null。 */
+    val progressCurrent: Int? = null
 ) {
     val mode: TaskMode? get() = classification.mode
     val decision: TaskDecision get() = classification.decision
@@ -57,6 +62,8 @@ data class TaskCard(
 
 enum class PageKind {
     TASK_LIST,
+    TASK_CENTER,
+    OPTION_SHEET,
     LIVE_ROOM,
     LIVE_EXIT_DIALOG,
     ABANDON_DIALOG,

@@ -22,7 +22,7 @@ object Rules {
         "支付", "付款", "下单", "购买", "开通", "充值", "免密", "花呗", "白条",
         "分期", "月付", "会员", "订阅", "预存", "定金", "尾款", "付费", "借钱",
         "贷款", "投保", "保险", "理财", "办卡", "免广告", "特权", "扣款",
-        "元购", "抢购", "确认订单", "提交订单", "收银台", "去结算"
+        "元购", "抢购", "确认订单", "提交订单", "收银台", "去结算", "补签"
     )
 
     val UNSAFE_KEYWORDS = listOf(
@@ -31,13 +31,19 @@ object Rules {
         "跳转", "小程序", "打开应用", "打开APP"
     )
 
-    val VIDEO_KEYWORDS = listOf("观看视频", "看视频", "刷视频", "看短视频", "短视频", "视频")
+    val VIDEO_KEYWORDS = listOf(
+        "观看视频", "看视频", "刷视频", "看短视频", "短视频", "视频",
+        "观看热门内容", "热门内容"
+    )
     val AD_KEYWORDS = listOf("观看广告", "看广告", "广告")
+    val SIGN_IN_KEYWORDS = listOf("签到")
 
     val ACTION_LABELS = setOf(
         "去完成", "立即完成", "去观看", "去看看", "立即观看", "去打卡", "立即打卡",
-        "去参与", "立即参与", "去浏览", "去体验", "去查看", "立即查看"
+        "去参与", "立即参与", "去浏览", "去体验", "去查看", "立即查看", "去签到"
     )
+
+    private val ACTION_LABELS_BY_LENGTH = ACTION_LABELS.sortedByDescending { it.length }
 
     val DONE_LABELS = setOf(
         "已完成", "已领取", "已打卡", "已完成打卡", "已签到", "已观看", "已结束",
@@ -74,7 +80,22 @@ object Rules {
         return keywords.firstOrNull { value.contains(it, ignoreCase = true) }
     }
 
-    fun isActionLabel(text: String): Boolean = normalize(text) in ACTION_LABELS
+    /**
+     * 返回规范化的操作按钮文字。
+     *
+     * OCR 偶尔会在“去观看”等按钮文字前多识别出 1～2 个杂字（例如“這去观看”），
+     * 这里允许末尾命中标准按钮文字且前面只多出最多 2 个字符。
+     */
+    fun actionLabelOf(text: String): String? {
+        val value = normalize(text)
+        if (value in ACTION_LABELS) return value
+        if (value.length > 10) return null
+        return ACTION_LABELS_BY_LENGTH.firstOrNull { label ->
+            value.endsWith(label) && value.length - label.length in 1..2
+        }
+    }
+
+    fun isActionLabel(text: String): Boolean = actionLabelOf(text) != null
 
     fun isDoneLabel(text: String): Boolean = normalize(text) in DONE_LABELS
 

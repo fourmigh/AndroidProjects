@@ -51,6 +51,13 @@ object TaskClassifier {
                 "命中「$keyword」"
             )
         }
+        Rules.containsAny(nearest, Rules.SIGN_IN_KEYWORDS)?.let { keyword ->
+            return TaskClassification(
+                TaskMode.SIGN_IN,
+                TaskDecision.ELIGIBLE,
+                "命中「$keyword」"
+            )
+        }
 
         return TaskClassification(
             null,

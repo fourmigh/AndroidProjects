@@ -25,7 +25,11 @@ object PageDetector {
     )
 
     private val TASK_CONTEXT_WORDS = listOf(
-        "任务", "打卡", "金币", "奖励", "连续", "观看", "视频", "广告"
+        "任务", "打卡", "金币", "奖励", "连续", "观看", "视频", "广告", "热门内容", "签到"
+    )
+
+    private val OPTION_SHEET_CUES = listOf(
+        "可任选一方式", "任选一种方式", "选择一种方式", "跳过今日任务", "跳过本次任务"
     )
 
     /**
@@ -42,6 +46,14 @@ object PageDetector {
         if (isLiveExit(texts)) return PageKind.LIVE_EXIT_DIALOG
 
         if (isAbandon(texts)) return PageKind.ABANDON_DIALOG
+
+        // 任务方式选择弹窗（免费观看 / 支付快速通）会以半透明遮罩盖在任务列表上，
+        // 背景任务列表仍可能被 OCR 读到，必须在任务列表判定之前识别出来。
+        if (isOptionSheet(texts)) return PageKind.OPTION_SHEET
+
+        // 快手首页的“任务中心”里也有一行“连续打卡 白拿好礼 / 去打卡”，
+        // 它本身不是活动任务页，必须先于任务列表识别出来。
+        if (isTaskCenter(texts)) return PageKind.TASK_CENTER
 
         if (isTaskList(elements, texts, expectingList)) return PageKind.TASK_LIST
 
@@ -100,6 +112,19 @@ object PageDetector {
             }
         }
         return false
+    }
+
+    private fun isOptionSheet(texts: List<String>): Boolean =
+        texts.any { text -> OPTION_SHEET_CUES.any { text.contains(it) } }
+
+    private fun isTaskCenter(texts: List<String>): Boolean {
+        val hasCenterCue = texts.any { text ->
+            text.contains("任务中心") || text.contains("日常任务") || text.contains("金币商城")
+        }
+        val hasActivityRow = texts.any { text ->
+            text.contains("连续打卡") || text.contains("去打卡")
+        }
+        return hasCenterCue && hasActivityRow
     }
 
     private fun isAuth(texts: List<String>): Boolean =

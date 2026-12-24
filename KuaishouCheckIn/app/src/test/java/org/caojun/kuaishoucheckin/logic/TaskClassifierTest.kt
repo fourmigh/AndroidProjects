@@ -60,6 +60,26 @@ class TaskClassifierTest {
     }
 
     @Test
+    fun signInTaskIsEligible() {
+        val result = TaskClassifier.classify(listOf("每白签到", "点击签到按钮"))
+        assertEquals(TaskDecision.ELIGIBLE, result.decision)
+        assertEquals(TaskMode.SIGN_IN, result.mode)
+    }
+
+    @Test
+    fun paidMakeupSignInIsBlocked() {
+        val result = TaskClassifier.classify(listOf("补签卡", "每日签到"))
+        assertEquals(TaskDecision.SKIP_PAID, result.decision)
+    }
+
+    @Test
+    fun hotContentTaskIsTreatedAsVideoLike() {
+        val result = TaskClassifier.classify(listOf("观看热门内容（0/5", "指定时间可完成任务"))
+        assertEquals(TaskDecision.ELIGIBLE, result.decision)
+        assertEquals(TaskMode.VIDEO, result.mode)
+    }
+
+    @Test
     fun onlyNearestTitleIsUsedForWhitelist() {
         // 第二行可能是上一张已完成卡片的残留标题，不能把当前的“逛一逛”误判成看视频。
         val result = TaskClassifier.classify(listOf("逛一逛", "看视频得金币"))

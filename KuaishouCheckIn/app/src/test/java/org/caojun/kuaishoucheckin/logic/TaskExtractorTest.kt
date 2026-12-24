@@ -114,6 +114,76 @@ class TaskExtractorTest {
     }
 
     @Test
+    fun recognizesAllFourTasksFromRealTaskPageLayout() {
+        val cards = extract(
+            listOf(
+                el("今日打卡任务0/4", 400, 888, 300, 44),
+                el("观看精彩视频", 441, 1016, 300, 44),
+                el("這去观看", 1052, 1054, 100, 56),
+                el("看35分钟完成打卡", 460, 1094, 300, 40),
+                el("每白签到", 390, 1207, 220, 44),
+                el("去签到", 1052, 1241, 100, 56),
+                el("点击签到按钮", 418, 1287, 280, 40),
+                el("观看广告（0/10", 481, 1396, 300, 44),
+                el("去观看", 1052, 1434, 100, 56),
+                el("观看10个广告完成打卡", 499, 1478, 320, 40),
+                el("观看热门内容（0/5", 516, 1592, 320, 44),
+                el("去观看", 1052, 1627, 100, 56),
+                el("指定时间可完成任务", 474, 1669, 320, 40)
+            )
+        )
+
+        assertEquals(4, cards.size)
+        assertEquals(listOf(TaskMode.VIDEO, TaskMode.SIGN_IN, TaskMode.AD, TaskMode.VIDEO), cards.map { it.mode })
+        assertEquals(listOf(true, true, true, true), cards.map { it.eligible })
+        assertEquals(listOf(null, null, 10, 5), cards.map { it.targetCount })
+        assertEquals(listOf(null, null, 0, 0), cards.map { it.progressCurrent })
+        assertEquals("去观看", cards[0].action)
+        assertEquals("去签到", cards[1].action)
+        assertEquals("去观看", cards[2].action)
+        assertEquals("去观看", cards[3].action)
+    }
+
+    @Test
+    fun keyIsStableWhenProgressCounterChanges() {
+        fun extractAd(title: String): TaskCard = extract(
+            listOf(
+                el(title, 481, 1207, 300, 44),
+                el("去观看", 1052, 1241, 100, 56),
+                el("观看10个广告完成打卡", 499, 1285, 320, 40)
+            )
+        ).single()
+
+        val first = extractAd("观看广告（0/10")
+        val second = extractAd("观看广告（1/10")
+        val completed = extractAd("观看广告（10/10")
+
+        assertEquals(first.key, second.key)
+        assertEquals(second.key, completed.key)
+        assertEquals(TaskMode.AD, second.mode)
+        assertTrue(second.eligible)
+        assertEquals(10, first.targetCount)
+        assertEquals(10, completed.targetCount)
+        assertEquals(0, first.progressCurrent)
+        assertEquals(1, second.progressCurrent)
+        assertEquals(10, completed.progressCurrent)
+    }
+
+    @Test
+    fun targetCountCanComeFromQuantityWords() {
+        val card = extract(
+            listOf(
+                el("观看10个广告完成任务", 300, 400, 300, 44),
+                el("去观看", 940, 520, 140, 70)
+            )
+        ).single()
+
+        assertEquals(TaskMode.AD, card.mode)
+        assertEquals(10, card.targetCount)
+        assertEquals(null, card.progressCurrent)
+    }
+
+    @Test
     fun duplicateButtonFromOcrIsCollapsed() {
         val cards = extract(
             listOf(
