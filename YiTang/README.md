@@ -267,6 +267,40 @@ install YiTang lite release clean    :: 先 clean 再构建
 
 > APK 只带 `arm64-v8a`，x86 模拟器无法运行。
 
+## 网页版（单 HTML，免安装）
+
+lite 版功能另做了一份纯网页版：源码在 `web/`，**最终只分发 `web/index.html` 一个文件**。
+规划算法、解析与缓存编解码直接复用 `shared` 的 Kotlin/JS 生产库，网页层只负责界面与浏览器 API。
+
+**不内置高德 Key**：首次打开停在「填写高德 Web 服务 Key」门禁页，写明申请步骤并提供可点击直达的链接
+（[控制台创建应用 / Key](https://console.amap.com/dev/key/app)、[注册账号](https://lbs.amap.com/)、
+[个人实名认证](https://console.amap.com/dev/user/permission)、
+[申请教程](https://lbs.amap.com/api/webservice/guide/create-project/get-key)、
+[配额管理](https://console.amap.com/dev/flow/manage)）。使用者填自己的 **Web服务** Key 后，
+页面调用 `v3/geocode/regeo` 校验有效（区分 Key 无效 / 配额用完 / 服务平台不匹配），保存到浏览器 `localStorage`，
+之后直接进首页，刷新不再重复校验。同一份 HTML 发给别人，各自填各自的 Key、消耗各自的账号配额。
+
+构建（改过 `shared` 或 `web/src` 后重新生成）：
+
+```powershell
+cd YiTang
+.\gradlew.bat :shared:jsNodeProductionLibraryDistribution   # 生成 shared/build/dist/js/productionLibrary/
+node web\build.mjs                                          # 生成单文件 web/index.html（约 1.3 MB）
+```
+
+- `web/build.mjs` 把 `web/src/style.css`、`shared` 的 Kotlin/JS 生产库与 `web/src/app/01-core.js` ~ `09-main.js`
+  按顺序内联进 `web/src/index.template.html` 的同一个 IIFE，无外部脚本 / 样式请求，拷走单个 HTML 即可用；
+- 网页层功能：地点 / 城市搜索、浏览器定位（WGS-84→GCJ-02 后调逆地理）、骑行参数、路线卡片 / 展开详情 / 线路胶囊、
+  高德静态地图底图 + Canvas 叠加（Web 墨卡托投影，地图失败或无网时回退自绘网格）、`localStorage` 结果缓存
+  （启用 / 禁用、太近不规划、匹配半径、参数分组、只读查看、刷新 / 删除 / 清空二次确认）、
+  长按路线卡片生成分享图（支持 `navigator.share` 时直接分享文件，否则弹出预览可保存 PNG）；
+- 差异与限制：
+  - 只需要 **Web 服务 Key**（不绑定包名 / SHA1 / 域名，无需安全密钥），申请时服务平台选「Web服务」，默认不设 IP 白名单；
+  - Key 保存在使用者本地 `localStorage`，每次高德请求的 URL 中会明文携带 Key，这是纯前端直连的固有代价；
+  - 建议用系统浏览器打开；直接 `file://` 双击打开时，部分浏览器可能限制定位、`CacheStorage`、下载 / 剪贴板，
+    页面会回退处理（地图失败时用自绘网格 + 路线）；
+  - 缓存与分享数据都只在本机浏览器里，不会上传到任何服务器（除高德 API 请求外）。
+
 ---
 
 # 五、合规与限制（重要）
@@ -274,6 +308,7 @@ install YiTang lite release clean    :: 先 clean 再构建
 1. **只用开放平台 API**，不抓包、不逆向高德地图 App 的私有接口。
 2. **Web Key 放在客户端理论上可被反编译提取**。个人自用可接受；
    若要分发 APK 或开源，改成自建轻量代理（签名 + 限流 + 缓存）再暴露接口。
+   网页版不内置 Key，由每个使用者填写自己的 Key 并存在本地 `localStorage`，请求 URL 中会明文携带该 Key。
 3. **隐私合规是硬要求（full 版）**：`MapsInitializer.updatePrivacyShow/Agree`、
    `ServiceSettings.updatePrivacyShow/Agree` 必须在构造 `MapView` / `PoiSearch` 之前调用，
    否则地图白屏。本工程已在 `MainActivity` 里用首次启动弹窗处理；
