@@ -146,6 +146,44 @@ project(":widgets-segmented-widgettheme").projectDir = file("../ComposeWidgets/s
    cd ShotOCR;           .\gradlew.bat :app:assembleDebug
    ```
 
+## 一键提交推送（`/ship`）
+
+开发并测试完一个或几个功能后，在 OpenCode 里输入：
+
+```text
+/ship 完成的功能说明
+```
+
+AI 会审查 diff、按仓库提交风格生成中文提交信息，再调用 [opencode-toolkit](https://github.com/fourmigh/opencode-toolkit) 的 `ship.py` 完成：检查 → 提交 → 推送。首次使用需先安装工具集（macOS / Windows 通用）：
+
+```bash
+git clone https://github.com/fourmigh/opencode-toolkit.git
+cd opencode-toolkit && python3 install.py   # Windows: python install.py
+```
+
+本仓库的 `.ship/check.py` 是提交前的单测门槛，规则：
+
+- 改到某模块下的文件 → 只跑该模块单测（`:模块:test`；Kotlin Multiplatform 用 `:模块:allTests`），跳过没有 `src/test` 的模块
+- 改到工程级 Gradle 配置（`settings.gradle.kts`、`build.gradle.kts`、`gradle/libs.versions.toml` 等）→ 跑该工程所有有单测的模块
+- 共享模块（`ShotOCR/accounting`、`ShizukuKit/*` 等被多个工程引用）只在模块所属工程里跑一次
+- 自动查找 JDK（`JAVA_HOME` → Android Studio 自带 JBR → PATH）；macOS 用 `bash ./gradlew`，Windows 用 `gradlew.bat`
+- 单测失败则中止提交，工作区保持原样
+
+预览将跑哪些单测（不真正执行）：
+
+```bash
+SHIP_DRY_RUN=1 python3 .ship/check.py ShotOCR/llm-parser/src/main/java/xxx.kt
+```
+
+不改代码、只用终端提交也可以：
+
+```bash
+python3 ~/.config/opencode/tools/ship.py -m "提交信息"
+python3 ~/.config/opencode/tools/ship.py --dry-run -m "提交信息"
+```
+
+说明见 `opencode-toolkit` 仓库的 README；提交信息请沿用本仓库习惯（中文概括功能点，必要时括注「待真机验证」）。
+
 ## 给 AI 助手的提示
 
 在这个工作区做开发时，请遵守以下约定：
