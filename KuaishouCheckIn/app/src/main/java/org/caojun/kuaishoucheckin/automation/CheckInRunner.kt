@@ -94,12 +94,14 @@ class CheckInRunner(
     private var lastStatus: String = ""
     private var latestDebugLines: List<String> = emptyList()
     private val actionLog = mutableListOf<String>()
+    private var expandAttempts = 0
 
     suspend fun run(): RunnerResult {
         val startedAt = now()
         val records = LinkedHashMap<String, RunTaskRecord>()
         var lastDebug: List<String> = emptyList()
         actionLog.clear()
+        expandAttempts = 0
 
         setStatus("请切换到快手极速版，进入“连续打卡白拿好礼”页面")
         val entered = waitForTaskPage()
@@ -148,7 +150,12 @@ class CheckInRunner(
     }
 
     private suspend fun runDry(records: LinkedHashMap<String, RunTaskRecord>): RunnerResult {
-        val snap = scan()
+        var snap = scan()
+        // 任务可能被“展开更多任务”折叠，演练前也先展开，避免只列出前几个任务。
+        while (expandTasksIfNeeded(snap)) {
+            delay(900)
+            snap = scan()
+        }
         val debug = debugLines(snap)
         if (PageDetector.detect(snap.elements) == PageKind.OPTION_SHEET) {
             return RunnerResult(
@@ -246,6 +253,11 @@ class CheckInRunner(
                 }
 
                 PageKind.TASK_LIST -> {
+                    // 必须先展开“更多任务”再提取/判断完成，否则折叠在下面的任务会漏掉。
+                    if (expandTasksIfNeeded(snap)) {
+                        delay(1_000)
+                        continue
+                    }
                     val cards = extractCards(snap)
                     if (cards.isEmpty()) {
                         val completion = CompletionDetector.detect(snap.elements)
@@ -271,7 +283,7 @@ class CheckInRunner(
 
                     if (card == null) {
                         if (atBottom || scrolls >= config.maxScrolls) {
-                            message = summaryMessage(records)
+                            message = listFinishedMessage(records, snap, cards)
                             break
                         }
 
@@ -1211,6 +1223,21 @@ class CheckInRunner(
         session.tap(element.bounds.centerX, element.bounds.centerY)
     }
 
+    /** 如果任务列表处于折叠状态，点击“展开更多任务”；连续失败 3 次后不再尝试。 */
+    private suspend fun expandTasksIfNeeded(snap: Snapshot): Boolean {
+        val control = Controls.findExpandTasks(snap.elements)
+        if (control == null) {
+            expandAttempts = 0
+            return false
+        }
+        if (expandAttempts >= 3) return false
+        expandAttempts++
+        noteAction("tap '${Rules.normalize(control.text)}' @(${control.bounds.centerX},${control.bounds.centerY})")
+        setStatus("展开更多任务")
+        session.tap(control.bounds.centerX, control.bounds.centerY)
+        return true
+    }
+
     private fun noteAction(text: String) {
         if (actionLog.size < 60) actionLog.add("ACT $text")
     }
@@ -1321,6 +1348,39 @@ class CheckInRunner(
         return if (target > 1) target + config.maxAttempts else config.maxAttempts
     }
 
+    /**
+     * 任务列表处理完时的总结。规则：已完成任务数（页面已完成按钮/本次已完成）
+     * 加上跳过任务数（未执行的下载类、非白名单、重试用完的任务）等于总数，即视为全部完成。
+     */
+    private fun listFinishedMessage(
+        records: Map<String, RunTaskRecord>,
+        snap: Snapshot,
+        cards: List<TaskCard>
+    ): String {
+        val doneOnPage = snap.elements.count { Rules.isDoneLabel(it.text) }
+        val progress = CompletionDetector.parseProgress(snap.elements)
+        val recordedDone = records.values.count {
+            it.status == RecordStatus.DONE || it.status == RecordStatus.UNVERIFIED
+        }
+        val recordedSkipped = records.values.count { it.status == RecordStatus.SKIPPED }
+        val completed = maxOf(doneOnPage, recordedDone, progress?.first ?: 0)
+        val total = listOfNotNull(
+            progress?.second,
+            (doneOnPage + cards.size).takeIf { it > 0 },
+            (completed + recordedSkipped).takeIf { it > 0 }
+        ).maxOrNull() ?: 0
+        val skipped = if (total > completed) {
+            maxOf(recordedSkipped, total - completed)
+        } else {
+            recordedSkipped
+        }
+        return if (total > 0 && completed + skipped >= total) {
+            "全部任务已完成：已完成 $completed，跳过 $skipped，共 $total 个"
+        } else {
+            summaryMessage(records)
+        }
+    }
+
     private fun summaryMessage(records: Map<String, RunTaskRecord>): String {
         val done = records.values.count {
             it.status == RecordStatus.DONE || it.status == RecordStatus.UNVERIFIED
@@ -1361,7 +1421,11 @@ class CheckInRunner(
 
     private fun debugLines(snap: Snapshot): List<String> {
         return snap.elements.take(100).map { element ->
-            val source = if (element.fromOcr) "O" else "U"
+            val source = when {
+                element.fromAccessibility -> "A"
+                element.fromOcr -> "O"
+                else -> "U"
+            }
             "[${element.bounds.centerX},${element.bounds.centerY}]$source ${Rules.normalize(element.text)}"
         }
     }

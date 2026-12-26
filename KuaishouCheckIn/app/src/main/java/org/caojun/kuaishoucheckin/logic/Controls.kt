@@ -14,6 +14,23 @@ object Controls {
     /** 快手“任务中心”页里重新进入“连续打卡 白拿好礼”活动页的入口按钮。 */
     val ENTER_ACTIVITY = listOf("去打卡")
 
+    /**
+     * 活动任务页的“展开更多任务”入口。
+     *
+     * 只有当前确实显示“展开更多任务”且没有“收起更多任务”时才返回，
+     * 避免把已经展开的列表又收起来。
+     */
+    fun findExpandTasks(elements: List<ScreenElement>): ScreenElement? {
+        val normalized = elements.map { Rules.normalize(it.text) }
+        if (normalized.any { text -> COLLAPSE_TASK_CUES.any { text.contains(it) } }) {
+            return null
+        }
+        return elements.firstOrNull { element ->
+            val text = Rules.normalize(element.text)
+            EXPAND_TASK_CUES.any { text.contains(it) }
+        }
+    }
+
     /** 免费观看 / 付费快速通方式选择弹窗里的“确认”按钮。 */
     val OPTION_CONFIRM = listOf(
         "去看视频", "去看广告", "立即观看", "开始观看", "去观看", "继续观看", "去完成"
@@ -51,6 +68,13 @@ object Controls {
 
     private val AD_CLOSE_LABELS = listOf(
         "关闭广告", "关闭", "跳过广告", "跳过", "×", "✕", "✖", "x", "X"
+    )
+
+    private val EXPAND_TASK_CUES = listOf(
+        "展开更多任务", "展开全部任务", "展开更多", "展开全部"
+    )
+    private val COLLAPSE_TASK_CUES = listOf(
+        "收起更多任务", "收起全部任务", "收起更多", "收起全部"
     )
 
     private val AD_REWARD_BANNER_CUES = listOf(

@@ -18,7 +18,9 @@ data class ScreenElement(
     val text: String,
     val bounds: Bounds,
     val clickable: Boolean = false,
-    val fromOcr: Boolean = false
+    val fromOcr: Boolean = false,
+    /** 来自 AccessibilityService 节点树；优先级高于 OCR / uiautomator dump。 */
+    val fromAccessibility: Boolean = false
 )
 
 enum class TaskMode(val label: String) {

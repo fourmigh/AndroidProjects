@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import org.caojun.ai.ocr.api.OcrEngine
+import org.caojun.kuaishoucheckin.accessibility.KuaishouAccessibilityService
+import org.caojun.kuaishoucheckin.automation.AppConfig
 import org.caojun.kuaishoucheckin.logic.Bounds
 import org.caojun.kuaishoucheckin.logic.CountdownParser
 import org.caojun.kuaishoucheckin.logic.Rules
@@ -14,6 +16,7 @@ data class ScreenScan(
     val elements: List<ScreenElement>,
     val uiCount: Int,
     val ocrCount: Int,
+    val accessibilityCount: Int = 0,
     val ocrError: String?,
     val screenWidth: Int,
     val screenHeight: Int
@@ -84,7 +87,10 @@ class ScreenScanner(
             uiElements = runCatching { collectUiTree() }.getOrDefault(emptyList())
         }
 
-        val merged = dedupe(uiElements + ocrElements)
+        // 无障碍节点树只在任务页/方式选择弹窗等可识别的任务界面启用，
+        // 广告、视频信息流仍走 OCR，避免信息流页面的大量节点干扰倒计时/页面判断。
+        val accessibilityElements = collectAccessibility(width, height)
+        val merged = dedupe(accessibilityElements + uiElements + ocrElements)
             .sortedWith(compareBy({ it.bounds.top }, { it.bounds.left }))
             .take(MAX_ITEMS)
 
@@ -92,10 +98,48 @@ class ScreenScanner(
             elements = merged,
             uiCount = uiElements.size,
             ocrCount = ocrElements.size,
+            accessibilityCount = accessibilityElements.size,
             ocrError = ocrError,
             screenWidth = width,
             screenHeight = height
         )
+    }
+
+    private fun collectAccessibility(width: Int, height: Int): List<ScreenElement> {
+        if (!KuaishouAccessibilityService.isConnected()) return emptyList()
+        val snapshot = runCatching { KuaishouAccessibilityService.capture() }.getOrNull()
+            ?: return emptyList()
+        if (snapshot.packageName != AppConfig.TARGET_PACKAGE) return emptyList()
+
+        val visibleLabelled = snapshot.labelledNodes.filter { it.visible }
+        val looksLikeTaskUi = visibleLabelled.any { node ->
+            val text = Rules.normalize(node.label)
+            TASK_UI_CUES.any { text.contains(it) }
+        }
+        if (!looksLikeTaskUi) return emptyList()
+
+        return visibleLabelled.mapNotNull { node ->
+            if (node.packageName == ownPackage) return@mapNotNull null
+            val label = node.label.replace('\n', ' ').trim()
+            if (label.isEmpty() || label.length > MAX_TEXT_LENGTH) return@mapNotNull null
+            val b = node.bounds
+            if (b.width() <= 0 || b.height() <= 0) return@mapNotNull null
+            val bounds = Bounds(b.left, b.top, b.right, b.bottom)
+            if (width > 0 && height > 0) {
+                if (bounds.right <= 0 || bounds.left >= width ||
+                    bounds.bottom <= 0 || bounds.top >= height
+                ) {
+                    return@mapNotNull null
+                }
+            }
+            ScreenElement(
+                text = label,
+                bounds = bounds,
+                clickable = node.clickable,
+                fromOcr = false,
+                fromAccessibility = true
+            )
+        }
     }
 
     private suspend fun collectUiTree(): List<ScreenElement> {
@@ -207,5 +251,12 @@ class ScreenScanner(
     companion object {
         const val MAX_ITEMS = 240
         private const val MAX_TEXT_LENGTH = 80
+
+        private val TASK_UI_CUES = listOf(
+            "今日打卡任务", "打卡任务", "连续打卡", "白拿好礼",
+            "展开更多任务", "收起更多任务",
+            "可任选一方式", "跳过今日任务", "今日视频任务", "今日广告任务",
+            "去看视频", "去看广告", "去完成", "观看热门内容"
+        )
     }
 }

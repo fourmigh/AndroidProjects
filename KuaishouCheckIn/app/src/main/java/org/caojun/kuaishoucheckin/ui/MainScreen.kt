@@ -3,6 +3,7 @@ package org.caojun.kuaishoucheckin.ui
 import android.Manifest
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
@@ -57,8 +58,10 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.delay
 import org.caojun.ai.ocr.api.OcrProviderInfo
 import org.caojun.floatingbutton.FloatingButtonController
+import org.caojun.kuaishoucheckin.accessibility.KuaishouAccessibilityService
 import org.caojun.kuaishoucheckin.automation.AppConfig
 import org.caojun.kuaishoucheckin.automation.ResultNotice
 import org.caojun.kuaishoucheckin.automation.RunLog
@@ -133,7 +136,17 @@ fun MainScreen() {
         mutableStateOf(isPackageInstalled(context, AppConfig.TARGET_PACKAGE))
     }
     var ocrInstalled by remember { mutableStateOf(OcrProviderInfo.isInstalled(context)) }
+    var accessibilityConnected by remember {
+        mutableStateOf(KuaishouAccessibilityService.isConnected())
+    }
     var active by remember { mutableStateOf(CheckInStarter.isActive(context)) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            accessibilityConnected = KuaishouAccessibilityService.isConnected()
+            delay(500)
+        }
+    }
     var log by remember { mutableStateOf(RunLogStore.load(context)) }
     var launchShizukuAfterOverlay by remember { mutableStateOf(false) }
     val notice by ResultNotice.message.collectAsState()
@@ -218,6 +231,7 @@ fun MainScreen() {
                     notificationGranted = notificationGranted,
                     ocrInstalled = ocrInstalled,
                     targetInstalled = targetInstalled,
+                    accessibilityConnected = accessibilityConnected,
                     onStartShizuku = {
                         when (ShizukuReturn.launchShizuku()) {
                             ShizukuLaunchResult.NEEDS_OVERLAY_PERMISSION -> {
@@ -244,7 +258,12 @@ fun MainScreen() {
                             notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         }
                     },
-                    onOpenOcr = { OcrProviderInfo.openSettings(context) }
+                    onOpenOcr = { OcrProviderInfo.openSettings(context) },
+                    onOpenAccessibility = {
+                        runCatching {
+                            context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                        }
+                    }
                 )
 
                 Card(
@@ -397,11 +416,13 @@ private fun StatusCard(
     notificationGranted: Boolean,
     ocrInstalled: Boolean,
     targetInstalled: Boolean,
+    accessibilityConnected: Boolean,
     onStartShizuku: () -> Unit,
     onRequestShizukuPermission: () -> Unit,
     onGrantOverlay: () -> Unit,
     onGrantNotification: () -> Unit,
-    onOpenOcr: () -> Unit
+    onOpenOcr: () -> Unit,
+    onOpenAccessibility: () -> Unit
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -462,6 +483,20 @@ private fun StatusCard(
                 status = if (notificationGranted) "已授权" else "未授权（可选）",
                 action = if (notificationGranted) null else "授权",
                 onAction = onGrantNotification
+            )
+
+            RowDivider()
+            StatusRow(
+                title = "无障碍界面读取（可选）",
+                description = if (accessibilityConnected) {
+                    "已开启：任务页的标题、进度、按钮优先从无障碍节点读取，更准确；广告与倒计时仍用 OCR 兜底。"
+                } else {
+                    "未开启：继续使用 OCR。开启后任务页文字和“5/5”这类进度直接读节点，更准更快；不开启不影响使用。"
+                },
+                ok = accessibilityConnected,
+                status = if (accessibilityConnected) "已开启" else "未开启（使用 OCR）",
+                action = if (accessibilityConnected) null else "去开启",
+                onAction = onOpenAccessibility
             )
 
             RowDivider()
@@ -679,7 +714,7 @@ private fun GuideCard() {
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = "1. 启动 Shizuku，授予悬浮窗权限，并确认已安装 OnDeviceOcr。\n" +
+                text = "1. 启动 Shizuku，授予悬浮窗权限，并确认已安装 OnDeviceOcr；可选在系统无障碍设置里开启“快手打卡助手界面读取”，任务页文字会更准确。\n" +
                     "2. 先开启演练模式，手动进入活动页后点“开始演练扫描”，看最近记录里的任务识别是否正确。\n" +
                     "3. 关闭演练后开始自动打卡：应用会等待活动页出现，再逐个完成免费视频、广告、热门内容和每日签到任务。\n" +
                     "4. 视频倒计时停住会自动上滑下一个视频；广告跳直播间会退出后重试；点悬浮“停”可随时停止。\n" +

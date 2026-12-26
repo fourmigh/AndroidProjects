@@ -63,6 +63,16 @@ class ControlsTest {
     }
 
     @Test
+    fun expandsOnlyWhenTaskListIsCollapsed() {
+        val expand = el("展开更多任务 ↓", 1700)
+        val collapse = el("收起更多任务 ↑", 2050)
+
+        assertEquals("展开更多任务 ↓", Controls.findExpandTasks(listOf(expand))?.text)
+        assertNull(Controls.findExpandTasks(listOf(collapse)))
+        assertNull(Controls.findExpandTasks(listOf(collapse, expand)))
+    }
+
+    @Test
     fun detectsRewardSuccessBannerOnAdEndPage() {
         val elements = listOf(
             el("已成功领取奖励 ×", 300).copy(bounds = Bounds(50, 160, 540, 230)),

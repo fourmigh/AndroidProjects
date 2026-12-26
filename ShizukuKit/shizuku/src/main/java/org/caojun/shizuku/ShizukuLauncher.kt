@@ -1,11 +1,11 @@
 package org.caojun.shizuku
 
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.util.Log
+import android.net.Uri
+import android.provider.Settings
 
-/** shell 桥的四种状态。 */
+/** Shizuku 的四种状态。 */
 enum class ShizukuState {
     NOT_INSTALLED,
     NOT_RUNNING,
@@ -14,22 +14,19 @@ enum class ShizukuState {
 }
 
 /**
- * 状态与启动入口。
+ * Shizuku 的通用入口：状态查询、打开应用、下载页、权限请求。
  *
- * 类名、枚举和 [ShizukuLaunchResult] 语义保持不变，现有宿主无需修改；
- * 启动动作改为打开 [ShizukuSetupActivity]，在本 App 内通过无线调试启动 shell 桥。
+ * 宿主不需要再自己拼 `getLaunchIntentForPackage` 和下载页 Intent。
  */
 object ShizukuLauncher {
 
-    private const val TAG = "ShellBridge"
-
-    /** 保留常量以兼容仍引用它的宿主。 */
     const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
     const val DOWNLOAD_URL = "https://shizuku.rikka.app/download/"
 
     fun state(context: Context): ShizukuState {
         val gateway = RikkaShizukuGateway(context)
         return when {
+            !gateway.isInstalled() -> ShizukuState.NOT_INSTALLED
             !gateway.isRunning() -> ShizukuState.NOT_RUNNING
             !gateway.isPermissionGranted() -> ShizukuState.PERMISSION_DENIED
             else -> ShizukuState.READY
@@ -40,26 +37,26 @@ object ShizukuLauncher {
         RikkaShizukuGateway(context).requestPermission(code)
     }
 
-    /**
-     * 打开自研的启动界面。
-     *
-     * 返回 true 表示界面已打开（或已经就绪），调用方可以进入“等待 binder 到达”的流程。
-     */
+    /** 打开 Shizuku 主界面；没有启动入口时退到应用详情页。 */
     fun openApp(context: Context): Boolean {
-        if (ShellBridgeStarter.isReady()) return true
-        return try {
-            val intent = Intent(context, ShizukuSetupActivity::class.java)
-            if (context !is Activity) {
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(intent)
-            true
-        } catch (error: Exception) {
-            Log.w(TAG, "cannot open ShizukuSetupActivity", error)
-            false
+        val app = context.applicationContext
+        val launch = runCatching {
+            app.packageManager.getLaunchIntentForPackage(SHIZUKU_PACKAGE)
+        }.getOrNull()
+        if (launch != null) {
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (runCatching { app.startActivity(launch) }.isSuccess) return true
         }
+        val details = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:$SHIZUKU_PACKAGE")
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return runCatching { app.startActivity(details) }.isSuccess
     }
 
-    /** 自研实现不依赖外部 App，没有可跳转的下载页。 */
-    fun openDownloadPage(context: Context): Boolean = false
+    fun openDownloadPage(context: Context): Boolean {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(DOWNLOAD_URL))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return runCatching { context.startActivity(intent) }.isSuccess
+    }
 }

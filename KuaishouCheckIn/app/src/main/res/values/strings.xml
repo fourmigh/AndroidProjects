@@ -5,4 +5,6 @@
     <string name="shizuku_return_channel_desc">Shizuku 启动后返回应用</string>
     <string name="shizuku_returned_title">Shizuku 已启动</string>
     <string name="shizuku_returned_message">点击返回快手打卡助手</string>
+    <string name="accessibility_service_label">快手打卡助手界面读取</string>
+    <string name="accessibility_service_desc">用于读取快手任务页的界面文字（探测模式；仅在主动探测时读取当前窗口，不记录其他应用内容）。</string>
 </resources>

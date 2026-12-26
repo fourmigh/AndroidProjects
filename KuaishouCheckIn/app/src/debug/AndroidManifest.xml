@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- 仅 debug 构建：用于 adb 触发只读无障碍节点探测。 -->
+        <receiver
+            android:name=".debug.ProbeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="org.caojun.kuaishoucheckin.action.PROBE" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

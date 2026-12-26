@@ -1,12 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- 无线调试发现（NsdManager）与 ADB over TLS 都需要网络权限，普通权限会自动授予。 -->
-    <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
-
     <queries>
+        <package android:name="moe.shizuku.privileged.api" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="https" />
@@ -14,28 +10,13 @@
     </queries>
 
     <application>
-        <!--
-          自研 shell 桥：shell 进程通过 ContentResolver.call 把 IBinder 推给宿主。
-          exported=true 才能被 shell 访问；call() 内部会校验调用方 UID 必须是 shell/root。
-        -->
         <provider
-            android:name="org.caojun.shizuku.ShellBridgeProvider"
+            android:name="rikka.shizuku.ShizukuProvider"
             android:authorities="${applicationId}.shizuku"
             android:multiprocess="false"
             android:enabled="true"
-            android:exported="true" />
-
-        <!--
-          自研的“启动 Shizuku”界面：无线调试 + 配对码 + 启动进度。
-          只用系统主题和系统 View，宿主无需引入额外依赖。
-        -->
-        <activity
-            android:name="org.caojun.shizuku.ShizukuSetupActivity"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:label="启动 Shizuku"
-            android:launchMode="singleTop"
-            android:theme="@android:style/Theme.DeviceDefault.Light.Dialog" />
+            android:exported="true"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
     </application>
 
 </manifest>

@@ -40,7 +40,9 @@ object Rules {
 
     val ACTION_LABELS = setOf(
         "去完成", "立即完成", "去观看", "去看看", "立即观看", "去打卡", "立即打卡",
-        "去参与", "立即参与", "去浏览", "去体验", "去查看", "立即查看", "去签到"
+        "去参与", "立即参与", "去浏览", "去体验", "去查看", "立即查看", "去签到",
+        // 下载/安装类任务只用于识别并记录“跳过”，不会真正执行（标题含“下载/安装”会被黑名单拦截）。
+        "去下载", "去安装"
     )
 
     private val ACTION_LABELS_BY_LENGTH = ACTION_LABELS.sortedByDescending { it.length }

@@ -1,6 +1,2 @@
-# 自研 shell 桥：服务端由 app_process 反射启动，必须保留。
--keep class org.caojun.shizuku.server.ShellBridgeServer { *; }
--keep class org.caojun.shizuku.server.ShellBridgeService { *; }
--keep class org.caojun.shizuku.IShellBridge$Stub { *; }
--keep interface org.caojun.shizuku.IShellBridge { *; }
--keep class org.caojun.shizuku.ShellBridgeProvider { *; }
+# 通用 Shizuku 提权层无需额外保留规则。
+# 使用方的 UserService 实现应自行添加 keep 规则。
