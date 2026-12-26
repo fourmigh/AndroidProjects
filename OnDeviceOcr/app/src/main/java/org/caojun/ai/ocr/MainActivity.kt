@@ -9,9 +9,11 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.lifecycleScope
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -39,28 +41,95 @@ import org.caojun.ai.ocr.api.OcrApi
 import org.caojun.ai.ocr.api.OcrLine
 import java.io.File
 import java.io.FileOutputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
 
     private var service: IOcrService? = null
     private var connected by mutableStateOf(false)
+    private var loading by mutableStateOf(false)
     private var ready by mutableStateOf(false)
     private var status by mutableStateOf("未连接")
     private var result by mutableStateOf("")
+    private var loadJob: Job? = null
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
-            service = binder?.let { IOcrService.Stub.asInterface(it) }
-            connected = service != null
-            ready = runCatching { service?.isReady() == true }.getOrDefault(false)
-            status = if (ready) "模型已加载" else "服务已连接，模型未加载"
+            val current = binder?.let { IOcrService.Stub.asInterface(it) }
+            service = current
+            connected = current != null
+            if (current == null) {
+                loading = false
+                ready = false
+                status = "服务已连接，但服务不可用"
+                return
+            }
+            syncAndLoad(current)
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
+            loadJob?.cancel()
+            loadJob = null
+            loading = false
             service = null
             connected = false
             ready = false
             status = "服务已断开"
+        }
+    }
+
+    /**
+     * 查询当前模型状态；未就绪时自动预加载并轮询等待加载完成。
+     * preload() 是异步且没有完成回调的，因此这里用 isReady() 轮询更新界面。
+     */
+    private fun syncAndLoad(current: IOcrService) {
+        loadJob?.cancel()
+        loadJob = lifecycleScope.launch {
+            val alreadyReady = withContext(Dispatchers.IO) {
+                runCatching { current.isReady() }.getOrDefault(false)
+            }
+            if (alreadyReady) {
+                ready = true
+                loading = false
+                status = "模型已加载"
+                return@launch
+            }
+
+            loading = true
+            ready = false
+            status = "正在加载模型..."
+            val preloadResult = withContext(Dispatchers.IO) {
+                runCatching { current.preload() }
+            }
+            if (preloadResult.isFailure) {
+                loading = false
+                status = "模型加载失败：${preloadResult.exceptionOrNull()?.message}"
+                return@launch
+            }
+
+            val deadline = SystemClock.uptimeMillis() + LOAD_TIMEOUT_MS
+            while (isActive && connected && service === current) {
+                delay(200)
+                val nowReady = withContext(Dispatchers.IO) {
+                    runCatching { current.isReady() }.getOrDefault(false)
+                }
+                if (nowReady) {
+                    ready = true
+                    loading = false
+                    status = "模型已加载"
+                    return@launch
+                }
+                if (SystemClock.uptimeMillis() >= deadline) {
+                    loading = false
+                    status = "模型加载超时，请点击预加载模型重试"
+                    return@launch
+                }
+            }
         }
     }
 
@@ -98,21 +167,25 @@ class MainActivity : ComponentActivity() {
                                 Text("API 版本：${OcrApi.API_VERSION}")
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Button(
-                                        enabled = connected,
+                                        enabled = connected && !loading,
                                         onClick = {
-                                            status = "正在加载模型..."
-                                            service?.preload()
-                                            status = "已请求预加载，首次加载需要 1-2 秒"
+                                            service?.let { syncAndLoad(it) }
                                         }
                                     ) {
-                                        Text("预加载模型")
+                                        Text(if (loading) "正在加载模型..." else "预加载模型")
                                     }
                                     OutlinedButton(
                                         enabled = connected,
                                         onClick = {
                                             val current = service ?: return@OutlinedButton
-                                            ready = runCatching { current.isReady() }.getOrDefault(false)
-                                            status = if (ready) "模型已加载" else "模型未加载"
+                                            lifecycleScope.launch {
+                                                val nowReady = withContext(Dispatchers.IO) {
+                                                    runCatching { current.isReady() }
+                                                        .getOrDefault(false)
+                                                }
+                                                ready = nowReady
+                                                status = if (nowReady) "模型已加载" else "模型未加载"
+                                            }
                                         }
                                     ) {
                                         Text("刷新状态")
@@ -161,6 +234,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        loadJob?.cancel()
+        loadJob = null
+        loading = false
         unbindService(connection)
         service = null
         connected = false
@@ -196,6 +272,7 @@ class MainActivity : ComponentActivity() {
                     val lines = OcrLine.listFromJson(resultJson)
                     runOnUiThread {
                         ready = true
+                        loading = false
                         status = "识别完成，共 ${lines.size} 行"
                         result = lines.joinToString("\n") { it.text }
                     }
@@ -218,5 +295,9 @@ class MainActivity : ComponentActivity() {
     private fun closeQuietly(pfd: ParcelFileDescriptor, file: File) {
         runCatching { pfd.close() }
         runCatching { file.delete() }
+    }
+
+    private companion object {
+        const val LOAD_TIMEOUT_MS = 15_000L
     }
 }
