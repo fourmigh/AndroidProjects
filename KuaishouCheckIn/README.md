@@ -12,8 +12,7 @@
 
 1. 安装并打开一次 `OnDeviceOcr`（已安装可跳过）。
 2. 安装本 App：
-   - Windows：工作区根目录执行 `install.bat KuaishouCheckIn`，或 `install.bat KuaishouCheckIn release`。
-   - macOS：工作区根目录执行 `./install.sh KuaishouCheckIn`，或 `./install.sh KuaishouCheckIn release`（脚本会自动使用 Android Studio 自带 JDK 和本机 adb，也支持 `ADB_SERIAL=设备序列号` 指定无线设备）。
+   - 在 OpenCode 的项目会话里直接 `/install`（或 `/install release`）；也可以在工作区根目录执行 `/install KuaishouCheckIn release`（opencode-toolkit 的通用工具，会自动使用 Android Studio 自带 JDK 和本机 adb，支持 `--device 设备序列号` / `ADB_SERIAL` 指定无线设备，macOS / Windows 通用）。
 3. 打开 App，按“运行环境”卡片：
    - 启动 Shizuku（按提示开启无线调试并配对）；
    - 授予悬浮窗权限、通知权限。

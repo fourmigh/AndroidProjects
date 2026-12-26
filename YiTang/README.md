@@ -251,19 +251,19 @@ cd YiTang
 .\gradlew.bat :app:testLiteDebugUnitTest "-Pskip.integration=true"
 ```
 
-用工作区根目录的 `install.bat` 安装（脚本是通用的，认识任意 flavor 名）：
+用 opencode-toolkit 的 `/install` 安装（通用工具，认识任意 flavor 名）：
 
-```bat
-install YiTang full                  :: 构建并安装 full debug，自动启动
-install YiTang lite                  :: 构建并安装 lite debug
-install YiTang lite release          :: lite release 包
-install YiTang lite release clean    :: 先 clean 再构建
+```text
+/install YiTang full                  # 构建并安装 full debug，自动启动
+/install YiTang lite                  # 构建并安装 lite debug
+/install YiTang lite release          # lite release 包
+/install YiTang lite release clean    # 先 clean 再构建
 ```
 
 - 除 `release`、`clean` 两个关键字外，其余参数一律当作 Gradle flavor 名，
-  脚本动态拼 `assemble<Flavor><BuildType>`，不写死 `full` / `lite`；
-- 不传 flavor 且输出目录存在多个 flavor 时，脚本会列出候选并提示指定 flavor，不会误装旧产物；
-- 其它无 flavor 的工程继续 `install <project> [release] [clean]` 不变。
+  工具动态拼 `assemble<Flavor><BuildType>`，不写死 `full` / `lite`；
+- 不传 flavor 且输出目录存在多个 flavor 时，工具会列出候选并提示指定 flavor，不会误装旧产物；
+- 其它无 flavor 的工程继续 `/install <project> [release] [clean]` 不变。
 
 > APK 只带 `arm64-v8a`，x86 模拟器无法运行。
 

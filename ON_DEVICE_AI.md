@@ -33,15 +33,15 @@ OnDeviceXxx/
 三个 provider 必须先安装，客户端才能调用：
 
 ```powershell
-install OnDeviceOcr
-install OnDeviceTranslate
-install OnDeviceLlm
-install ShotOCR
-install AutoOcrTask
+/install OnDeviceOcr
+/install OnDeviceTranslate
+/install OnDeviceLlm
+/install ShotOCR
+/install AutoOcrTask
 ```
 
-`install.bat` 对单 app 模块的工程无需特殊处理，与现有工程用法一致；
-支持 `release` / `clean` 参数。
+`/install`（opencode-toolkit 的通用安装工具）对单 app 模块的工程无需特殊处理，与现有工程用法一致；
+支持 flavor、`release` / `clean` 参数。
 
 ## 签名（重要）
 

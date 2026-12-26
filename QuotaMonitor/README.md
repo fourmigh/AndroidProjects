@@ -131,8 +131,8 @@ app/src/main/
 cd QuotaMonitor
 .\gradlew.bat assembleDebug          # 调试包（~11 MB）
 .\gradlew.bat testDebugUnitTest      # 规则引擎 / 自动识别 / 校验 / 格式化（18 个用例）
-# 或在工作区根目录：
-.\install.bat QuotaMonitor           # 构建 + 安装 + 启动（需连接设备）
+# 或在 OpenCode 的项目会话里：
+/install                             # 构建 + 安装 + 启动（需连接设备，opencode-toolkit）
 ```
 
 签名使用工作区统一的 `keystore/shared.p12`（相对路径 `../keystore/keystore.properties`）。

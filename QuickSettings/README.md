@@ -39,13 +39,13 @@ App 会按「无线调试 Activity → fragment 参数 → 开发者选项 → �
 ```powershell
 cd F:\Github\AndroidProjects\QuickSettings
 .\gradlew.bat :app:assembleDebug
-.\install.bat QuickSettings
+/install QuickSettings
 ```
 
 或在工作区根目录：
 
-```powershell
-.\install.bat QuickSettings
+```text
+/install QuickSettings
 ```
 
 ## 工作区依赖

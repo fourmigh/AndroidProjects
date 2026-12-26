@@ -21,7 +21,7 @@
 - `shizuku` 只负责“状态查询 + 权限申请 + 绑定 UserService”，不碰业务。
 - `shizuku-automation` 只暴露固定动作（dump / screenshot / tap / swipe / back / foreground），
   不接受命令字符串，避免把提权能力放大成通用 shell。
-- 本工程没有 `app` 模块，不参与 `install.bat`，只作为被引用库构建。
+- 本工程没有 `app` 模块，不参与 `/install`，只作为被引用库构建。
 - `waiting-overlay` 是可选模块：只有需要 Android 15+ 自动返回的宿主才引用；
   已有自己悬浮窗的宿主（ShotOCR / AutoOcrTask）实现 `WaitingOverlay` 接口即可，不必引它。
 

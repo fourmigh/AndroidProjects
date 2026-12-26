@@ -68,7 +68,7 @@ OnDeviceTranslateHub/
 客户端通过 `projectDir` 直接引用 `api/`（与仓库现有 `:translate-api` 模式一致）：
 `ShotOCR/settings.gradle.kts` 里 `include(":translate-provider-api")` 指向本工程 `api/`。
 
-- 单 app 模块 → `install.bat` / `install OnDeviceTranslateHub` **零改动**
+- 单 app 模块 → `/install OnDeviceTranslateHub`（opencode-toolkit）**零改动**
 - 签名沿用 `keystore/shared.p12`（`../keystore/keystore.properties`）
 - `minSdk 26 / targetSdk 36 / compileSdk 37`，只保留 `arm64-v8a`
 
@@ -605,7 +605,7 @@ Intent().setClassName("org.caojun.ai.translate.hub", "org.caojun.ai.translate.hu
 
 - `ON_DEVICE_AI.md`：未来需要补一行 Hub（provider 表）+ 说明「两个翻译 provider 并存」
 - `README.md`：目录总览加 `OnDeviceTranslateHub/`
-- `install.bat` / `download-models.bat`：**零改动**（单 app 模块、模型由 App 内下载）
+- `/install`（opencode-toolkit）/ `download-models.bat`：**零改动**（单 app 模块、模型由 App 内下载）
 - `OnDeviceTranslate/`：**本轮完全不改**
 
 ---
@@ -638,7 +638,7 @@ cd OnDeviceTranslateHub
 | `:app:assembleDebug` / `assembleRelease` | ✅ release 19.4 MB |
 | `ShotOCR :translate-ui:assembleDebug` | ✅ |
 | `ShotOCR :app:assembleDebug` | ✅（374 tasks） |
-| `install.bat OnDeviceTranslateHub` | ⚠️ 未执行（无设备） |
+| `/install OnDeviceTranslateHub` | ⚠️ 未执行（无设备） |
 | 真机安装与推理 | ❌ 当前无 adb 设备，未验证 |
 
 ## 17. 已知限制
@@ -646,7 +646,7 @@ cd OnDeviceTranslateHub
 1. **未在真机跑过推理**：JNI 与 CMake 只验证到「编译通过」。首次上机需要关注的顺序是
    `PLaMo 0.8B → 模型加载 → 一条中译英 → 内存/耗时`。
 2. **debug 包 37.3 MB**：debug 变体不 strip 符号（`libhubllama.so` 72 MB）。日常安装建议用
-   `install OnDeviceTranslateHub release`。
+   `/install OnDeviceTranslateHub release`。
 3. **Index-Translate 只列了核心 22 语种**：150 语种的完整清单需要从技术报告附录导入，否则
    capability 会低估它的覆盖范围（不影响正确性，只是路由少了一个候选）。
 4. **PLaMo 的 prompt 用的是通用指令**：官方推荐的 `{"target_lang": ...}` 需要 Jinja 渲染，

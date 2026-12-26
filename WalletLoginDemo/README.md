@@ -88,7 +88,7 @@ start-backend.bat WalletLoginDemo
 ```
 
 脚本会自动进入 `WalletLoginDemo\backend`、按需安装依赖、提示缺失的 `.env` / `service-account.json`，
-并打印本机 IPv4（与 `install.bat` 自动写入的地址一致，可用来核对）。
+并打印本机 IPv4（与 `/install` 自动写入的地址一致，可用来核对）。
 
 首次运行若缺少防火墙规则，脚本会请求管理员权限（UAC）自动放行后端端口，之后启动会静默跳过。
 端口默认取 `.env` 的 `PORT`（否则 3000），也可显式指定：
@@ -134,11 +134,11 @@ curl -X POST http://localhost:3000/api/nfc/unbind -H "Content-Type: application/
 
 Windows 快捷方式（在仓库根目录 `AndroidProjects\` 下执行，自动编译并安装到已连接设备）：
 
-```bat
-install.bat WalletLoginDemo
+```text
+/install WalletLoginDemo
 ```
 
-`install.bat` 会调用 `android\hooks\pre-build.bat`，自动探测本机 IPv4 并把后端地址写入 `android\local.properties`：
+`/install` 会调用 `android\hooks\pre-build.bat`（macOS 上为 `android/hooks/pre-build.sh`，若存在），自动探测本机 IPv4 并把后端地址写入 `android\local.properties`：
 
 ```properties
 backend.url=http://<本机IP>:3000
@@ -146,10 +146,10 @@ nfc.reader.token=dev-reader-token
 ```
 
 该值在打包时注入 `BuildConfig.BASE_URL` / `BuildConfig.NFC_READER_TOKEN`，源码中不含任何硬编码 IP；
-换 IP 只需重新执行一次 `install.bat`。
+换 IP 只需重新执行一次 `/install`。
 
 端口与读卡器口令取自 `backend\.env` 的 `PORT` / `NFC_READER_TOKEN`（与 `start-backend.bat` 口径一致，
-缺省 `3000` / `dev-reader-token`），所以**改端口只需改 `.env`**，无需给 `install.bat` 传参：
+缺省 `3000` / `dev-reader-token`），所以**改端口只需改 `.env`**，无需给 `/install` 传参：
 
 ```properties
 # backend\.env
@@ -157,7 +157,7 @@ PORT=8080
 NFC_READER_TOKEN=dev-reader-token
 ```
 
-再跑一次 `install.bat WalletLoginDemo`，hook 就会把新端口写进 `local.properties`。
+再跑一次 `/install WalletLoginDemo`，hook 就会把新端口写进 `local.properties`。
 
 或手动：
 

@@ -40,8 +40,8 @@ tools/         fetch-llama.ps1 / gen-catalog.py / probe-langs.py
 .\gradlew.bat :app:assembleDebug      # 37 MB（未 strip）
 .\gradlew.bat :app:assembleRelease    # 19.4 MB
 
-# 4. 安装（根目录脚本，零改动）
-.\install.bat OnDeviceTranslateHub release
+# 4. 安装（opencode-toolkit 的 /install，零改动）
+/install OnDeviceTranslateHub release
 ```
 
 需要 NDK `27.0.12077973` 与 CMake `3.31.1`，只编 `arm64-v8a`。

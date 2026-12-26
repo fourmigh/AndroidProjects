@@ -58,8 +58,6 @@ OnDeviceOcr / OnDeviceTranslate / OnDeviceLlm（provider，模型与推理，独
 | `QuickSettings/` | 独立 App | 快捷设置：无线调试一键开关（Shizuku 一次性授权 `WRITE_SECURE_SETTINGS`，之后不依赖 Shizuku）、mDNS 显示 `adb connect` 端口与配对命令、30+ 常用设置项搜索直达 + 系统搜索兜底；详见其 [README.md](QuickSettings/README.md) |
 | `YiTang/` | 独立 App + 网页版 | 一趟：同城混合出行规划（地铁/公交 + 首末段骑行；高德开放平台 API 实算，生成多套方案并按总时长升序全量展示；Android 分 `full`/`lite` 两个 flavor，lite 用静态地图底图 + Canvas 叠加；另有免安装单文件网页版 [web/index.html](YiTang/web/index.html)，首次打开填自己的高德 Web 服务 Key）；详见其 [README.md](YiTang/README.md) |
 | `keystore/` | 签名资产 | `shared.p12` + `keystore.properties`，各 App 共用同一证书（便于 debug / release 互相覆盖升级）；已 gitignore，不要提交 |
-| `install.bat` | 脚本 | 对工作区里的工程执行 gradle 安装到设备，支持 `release` / `clean` 参数 |
-| `install.sh` | 脚本 | `install.bat` 的 macOS 对应版本：自动定位 Android Studio JDK、Android SDK 与 adb，支持无线设备选择、`ADB_SERIAL`、`release` / `clean` 参数 |
 | `download-models.bat` | 脚本 | `download-models <工程名>`：按工程内 `.url` 文件下载模型到对应位置，已存在则跳过，支持断点续传；`HF_MIRROR` 可指定 HuggingFace 镜像 |
 | `download-models.sh` | 脚本 | `download-models.bat` 的 macOS 对应版本：同样扫描 `.url` 文件（排除 `build` 目录）、跳过已有文件、断点续传；`HF_MIRROR=https://hf-mirror.com` 可走国内镜像 |
 | `start-backend.bat` | 脚本 | `start-backend <工程名> [port:xxx]`：启动工程内的后端服务（现在用于 WalletLoginDemo） |
@@ -125,18 +123,29 @@ project(":widgets-segmented-widgettheme").projectDir = file("../ComposeWidgets/s
 
 2. **按顺序安装**（三个 provider 必须先装，client 才能绑定）：
 
+   安装 [opencode-toolkit](https://github.com/fourmigh/opencode-toolkit) 后，在 OpenCode 里用 `/install`：
+
+   ```text
+   /install OnDeviceOcr
+   /install OnDeviceTranslate
+   /install OnDeviceTranslateHub release
+   /install OnDeviceLlm
+   /install ShotOCR
+   /install AutoOcrTask
+   /install HowManyHanzi
+   /install QuotaMonitor
+   /install WebFilm
+   /install QuickSettings
+   /install YiTang
+   ```
+
+   在某个项目的 OpenCode 会话里可以直接写 `/install`（或 `/install release` / `/install lite release clean`），不用写项目名。脚本会自动定位 Android Studio JDK、Android SDK 和 adb，支持 flavor、`release` / `clean`、无线设备 mDNS 重连、多设备选择（`--device <序列号>` 或 `ADB_SERIAL`），macOS / Windows 通用。终端也可以直接运行：
+
    ```powershell
-   .\install.bat OnDeviceOcr
-   .\install.bat OnDeviceTranslate
-   .\install.bat OnDeviceTranslateHub release
-   .\install.bat OnDeviceLlm
-   .\install.bat ShotOCR
-   .\install.bat AutoOcrTask
-   .\install.bat HowManyHanzi
-   .\install.bat QuotaMonitor
-   .\install.bat WebFilm
-   .\install.bat QuickSettings
-   .\install.bat YiTang
+   # macOS
+   python3 ~/.config/opencode/tools/install.py OnDeviceOcr release
+   # Windows
+   python "%USERPROFILE%\.config\opencode\tools\install.py" OnDeviceOcr release
    ```
 
 3. **独立构建**（每个工程是独立 Gradle 构建）：
@@ -183,6 +192,20 @@ python3 ~/.config/opencode/tools/ship.py --dry-run -m "提交信息"
 ```
 
 说明见 `opencode-toolkit` 仓库的 README；提交信息请沿用本仓库习惯（中文概括功能点，必要时括注「待真机验证」）。
+
+## 一键构建安装（`/install`）
+
+开发完想在真机上运行，在 OpenCode 的项目会话里输入：
+
+```text
+/install                 # 当前项目 debug 构建 + 安装 + 启动
+/install release         # release 构建
+/install lite            # 指定 flavor（如 YiTang）
+/install release clean   # 先 clean 再 release
+/install --dry-run       # 只预览将执行的 Gradle / adb 步骤
+```
+
+构建安装引擎来自 [opencode-toolkit](https://github.com/fourmigh/opencode-toolkit) 的 `tools/install.py`（通用规则与选项见其 README）：项目里 `hooks/pre-build.sh`（Windows 为 `hooks/pre-build.bat`）会在构建前自动执行；构建完成后会复查设备在线并启动应用，`--no-launch` 可跳过启动。旧的 `install.sh` / `install.bat` 已删除，统一使用该工具。
 
 ## 给 AI 助手的提示
 

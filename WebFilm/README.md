@@ -124,9 +124,9 @@ Android 13+ 首次下载时请求通知权限。界面文案都在各模块的 `
 ## 构建与安装
 
 ```powershell
-# 在仓库根目录
-.\install.bat WebFilm            # debug
-.\install.bat WebFilm release    # release
+# 在 OpenCode 的项目会话里
+/install                         # debug
+/install release                 # release
 ```
 
 或单独构建：
