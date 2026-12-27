@@ -6,10 +6,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,9 +19,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -37,6 +43,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.caojun.webfilm.R
 import org.caojun.webfilm.data.SettingsStore
@@ -59,6 +67,7 @@ import org.caojun.webfilm.web.BrowserController
 import org.caojun.player.DefaultPlayerSetting
 import org.caojun.player.Media3SettingsScreen
 import org.caojun.player.PlayerAccentSetting
+import org.caojun.player.PlayerDownloadSetting
 import org.caojun.player.PlayerDownloads
 import org.caojun.player.PlayerVideoCache
 import org.caojun.player.history.HistoryEntry
@@ -82,6 +91,7 @@ fun MineScreen(
     onOpenEpisode: (HistoryEntry, String) -> Unit,
     onOpenPath: (String) -> Unit,
     onOpenWeb: () -> Unit,
+    topPadding: Dp = 0.dp,
 ) {
     var section by remember { mutableStateOf(0) }
     var showMedia3Settings by remember { mutableStateOf(false) }
@@ -99,31 +109,21 @@ fun MineScreen(
                 }
             }
         }.distinct()
-        Media3SettingsScreen(
-            onBack = { showMedia3Settings = false },
-            onlinePreviewUrls = previewOnlineUrls,
-            referer = controller.settings.baseUrl,
-        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = topPadding),
+        ) {
+            Media3SettingsScreen(
+                onBack = { showMedia3Settings = false },
+                onlinePreviewUrls = previewOnlineUrls,
+                referer = controller.settings.baseUrl,
+            )
+        }
         return
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        SegmentedControl(
-            options = listOf(0, 1, 2, 3),
-            selected = section,
-            onSelected = { section = it },
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            label = {
-                Text(
-                    when (it) {
-                        0 -> "观看历史"
-                        1 -> "栏目"
-                        2 -> "流量"
-                        else -> "设置"
-                    }
-                )
-            },
-        )
+    val content: @Composable () -> Unit = {
         when (section) {
             0 -> HistoryPanel(
                 entries = controller.history,
@@ -218,6 +218,85 @@ fun MineScreen(
             )
         }
     }
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(top = topPadding),
+    ) {
+        if (maxWidth >= 600.dp) {
+            Row(modifier = Modifier.fillMaxSize()) {
+                Column(
+                    modifier = Modifier
+                        .width(104.dp)
+                        .fillMaxHeight()
+                        .background(MaterialTheme.colorScheme.surface)
+                        .padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    listOf(
+                        0 to "观看历史",
+                        1 to "栏目",
+                        2 to "流量",
+                        3 to "设置",
+                    ).forEach { (index, label) ->
+                        val selected = section == index
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (selected) {
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                                    } else {
+                                        Color.Transparent
+                                    }
+                                )
+                                .clickable { section = index }
+                                .padding(horizontal = 10.dp, vertical = 14.dp),
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                            )
+                        }
+                    }
+                }
+                VerticalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                ) {
+                    content()
+                }
+            }
+        } else {
+            Column(modifier = Modifier.fillMaxSize()) {
+                SegmentedControl(
+                    options = listOf(0, 1, 2, 3),
+                    selected = section,
+                    onSelected = { section = it },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    label = {
+                        Text(
+                            when (it) {
+                                0 -> "观看历史"
+                                1 -> "栏目"
+                                2 -> "流量"
+                                else -> "设置"
+                            }
+                        )
+                    },
+                )
+                content()
+            }
+        }
+    }
 }
 
 @Composable
@@ -238,11 +317,9 @@ private fun NavPanel(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    val header: @Composable (Modifier) -> Unit = { headerModifier ->
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
+            modifier = headerModifier.padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Row(
@@ -278,10 +355,12 @@ private fun NavPanel(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+    }
+
+    val list: @Composable (Modifier) -> Unit = { listModifier ->
         LazyColumn(
             state = lazyListState,
-            modifier = Modifier.weight(1f),
+            modifier = listModifier,
         ) {
             items(ordered, key = { it.path }) { item ->
                 val checked = controller.navSelected.contains(item.path)
@@ -339,6 +418,34 @@ private fun NavPanel(
             }
         }
     }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        if (maxWidth >= 480.dp) {
+            Row(modifier = Modifier.fillMaxSize()) {
+                header(
+                    Modifier
+                        .width(220.dp)
+                        .fillMaxHeight()
+                )
+                VerticalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                list(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                )
+            }
+        } else {
+            Column(modifier = Modifier.fillMaxSize()) {
+                header(Modifier.fillMaxWidth())
+                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                list(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -362,12 +469,16 @@ private fun SettingsPanel(
         videoCacheSize = PlayerVideoCache.size()
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        item {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val wide = maxWidth >= 480.dp
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(if (wide) 2 else 1),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(if (wide) 12.dp else 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (wide) 10.dp else 0.dp),
+            verticalArrangement = Arrangement.spacedBy(if (wide) 10.dp else 16.dp),
+        ) {
+        item(span = { GridItemSpan(if (wide) maxLineSpan else 1) }) {
             Card(
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surface,
@@ -422,6 +533,10 @@ private fun SettingsPanel(
         }
 
         item {
+            PlayerDownloadSetting()
+        }
+
+        item(span = { GridItemSpan(if (wide) maxLineSpan else 1) }) {
             HistorySyncCard(controller.historySync)
         }
 
@@ -524,7 +639,7 @@ private fun SettingsPanel(
             }
         }
 
-        item {
+        item(span = { GridItemSpan(if (wide) maxLineSpan else 1) }) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("关于", style = MaterialTheme.typography.titleMedium)
                 Text(
@@ -537,6 +652,7 @@ private fun SettingsPanel(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        }
         }
     }
 

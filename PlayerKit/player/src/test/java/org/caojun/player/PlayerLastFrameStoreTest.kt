@@ -1,9 +1,7 @@
 package org.caojun.player
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlayerLastFrameStoreTest {
@@ -45,13 +43,5 @@ class PlayerLastFrameStoreTest {
     @Test
     fun invalidJsonReturnsNull() {
         assertNull(PlayerLastFrameStore.decodeSnapshot("not json"))
-    }
-
-    @Test
-    fun orientationMismatchDetectsLandscapeImageOnPortraitScreen() {
-        assertTrue(PlayerLastFrameStore.isOrientationMismatch(1920, 1080, 1080, 2400))
-        assertFalse(PlayerLastFrameStore.isOrientationMismatch(1080, 1920, 1080, 2400))
-        assertFalse(PlayerLastFrameStore.isOrientationMismatch(1920, 1080, 2400, 1080))
-        assertFalse(PlayerLastFrameStore.isOrientationMismatch(0, 1080, 1080, 2400))
     }
 }

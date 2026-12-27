@@ -17,9 +17,11 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -179,13 +181,7 @@ fun TrafficPanel(modifier: Modifier = Modifier) {
         loading = false
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
+    val summaryContent: @Composable () -> Unit = {
         SummaryCard(
             networkLabel = networkLabel,
             totals = totals,
@@ -195,7 +191,8 @@ fun TrafficPanel(modifier: Modifier = Modifier) {
                 refreshKey++
             },
         )
-
+    }
+    val detailContent: @Composable () -> Unit = {
         if (!hasAccess) {
             PermissionCard(
                 onGrant = { openUsageAccessSettings(context) },
@@ -250,6 +247,47 @@ fun TrafficPanel(modifier: Modifier = Modifier) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        if (maxWidth >= 480.dp) {
+            val leftWidth = (maxWidth * 0.36f).coerceIn(220.dp, 300.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .width(leftWidth)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    summaryContent()
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    detailContent()
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                summaryContent()
+                detailContent()
+            }
         }
     }
 }

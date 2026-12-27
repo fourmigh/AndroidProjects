@@ -173,21 +173,6 @@ class PlayerLastFrameStore(context: Context) {
             )
         }.getOrNull()
 
-        /** 截图方向与容器方向不一致（例如横屏视频截图配竖屏搜索页）。 */
-        fun isOrientationMismatch(
-            imageWidth: Int,
-            imageHeight: Int,
-            containerWidth: Int,
-            containerHeight: Int,
-        ): Boolean {
-            if (imageWidth <= 0 || imageHeight <= 0 ||
-                containerWidth <= 0 || containerHeight <= 0
-            ) {
-                return false
-            }
-            return (imageWidth > imageHeight) != (containerWidth > containerHeight)
-        }
-
         /** 截图平均亮度 0~1。 */
         fun averageLuminance(bitmap: Bitmap): Double {
             if (bitmap.width <= 0 || bitmap.height <= 0) return 0.0

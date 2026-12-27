@@ -2,6 +2,7 @@ package org.caojun.webfilm.ui
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.Build
 import android.view.View
 import androidx.activity.compose.BackHandler
@@ -12,12 +13,12 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Arrangement
@@ -26,21 +27,24 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -73,8 +77,9 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
@@ -93,8 +98,6 @@ import org.caojun.webfilm.model.VideoLine
 import org.caojun.webfilm.web.BrowserController
 import org.caojun.player.PlaybackMethodDialog
 import org.caojun.player.PlayerDownloads
-import org.caojun.player.PlayerLastFrameStore
-import org.caojun.player.PlayerType
 import org.caojun.player.history.HistoryEntry
 import org.caojun.player.history.formatDuration
 import org.caojun.widgets.bottomnav.BottomNavBar
@@ -137,6 +140,9 @@ fun MainScreen(controller: BrowserController, onExit: () -> Unit) {
         .asPaddingValues()
         .calculateBottomPadding()
     val contentBottomInset = BottomNavDefaults.ContentHeight + navigationBarInset
+    var topBarHeightPx by remember { mutableStateOf(0) }
+    val density = LocalDensity.current
+    val contentTopInset = with(density) { topBarHeightPx.toDp() }
 
     LaunchedEffect(maxNavTabs, controller.navItems) {
         controller.limitNavSelection(maxNavTabs)
@@ -146,6 +152,10 @@ fun MainScreen(controller: BrowserController, onExit: () -> Unit) {
         controller.setContentBottomInset(
             if (controller.navReady) contentBottomInset.value else 0f
         )
+    }
+
+    LaunchedEffect(contentTopInset) {
+        controller.setContentTopInset(contentTopInset.value)
     }
 
     // 重新勾选栏目后加载第一个，或在栏目变化时回退到第一个勾选栏目
@@ -200,6 +210,11 @@ fun MainScreen(controller: BrowserController, onExit: () -> Unit) {
     }
 
     Scaffold(
+        modifier = Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(
+                WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
+            ),
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             BrowserTopBar(
@@ -225,6 +240,7 @@ fun MainScreen(controller: BrowserController, onExit: () -> Unit) {
                         showLines = true
                     }
                 },
+                onHeightChanged = { topBarHeightPx = it },
             )
         },
         bottomBar = {
@@ -279,12 +295,8 @@ fun MainScreen(controller: BrowserController, onExit: () -> Unit) {
                 )
             }
         },
-    ) { padding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = padding.calculateTopPadding()),
-        ) {
+    ) { _ ->
+        Box(modifier = Modifier.fillMaxSize()) {
             AndroidView(
                 factory = { controller.webView },
                 modifier = Modifier.fillMaxSize(),
@@ -301,6 +313,7 @@ fun MainScreen(controller: BrowserController, onExit: () -> Unit) {
                     SearchHome(
                         controller = controller,
                         modifier = Modifier.fillMaxSize(),
+                        topPadding = contentTopInset,
                         bottomPadding = if (controller.navReady) contentBottomInset else 0.dp,
                         onSearch = { keyword ->
                             searchResult = true
@@ -324,12 +337,13 @@ fun MainScreen(controller: BrowserController, onExit: () -> Unit) {
                         MineScreen(
                             controller = controller,
                             maxNavTabs = maxNavTabs,
+                            topPadding = contentTopInset,
                             onOpenHistory = { entry ->
-                                // Media3 / 外部播放器是独立 Activity：保留「我的」页面，
-                                // 返回时只是关闭播放器；网页播放才需要切到 WebView
-                                val nativePlayer =
-                                    entry.lastPlayer == "media3" || entry.lastPlayer == "external"
-                                if (!nativePlayer || entry.videoUrl.isBlank()) {
+                                // Media3 是独立 Activity：有可播放视频时保留「我的」页面，
+                                // 返回时只是关闭播放器；没有视频地址时回到网页/播放页。
+                                val hasVideo = entry.videoUrl.isNotBlank() ||
+                                    entry.episodes[entry.episodeKey]?.videoUrl?.isNotBlank() == true
+                                if (!hasVideo) {
                                     showMine = false
                                 }
                                 controller.openHistory(entry)
@@ -372,14 +386,7 @@ fun MainScreen(controller: BrowserController, onExit: () -> Unit) {
         LinesSheet(
             controller = controller,
             onLineSelected = { line ->
-                when (controller.playerPreferences.defaultPlayer) {
-                    PlayerType.MEDIA3 -> controller.openWithMedia3(line)
-                    PlayerType.EXTERNAL -> {
-                        controller.setCurrentPlayer("external")
-                        controller.openExternally(line)
-                    }
-                    PlayerType.WEB -> controller.setCurrentPlayer("web")
-                }
+                controller.openWithMedia3(line)
                 showLines = false
             },
             onDismiss = { showLines = false },
@@ -395,20 +402,12 @@ fun MainScreen(controller: BrowserController, onExit: () -> Unit) {
             } else {
                 null
             },
-            hasVideo = entry.videoUrl.isNotBlank(),
+            hasVideo = entry.videoUrl.isNotBlank() ||
+                entry.episodes[entry.episodeKey]?.videoUrl?.isNotBlank() == true,
             onDismiss = { historyEntry = null },
-            onWeb = {
-                historyEntry = null
-                showMine = false
-                controller.openHistoryInWeb(entry)
-            },
             onMedia3 = {
                 historyEntry = null
                 controller.openHistoryWithMedia3(entry)
-            },
-            onExternal = {
-                historyEntry = null
-                controller.openHistoryExternally(entry)
             },
             onCopy = {
                 historyEntry = null
@@ -433,15 +432,33 @@ private fun BrowserTopBar(
     onBack: () -> Unit,
     onSearch: () -> Unit,
     onLines: () -> Unit,
+    onHeightChanged: (Int) -> Unit = {},
 ) {
-    Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
-        TopAppBar(
-            colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = MaterialTheme.colorScheme.surface,
-                titleContentColor = MaterialTheme.colorScheme.onSurface,
-                actionIconContentColor = MaterialTheme.colorScheme.onSurface,
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val titleText = when {
+        showMine -> "我的"
+        searchHome -> stringResource(R.string.app_name)
+        else -> controller.pageTitle.ifBlank { currentLabel }
+    }
+    Column(
+        modifier = Modifier
+            .onSizeChanged { onHeightChanged(it.height) }
+            .background(
+                if (landscape) {
+                    MaterialTheme.colorScheme.surface.copy(alpha = controller.overlayAlpha)
+                } else {
+                    Color.Transparent
+                }
             ),
-            navigationIcon = {
+    ) {
+        if (landscape) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 if (!showMine && !searchHome) {
                     IconButton(onClick = onBack) {
                         Icon(
@@ -450,19 +467,15 @@ private fun BrowserTopBar(
                         )
                     }
                 }
-            },
-            title = {
                 Text(
-                    text = when {
-                        showMine -> "我的"
-                        searchHome -> stringResource(R.string.app_name)
-                        else -> controller.pageTitle.ifBlank { currentLabel }
-                    },
+                    text = titleText,
+                    style = MaterialTheme.typography.titleMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 8.dp),
                 )
-            },
-            actions = {
                 if (!showMine && !searchHome) {
                     IconButton(onClick = onSearch) {
                         Icon(painterResource(R.drawable.ic_search), contentDescription = "搜索")
@@ -476,8 +489,50 @@ private fun BrowserTopBar(
                         }
                     }
                 }
-            },
-        )
+            }
+        } else {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface.copy(
+                        alpha = controller.overlayAlpha
+                    ),
+                    titleContentColor = MaterialTheme.colorScheme.onSurface,
+                    actionIconContentColor = MaterialTheme.colorScheme.onSurface,
+                ),
+                navigationIcon = {
+                    if (!showMine && !searchHome) {
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_chevron_left),
+                                contentDescription = "返回",
+                            )
+                        }
+                    }
+                },
+                title = {
+                    Text(
+                        text = titleText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                actions = {
+                    if (!showMine && !searchHome) {
+                        IconButton(onClick = onSearch) {
+                            Icon(painterResource(R.drawable.ic_search), contentDescription = "搜索")
+                        }
+                        IconButton(onClick = { controller.reload() }) {
+                            Icon(painterResource(R.drawable.ic_refresh), contentDescription = "刷新")
+                        }
+                        if (controller.isPlayingPage) {
+                            IconButton(onClick = onLines) {
+                                Icon(painterResource(R.drawable.ic_playlist), contentDescription = "视频线路")
+                            }
+                        }
+                    }
+                },
+            )
+        }
         if (!showMine && !searchHome && controller.progress in 1..99) {
             LinearProgressIndicator(
                 progress = { controller.progress / 100f },
@@ -496,6 +551,7 @@ private fun SearchHome(
     controller: BrowserController,
     onSearch: (String) -> Unit,
     modifier: Modifier = Modifier,
+    topPadding: Dp = 0.dp,
     bottomPadding: Dp = 0.dp,
 ) {
     var keyword by remember { mutableStateOf("") }
@@ -503,24 +559,43 @@ private fun SearchHome(
     val rootFocus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    val configuration = LocalConfiguration.current
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val scrollState = rememberScrollState()
     val snapshot = controller.lastFrameSnapshot
     val frameBitmap = controller.lastFrameBitmap
     val hasFrame = snapshot != null && frameBitmap != null
     val frameImage = remember(frameBitmap) { frameBitmap?.asImageBitmap() }
-    val ambientBitmap = remember(frameBitmap) { frameBitmap?.let { createAmbientBitmap(it) } }
-    val ambientImage = remember(ambientBitmap) { ambientBitmap?.asImageBitmap() }
-    val orientationMismatch = remember(
-        frameImage,
-        configuration.screenWidthDp,
-        configuration.screenHeightDp,
-    ) {
-        frameImage != null && PlayerLastFrameStore.isOrientationMismatch(
-            frameImage.width,
-            frameImage.height,
-            configuration.screenWidthDp,
-            configuration.screenHeightDp,
-        )
+    val hintText = snapshot?.let { snap ->
+        val title = snap.title.ifBlank { "上次观看" }
+        if (snap.episodeName.isBlank()) {
+            "点击空白处继续播放：$title · ${formatDuration(snap.positionMs)}"
+        } else {
+            "点击空白处继续播放：$title · ${snap.episodeName} · ${formatDuration(snap.positionMs)}"
+        }
+    }
+    val hintPill: @Composable (Modifier) -> Unit = { pillModifier ->
+        if (hintText != null) {
+            Box(
+                modifier = pillModifier
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.Black.copy(alpha = 0.72f))
+                    .border(
+                        width = 1.dp,
+                        color = Color.White.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(50),
+                    )
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    text = hintText,
+                    color = Color.White,
+                    style = MaterialTheme.typography.bodySmall,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 
     // 常驻搜索页：让根布局先拿到焦点，避免输入框自动聚焦、弹出键盘
@@ -561,11 +636,9 @@ private fun SearchHome(
                 detectTapGestures(onTap = { handleBlankTap() })
             },
     ) {
-        if (frameImage != null && ambientImage != null && snapshot != null) {
+        if (frameImage != null && snapshot != null) {
             LastFrameBackdrop(
                 image = frameImage,
-                ambient = ambientImage,
-                orientationMismatch = orientationMismatch,
                 averageLuminance = snapshot.averageLuminance,
                 modifier = Modifier.matchParentSize(),
             )
@@ -580,36 +653,17 @@ private fun SearchHome(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(bottom = bottomPadding)
+                .padding(top = topPadding)
+                .padding(bottom = if (fieldFocused) 0.dp else bottomPadding)
                 .imePadding()
-                .padding(horizontal = 24.dp),
+                .then(if (landscape && fieldFocused) Modifier.verticalScroll(scrollState) else Modifier)
+                .padding(
+                    horizontal = 24.dp,
+                    vertical = if (landscape) 8.dp else 0.dp,
+                ),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            if (orientationMismatch && frameImage != null && !fieldFocused) {
-                Image(
-                    bitmap = frameImage,
-                    contentDescription = "上次播放画面，点击继续播放",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .width(210.dp)
-                        .aspectRatio(
-                            (frameImage.width.toFloat() / frameImage.height.coerceAtLeast(1))
-                                .coerceIn(1f, 2.4f)
-                        )
-                        .clip(RoundedCornerShape(12.dp))
-                        .border(
-                            width = 1.dp,
-                            color = Color.White.copy(alpha = 0.18f),
-                            shape = RoundedCornerShape(12.dp),
-                        )
-                        .pointerInput(Unit) {
-                            detectTapGestures(onTap = { controller.resumeLastPlayback() })
-                        },
-                )
-                Spacer(Modifier.height(14.dp))
-            }
-
             Column(
                 modifier = Modifier
                     .widthIn(max = 460.dp)
@@ -628,22 +682,29 @@ private fun SearchHome(
                             },
                         )
                     }
-                    .padding(horizontal = 20.dp, vertical = 20.dp),
+                    .padding(
+                        horizontal = 20.dp,
+                        vertical = if (landscape) 12.dp else 20.dp,
+                    ),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
                     text = stringResource(R.string.app_name),
-                    style = MaterialTheme.typography.headlineMedium,
+                    style = if (landscape) {
+                        MaterialTheme.typography.titleLarge
+                    } else {
+                        MaterialTheme.typography.headlineMedium
+                    },
                     color = Color.White,
                 )
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(if (landscape) 2.dp else 6.dp))
                 Text(
                     text = "输入片名或演员，搜索影视资源",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color.White.copy(alpha = 0.86f),
                     textAlign = TextAlign.Center,
                 )
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(if (landscape) 10.dp else 16.dp))
                 OutlinedTextField(
                     value = keyword,
                     onValueChange = { keyword = it },
@@ -682,38 +743,19 @@ private fun SearchHome(
                         .onFocusChanged { fieldFocused = it.isFocused },
                 )
             }
+            if (landscape && snapshot != null && hasFrame && !fieldFocused) {
+                Spacer(Modifier.height(8.dp))
+                hintPill(Modifier)
+            }
         }
 
-        if (snapshot != null && hasFrame) {
-            val title = snapshot.title.ifBlank { "上次观看" }
-            val hint = if (snapshot.episodeName.isBlank()) {
-                "点击空白处继续播放：$title · ${formatDuration(snapshot.positionMs)}"
-            } else {
-                "点击空白处继续播放：$title · ${snapshot.episodeName} · ${formatDuration(snapshot.positionMs)}"
-            }
-            Box(
-                modifier = Modifier
+        if (!landscape && snapshot != null && hasFrame) {
+            hintPill(
+                Modifier
                     .align(Alignment.BottomCenter)
                     .padding(horizontal = 24.dp)
                     .padding(bottom = bottomPadding + 16.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(Color.Black.copy(alpha = 0.72f))
-                    .border(
-                        width = 1.dp,
-                        color = Color.White.copy(alpha = 0.16f),
-                        shape = RoundedCornerShape(50),
-                    )
-                    .padding(horizontal = 16.dp, vertical = 9.dp),
-            ) {
-                Text(
-                    text = hint,
-                    color = Color.White,
-                    style = MaterialTheme.typography.bodySmall,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            )
         }
     }
 }
@@ -813,7 +855,7 @@ private fun LinesSheet(
             Text("视频线路", style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(4.dp))
             Text(
-                "选择一集，再选择用哪种方式播放。",
+                "选择一集，使用内置播放器播放。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

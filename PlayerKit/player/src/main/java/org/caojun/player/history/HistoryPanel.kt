@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,6 +30,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -78,7 +80,6 @@ fun HistoryPanel(
     var pendingDeleteDownload by remember {
         mutableStateOf<Pair<HistoryEntry, EpisodeProgress>?>(null)
     }
-    var expandedKey by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     var downloads by remember { mutableStateOf<Map<String, Download>>(emptyMap()) }
 
@@ -119,122 +120,225 @@ fun HistoryPanel(
         return
     }
 
-    Column(modifier = modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = stringResource(R.string.history_recent_count, entries.size),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            TextButton(onClick = { confirmClear = true }) {
-                Text(stringResource(R.string.history_clear))
-            }
+    var selectedKey by remember { mutableStateOf(entries.firstOrNull()?.key) }
+    var expandedKey by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(entries) {
+        if (selectedKey == null || entries.none { it.key == selectedKey }) {
+            selectedKey = entries.firstOrNull()?.key
         }
-        val listState = rememberLazyListState()
-        var headerHeightPx by remember { mutableStateOf(0) }
-        var pendingScrollKey by remember { mutableStateOf<String?>(null) }
+    }
+    val selectedEntry = entries.firstOrNull { it.key == selectedKey } ?: entries.firstOrNull()
 
-        LaunchedEffect(pendingScrollKey) {
-            val target = pendingScrollKey ?: return@LaunchedEffect
-            pendingScrollKey = null
-            val targetEntry = entries.firstOrNull { it.key == target }
-                ?: return@LaunchedEffect
-            var index = 0
-            var targetIndex = -1
-            for (item in entries) {
-                index++ // header
-                if (item.key == target) {
-                    val sorted = episodesOf(item)
-                    val episodeIndex = sorted.indexOfFirst {
-                        it.key == targetEntry.episodeKey
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val wide = maxWidth >= 480.dp
+        if (wide) {
+            val leftWidth = (maxWidth * 0.38f).coerceIn(240.dp, 340.dp)
+            Row(modifier = Modifier.fillMaxSize()) {
+                Column(
+                    modifier = Modifier
+                        .width(leftWidth)
+                        .fillMaxHeight(),
+                ) {
+                    HistoryHeader(
+                        count = entries.size,
+                        onClear = { confirmClear = true },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                        items(entries, key = { it.key }) { entry ->
+                            val download = if (entry.videoUrl.isBlank()) {
+                                null
+                            } else {
+                                downloads[PlayerDownloads.idFor(entry.videoUrl)]
+                            }
+                            HistoryRow(
+                                entry = entry,
+                                download = download,
+                                selected = entry.key == selectedKey,
+                                compact = true,
+                                onClick = {
+                                    if (entry.key == selectedKey) {
+                                        onOpen(entry)
+                                    } else {
+                                        selectedKey = entry.key
+                                    }
+                                },
+                                onLongClick = { onLongPress(entry) },
+                                onDownload = { onDownload(entry) },
+                                onDelete = { pendingRemove = entry },
+                            )
+                            HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                        }
                     }
-                    if (episodeIndex >= 0) targetIndex = index + episodeIndex
-                    break
                 }
-                if (item.key == expandedKey) index += item.episodes.size
-                index++ // divider
-            }
-            if (targetIndex >= 0) {
-                listState.animateScrollToItem(
-                    index = targetIndex,
-                    scrollOffset = headerHeightPx,
-                )
-            }
-        }
-
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            entries.forEach { entry ->
-                val download = if (entry.videoUrl.isBlank()) {
-                    null
-                } else {
-                    downloads[PlayerDownloads.idFor(entry.videoUrl)]
-                }
-                stickyHeader(key = "header:${entry.key}") {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.background)
-                            .onGloballyPositioned {
-                                headerHeightPx = it.size.height
-                            },
-                    ) {
-                        HistoryRow(
-                            entry = entry,
-                            download = download,
-                            expanded = entry.key == expandedKey,
-                            onClick = { onOpen(entry) },
-                            onLongClick = { onLongPress(entry) },
-                            onDownload = { onDownload(entry) },
-                            onToggleExpand = {
-                                if (expandedKey == entry.key) {
-                                    expandedKey = null
-                                } else {
-                                    expandedKey = entry.key
-                                    pendingScrollKey = entry.key
+                VerticalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                ) {
+                    val episodeColumns = if (maxWidth >= 420.dp) 2 else 1
+                    val entry = selectedEntry
+                    if (entry == null) {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "选择左侧记录查看剧集",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    } else {
+                        val sorted = episodesOf(entry)
+                        val episodeListState = rememberLazyListState()
+                        LaunchedEffect(entry.key, episodeColumns) {
+                            val index = sorted.indexOfFirst { (key, episode) ->
+                                key == entry.episodeKey ||
+                                    (entry.episodeKey == "0" &&
+                                        episode.episodeName == entry.episodeName)
+                            }
+                            episodeListState.scrollToItem(
+                                if (index >= 0) index / episodeColumns else 0
+                            )
+                        }
+                        if (sorted.isEmpty()) {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "还没有可播放的集数",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        } else {
+                            LazyColumn(
+                                state = episodeListState,
+                                modifier = Modifier.fillMaxSize(),
+                            ) {
+                                items(
+                                    items = sorted.chunked(episodeColumns),
+                                    key = { row ->
+                                        "episodeRow:${entry.key}:${row.first().key}"
+                                    },
+                                ) { row ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(
+                                            if (episodeColumns > 1) 4.dp else 0.dp
+                                        ),
+                                    ) {
+                                        row.forEach { (episodeKey, episode) ->
+                                            val episodeDownload =
+                                                if (episode.videoUrl.isBlank()) {
+                                                    null
+                                                } else {
+                                                    downloads[PlayerDownloads.idFor(
+                                                        episode.videoUrl
+                                                    )]
+                                                }
+                                            Box(modifier = Modifier.weight(1f)) {
+                                                EpisodeRow(
+                                                    episodeKey = episodeKey,
+                                                    episode = episode,
+                                                    current = episodeKey == entry.episodeKey ||
+                                                        (entry.episodeKey == "0" &&
+                                                            episode.episodeName == entry.episodeName),
+                                                    invalid = episode.sourceInvalid,
+                                                    download = episodeDownload,
+                                                    compact = episodeColumns > 1,
+                                                    onClick = { onOpenEpisode(entry, episodeKey) },
+                                                    onDownload = { onDownloadEpisode(entry, episode) },
+                                                    onPause = { onPauseDownload(entry, episode) },
+                                                    onResume = { onResumeDownload(entry, episode) },
+                                                    onDelete = { pendingDeleteDownload = entry to episode },
+                                                )
+                                            }
+                                        }
+                                        repeat(episodeColumns - row.size) {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                    }
                                 }
-                            },
-                            onDelete = { pendingRemove = entry },
-                        )
+                            }
+                        }
                     }
                 }
-                if (entry.key == expandedKey) {
-                    val sorted = episodesOf(entry)
-                    items(
-                        items = sorted,
-                        key = { "episode:${entry.key}:${it.key}" },
-                    ) { (episodeKey, episode) ->
-                        val episodeDownload = if (episode.videoUrl.isBlank()) {
+            }
+        } else {
+            Column(modifier = Modifier.fillMaxSize()) {
+                HistoryHeader(
+                    count = entries.size,
+                    onClear = { confirmClear = true },
+                )
+                LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    entries.forEach { entry ->
+                        val download = if (entry.videoUrl.isBlank()) {
                             null
                         } else {
-                            downloads[PlayerDownloads.idFor(episode.videoUrl)]
+                            downloads[PlayerDownloads.idFor(entry.videoUrl)]
                         }
-                        EpisodeRow(
-                            episodeKey = episodeKey,
-                            episode = episode,
-                            current = episodeKey == entry.episodeKey ||
-                                (entry.episodeKey == "0" &&
-                                    episode.episodeName == entry.episodeName),
-                            invalid = episode.sourceInvalid,
-                            download = episodeDownload,
-                            onClick = { onOpenEpisode(entry, episodeKey) },
-                            onDownload = { onDownloadEpisode(entry, episode) },
-                            onPause = { onPauseDownload(entry, episode) },
-                            onResume = { onResumeDownload(entry, episode) },
-                            onDelete = { pendingDeleteDownload = entry to episode },
-                        )
+                        val expanded = entry.key == expandedKey
+                        item(key = "header:${entry.key}") {
+                            HistoryRow(
+                                entry = entry,
+                                download = download,
+                                selected = expanded,
+                                expanded = expanded,
+                                onClick = {
+                                    if (expanded) {
+                                        onOpen(entry)
+                                    } else {
+                                        expandedKey = entry.key
+                                        selectedKey = entry.key
+                                    }
+                                },
+                                onLongClick = { onLongPress(entry) },
+                                onDownload = { onDownload(entry) },
+                                onToggleExpand = {
+                                    if (expanded) {
+                                        expandedKey = null
+                                    } else {
+                                        expandedKey = entry.key
+                                        selectedKey = entry.key
+                                    }
+                                },
+                                onDelete = { pendingRemove = entry },
+                            )
+                        }
+                        if (expanded) {
+                            val sorted = episodesOf(entry)
+                            items(
+                                items = sorted,
+                                key = { "episode:${entry.key}:${it.key}" },
+                            ) { (episodeKey, episode) ->
+                                val episodeDownload = if (episode.videoUrl.isBlank()) {
+                                    null
+                                } else {
+                                    downloads[PlayerDownloads.idFor(episode.videoUrl)]
+                                }
+                                EpisodeRow(
+                                    episodeKey = episodeKey,
+                                    episode = episode,
+                                    current = episodeKey == entry.episodeKey ||
+                                        (entry.episodeKey == "0" &&
+                                            episode.episodeName == entry.episodeName),
+                                    invalid = episode.sourceInvalid,
+                                    download = episodeDownload,
+                                    compact = false,
+                                    onClick = { onOpenEpisode(entry, episodeKey) },
+                                    onDownload = { onDownloadEpisode(entry, episode) },
+                                    onPause = { onPauseDownload(entry, episode) },
+                                    onResume = { onResumeDownload(entry, episode) },
+                                    onDelete = { pendingDeleteDownload = entry to episode },
+                                )
+                            }
+                        }
+                        item(key = "divider:${entry.key}") {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                        }
                     }
-                }
-                item(key = "divider:${entry.key}") {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
                 }
             }
         }
@@ -374,16 +478,41 @@ fun HistoryPanel(
     }
 }
 
+@Composable
+private fun HistoryHeader(
+    count: Int,
+    onClear: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.history_recent_count, count),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        TextButton(onClick = onClear) {
+            Text(stringResource(R.string.history_clear))
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun HistoryRow(
     entry: HistoryEntry,
     download: Download?,
-    expanded: Boolean,
+    selected: Boolean,
+    expanded: Boolean = false,
+    compact: Boolean = false,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onDownload: () -> Unit,
-    onToggleExpand: () -> Unit,
+    onToggleExpand: (() -> Unit)? = null,
     onDelete: () -> Unit,
 ) {
     val formatter = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
@@ -391,16 +520,29 @@ private fun HistoryRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .background(
+                if (selected) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                } else {
+                    Color.Transparent
+                }
+            )
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,
             )
-            .padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
+            .padding(
+                start = if (compact) 10.dp else 16.dp,
+                top = if (compact) 8.dp else 12.dp,
+                bottom = if (compact) 8.dp else 12.dp,
+                end = if (compact) 0.dp else 4.dp,
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val avatarSize = if (compact) 34.dp else 42.dp
         Box(
             modifier = Modifier
-                .size(42.dp)
+                .size(avatarSize)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center,
@@ -408,11 +550,11 @@ private fun HistoryRow(
             Icon(
                 painter = painterResource(R.drawable.ic_history),
                 contentDescription = null,
-                modifier = Modifier.size(22.dp),
+                modifier = Modifier.size(if (compact) 18.dp else 22.dp),
                 tint = MaterialTheme.colorScheme.primary,
             )
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(if (compact) 8.dp else 12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = entry.title.ifBlank { stringResource(R.string.history_unknown) },
@@ -511,14 +653,16 @@ private fun HistoryRow(
                 }
             }
         }
-        IconButton(onClick = onToggleExpand) {
-            Icon(
-                painter = painterResource(
-                    if (expanded) R.drawable.ic_expand_less else R.drawable.ic_expand_more
-                ),
-                contentDescription = if (expanded) "收起" else "展开",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        if (onToggleExpand != null) {
+            IconButton(onClick = onToggleExpand) {
+                Icon(
+                    painter = painterResource(
+                        if (expanded) R.drawable.ic_expand_less else R.drawable.ic_expand_more
+                    ),
+                    contentDescription = if (expanded) "收起" else "展开",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         IconButton(onClick = onDelete) {
             Icon(
@@ -537,6 +681,7 @@ private fun EpisodeRow(
     current: Boolean,
     invalid: Boolean,
     download: Download?,
+    compact: Boolean = false,
     onClick: () -> Unit,
     onDownload: () -> Unit,
     onPause: () -> Unit,
@@ -547,7 +692,12 @@ private fun EpisodeRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(start = 44.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+            .padding(
+                start = if (compact) 8.dp else 44.dp,
+                end = if (compact) 2.dp else 4.dp,
+                top = 8.dp,
+                bottom = 8.dp,
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(

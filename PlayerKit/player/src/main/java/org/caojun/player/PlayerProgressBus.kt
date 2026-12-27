@@ -10,8 +10,6 @@ interface PlayerProgressListener {
         durationMs: Long,
     )
 
-    fun onLastPlayerChanged(key: String, player: PlayerType)
-
     fun onVideoUrl(key: String, videoUrl: String, episodeKey: String = "")
 
     /** Media3 播放列表切到另一集时回调；historyKey 是那一集对应的历史条目。 */

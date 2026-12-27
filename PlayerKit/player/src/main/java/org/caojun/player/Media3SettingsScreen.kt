@@ -3,18 +3,27 @@ package org.caojun.player
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,11 +71,11 @@ fun Media3SettingsScreen(
 
     BackHandler(onBack = onBack)
 
-    Column(modifier = modifier.fillMaxSize()) {
+    val header: @Composable () -> Unit = {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
+                .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TextButton(onClick = onBack) {
@@ -78,23 +87,9 @@ fun Media3SettingsScreen(
                 modifier = Modifier.weight(1f),
             )
         }
-
-        Media3SettingsPreview(
-            preferences = preferences,
-            onlinePreviewUrls = onlinePreviewUrls,
-            referer = referer,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-                .aspectRatio(16f / 9f),
-        )
-
-        LazyColumn(
-            modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            item { SectionTitle("中央控制") }
+    }
+    val gridItems: LazyGridScope.(Boolean) -> Unit = { wide ->
+            item(span = { GridItemSpan(if (wide) maxLineSpan else 1) }) { SectionTitle("中央控制") }
             item {
                 SettingSwitch(
                     title = "播放/暂停",
@@ -146,7 +141,7 @@ fun Media3SettingsScreen(
                 }
             }
 
-            item { SectionTitle("底部信息") }
+            item(span = { GridItemSpan(if (wide) maxLineSpan else 1) }) { SectionTitle("底部信息") }
             item {
                 SettingSwitch(
                     title = "时间文字",
@@ -168,7 +163,7 @@ fun Media3SettingsScreen(
                 }
             }
 
-            item { SectionTitle("更多按钮") }
+            item(span = { GridItemSpan(if (wide) maxLineSpan else 1) }) { SectionTitle("更多按钮") }
             item {
                 SettingSwitch(
                     title = "字幕",
@@ -250,13 +245,74 @@ fun Media3SettingsScreen(
                 }
             }
 
-            item { SectionTitle("手势") }
+            item(span = { GridItemSpan(if (wide) maxLineSpan else 1) }) { SectionTitle("手势") }
             item {
                 SettingEntry(
                     title = "手势与播放",
                     desc = "亮度、音量、滑动快进、长按倍速",
                     onClick = { showGestureSettings = true },
                 )
+            }
+    }
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val wide = maxWidth > maxHeight
+        if (wide) {
+            val previewWidth = (maxWidth * 0.3f).coerceIn(180.dp, 260.dp)
+            val columns = if (maxWidth >= 760.dp) 2 else 1
+            Column(modifier = Modifier.fillMaxSize()) {
+                header()
+                Row(modifier = Modifier.fillMaxSize()) {
+                    Column(
+                        modifier = Modifier
+                            .width(previewWidth)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Media3SettingsPreview(
+                            preferences = preferences,
+                            onlinePreviewUrls = onlinePreviewUrls,
+                            referer = referer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(16f / 9f),
+                        )
+                    }
+                    VerticalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(columns),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        gridItems(columns > 1)
+                    }
+                }
+            }
+        } else {
+            Column(modifier = Modifier.fillMaxSize()) {
+                header()
+                Media3SettingsPreview(
+                    preferences = preferences,
+                    onlinePreviewUrls = onlinePreviewUrls,
+                    referer = referer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .aspectRatio(16f / 9f),
+                )
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(1),
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    gridItems(false)
+                }
             }
         }
     }

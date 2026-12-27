@@ -53,7 +53,7 @@ OnDeviceOcr / OnDeviceTranslate / OnDeviceLlm（provider，模型与推理，独
 | `WebFilm/` | 独立 App | 影视浏览器：茶杯狐影视站网页壳（Kotlin + Compose；底部栏目从网页导航读取，可勾选 / 排序 / 调透明度；搜索首页、观看历史按剧展开每集、系列电影自动整合、打开即下载 / 只播本地、下载优先级与移动网络开关、视频缓存、Media3 播放）；详见其 [README.md](WebFilm/README.md) |
 | `MovieDb/` | 数据模块 | 系列电影识别：TMDb 合集查询 + 本地缓存（`api.tmdb.org` 国内可直连）；WebFilm 用它判断电影属于哪个系列；详见其 [README.md](MovieDb/README.md) |
 | `ComposeWidgets/` | 控件库 | 工作区级 Compose 控件：`theme`（统一配色）、`segmented`（N 选一分段选择器）、`bottom-nav`（图标 + 文字底部导航）、`multi-progress`（多段进度条）。新项目应优先复用，缺的通用控件在这里新增 |
-| `PlayerKit/` | 播放器库 | 独立播放器工程；`:player` 模块提供 Media3 播放、默认播放器设置、播放方式菜单、观看历史（含跨端合并快照/墓碑）、视频缓存与离线下载 |
+| `PlayerKit/` | 播放器库 | 独立播放器工程；`:player` 模块提供 Media3 播放（唯一内置播放器）、播放器设置、观看历史（含跨端合并快照/墓碑）、视频缓存与离线下载 |
 | `LanLink/` | 通讯模块 | 局域网加密通道：NSD/Bonjour 发现、数字比对（SAS）配对、长期公钥固定、ECDH + AES-256-GCM 路由收发；负载对模块不透明，与 [`MacProjects/LanLink`](../MacProjects/LanLink/README.md) 线协议一致；WebFilm 用它同步观看历史；详见其 [README.md](LanLink/README.md) |
 | `ShizukuKit/` | 提权库 | 工作区级 Shizuku 公共层：`shizuku`（状态/权限网关 + `ShizukuLauncher` + UserService 宿主）、`shizuku-automation`（dump / 截图 / tap / swipe / 前台包名）、`shizuku-return`（`ShizukuReturnHost`：启动 Shizuku 后自动返回）、`waiting-overlay`（Android 15+ 后台启动豁免用的轻量悬浮窗）；被 ShotOCR / AutoOcrTask / ShizukuLedger / QuickSettings 引用，详见其 [README.md](ShizukuKit/README.md) |
 | `QuickSettings/` | 独立 App | 快捷设置：无线调试一键开关（Shizuku 一次性授权 `WRITE_SECURE_SETTINGS`，之后不依赖 Shizuku）、mDNS 显示 `adb connect` 端口与配对命令、30+ 常用设置项搜索直达 + 系统搜索兜底；详见其 [README.md](QuickSettings/README.md) |
@@ -246,4 +246,4 @@ python3 ~/.config/opencode/tools/ship.py --dry-run -m "提交信息"
 - [WebFilm/README.md](WebFilm/README.md) — 茶杯狐网页壳的功能、站点适配与构建方式
 - [ComposeWidgets/README.md](ComposeWidgets/README.md) — 独立 Compose 控件工程与配色约定
 - [YiTang/README.md](YiTang/README.md) — 一趟：混合出行方案设计、Key 申请步骤、full/lite 构建与网页版说明；单文件网页版 [YiTang/web/index.html](YiTang/web/index.html)
-- [PlayerKit/README.md](PlayerKit/README.md) — 独立播放器工程：Media3、默认播放器、观看历史
+- [PlayerKit/README.md](PlayerKit/README.md) — 独立播放器工程：Media3、播放器设置、观看历史

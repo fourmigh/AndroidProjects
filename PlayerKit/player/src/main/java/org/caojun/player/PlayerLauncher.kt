@@ -1,10 +1,8 @@
 package org.caojun.player
 
 import android.app.Activity
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 
 /** 播放列表里的一集。 */
 data class PlayerEpisode(
@@ -63,28 +61,5 @@ object PlayerLauncher {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)
-    }
-
-    /** 返回是否成功交给外部应用。 */
-    fun launchExternal(context: Context, url: String): Boolean {
-        val uri = Uri.parse(url)
-        val mimeTypes = listOf(
-            "application/x-mpegURL",
-            "application/vnd.apple.mpegurl",
-            "video/*",
-        )
-        for (mime in mimeTypes) {
-            try {
-                context.startActivity(
-                    Intent(Intent.ACTION_VIEW)
-                        .setDataAndType(uri, mime)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
-                return true
-            } catch (_: ActivityNotFoundException) {
-            } catch (_: Exception) {
-            }
-        }
-        return false
     }
 }

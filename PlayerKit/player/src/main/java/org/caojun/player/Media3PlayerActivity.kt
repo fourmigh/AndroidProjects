@@ -6,6 +6,7 @@ import android.content.pm.ActivityInfo
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
 import android.net.Uri
@@ -142,7 +143,6 @@ class Media3PlayerActivity : ComponentActivity() {
         )
 
         if (historyKey.isNotBlank()) {
-            PlayerProgressBus.listener?.onLastPlayerChanged(historyKey, PlayerType.MEDIA3)
             PlayerProgressBus.listener?.onVideoUrl(historyKey, url, episodeKey)
         }
 
@@ -198,10 +198,6 @@ class Media3PlayerActivity : ComponentActivity() {
                                     ?.takeIf { it.isNotBlank() }
                                 if (nextHistoryKey != null && nextHistoryKey != historyKey) {
                                     historyKey = nextHistoryKey
-                                    PlayerProgressBus.listener?.onLastPlayerChanged(
-                                        historyKey,
-                                        PlayerType.MEDIA3,
-                                    )
                                 }
                                 val playedUrl = mediaItem
                                     ?.localConfiguration
@@ -338,11 +334,7 @@ class Media3PlayerActivity : ComponentActivity() {
     }
 
     private fun applyFullscreen(fullscreen: Boolean) {
-        requestedOrientation = if (fullscreen) {
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        } else {
-            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        }
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         applySystemBars(!fullscreen)
     }
 
@@ -350,10 +342,12 @@ class Media3PlayerActivity : ComponentActivity() {
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         controller.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        // 状态栏始终隐藏，只切换底部系统导航栏的显示
+        controller.hide(WindowInsetsCompat.Type.statusBars())
         if (show) {
-            controller.show(WindowInsetsCompat.Type.systemBars())
+            controller.show(WindowInsetsCompat.Type.navigationBars())
         } else {
-            controller.hide(WindowInsetsCompat.Type.systemBars())
+            controller.hide(WindowInsetsCompat.Type.navigationBars())
         }
     }
 
@@ -439,10 +433,46 @@ class Media3PlayerActivity : ComponentActivity() {
                 if (videoSize.width <= 0 || videoSize.height <= 0) return
                 val bitmap = runCatching { videoView.bitmap }.getOrNull()
                 if (bitmap != null) {
-                    save(cropLetterbox(bitmap, videoSize))
+                    val withSubtitles = overlaySubtitles(bitmap, playerView, videoView)
+                    save(cropLetterbox(withSubtitles, videoSize))
                 }
             }
         }
+    }
+
+    /**
+     * 把 PlayerView 的字幕覆盖层合成到视频帧上。
+     * TextureView.bitmap 只包含视频解码画面，外挂字幕由 SubtitleView 单独绘制。
+     */
+    private fun overlaySubtitles(
+        videoBitmap: Bitmap,
+        playerView: PlayerView,
+        videoView: View,
+    ): Bitmap {
+        val subtitleView = playerView.subtitleView ?: return videoBitmap
+        if (!subtitleView.isShown || subtitleView.width <= 0 || subtitleView.height <= 0) {
+            return videoBitmap
+        }
+        val videoLocation = IntArray(2)
+        val subtitleLocation = IntArray(2)
+        videoView.getLocationInWindow(videoLocation)
+        subtitleView.getLocationInWindow(subtitleLocation)
+        val offsetX = subtitleLocation[0] - videoLocation[0]
+        val offsetY = subtitleLocation[1] - videoLocation[1]
+        val combined = runCatching {
+            videoBitmap.copy(Bitmap.Config.ARGB_8888, true)
+        }.getOrNull() ?: return videoBitmap
+        val canvas = Canvas(combined)
+        canvas.save()
+        canvas.translate(offsetX.toFloat(), offsetY.toFloat())
+        val drawn = runCatching { subtitleView.draw(canvas) }.isSuccess
+        canvas.restore()
+        if (!drawn) {
+            combined.recycle()
+            return videoBitmap
+        }
+        if (combined !== videoBitmap) videoBitmap.recycle()
+        return combined
     }
 
     /** 去掉播放器为了适配屏幕而在视频四周留出的黑边。 */

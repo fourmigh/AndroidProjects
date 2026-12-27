@@ -6,12 +6,12 @@
 
 | 模块 | 说明 |
 |---|---|
-| `player/`（`:player`） | Media3 播放页、默认播放器设置、播放方式菜单、观看历史、视频缓存与下载 |
+| `player/`（`:player`） | Media3 播放页、播放器设置、观看历史、视频缓存与下载 |
 
 依赖同级的 `../ComposeWidgets/`：
 
 - `:widgets-theme`：控件配色；
-- `:widgets-segmented-widgettheme`：默认播放器设置用的 `SegmentedControl`；
+- `:widgets-segmented-widgettheme`：状态标签等 `SegmentedControl`（旧设置界面的依赖保留）；
 - `:widgets-multi-progress`：观看历史的双进度条。
 
 ## 包结构
@@ -19,11 +19,11 @@
 ```
 org.caojun.player
 ├── Media3PlayerActivity.kt     # ExoPlayer 播放页（进度、倍速、全屏、缓存）
-├── PlayerLauncher.kt           # 打开 Media3 / 外部播放器
-├── PlayerPreferences.kt        # 默认播放器、主题色、WiFi 自动下载
-├── DefaultPlayerSetting.kt     # 默认播放器 + 自动下载设置 UI
+├── PlayerLauncher.kt           # 打开内置 Media3 播放器
+├── PlayerPreferences.kt        # 主题色、WiFi/移动网络自动下载等设置
+├── DefaultPlayerSetting.kt     # 内置播放器设置与独立下载设置卡片 UI
 ├── PlayerAccentSetting.kt      # 主题颜色设置 UI
-├── PlaybackMethodDialog.kt     # 播放方式菜单
+├── PlaybackMethodDialog.kt     # 长按历史操作弹窗（继续播放/复制链接）
 ├── PlayerProgressBus.kt        # 播放进度回传宿主
 ├── PlayerVideoCache.kt         # 播放/下载共用缓存（不自动淘汰）
 ├── PlayerDownloads.kt          # 下载任务、暂停/继续、列表、ID 查询
@@ -42,8 +42,8 @@ org.caojun.player
 ```kotlin
 HistoryPanel(
     entries = controller.history,
-    onOpen = { entry -> /* 按 entry.lastPlayer 续播 */ },
-    onLongPress = { entry -> /* 弹播放方式菜单 */ },
+    onOpen = { entry -> /* 用 Media3 续播 */ },
+    onLongPress = { entry -> /* 弹继续播放/复制链接弹窗 */ },
     onDownload = { entry -> /* 下载最近一集 */ },
     onOpenEpisode = { entry, episodeKey -> /* 打开指定集 */ },
     onDownloadEpisode = { entry, episode -> /* 下载指定集 */ },
@@ -55,7 +55,7 @@ HistoryPanel(
 )
 ```
 
-- 每部剧一条记录，展开后按集名数字顺序显示所有集；
+- 每部剧一条记录，按集名数字顺序显示所有集；宽度足够时 HistoryPanel 为左右两栏：左侧历史记录列表，首次点击选中后右侧显示该剧集数（宽度足够时两列），再次点击已选中的记录直接续播，窄屏回退为单栏展开；
   系列电影也存成一条记录，`episodes` 的 key 是每部电影的 `videoId`，
   按 `EpisodeProgress.order`（上映顺序）显示；
 - `HistoryStore.fillVideoUrl()` 只补空视频地址，用于系列预取，不覆盖正在看的线路；
@@ -81,9 +81,9 @@ HistoryPanel(
 ### 最后画面（搜索页背景与续播）
 
 - `PlayerLastFrameStore(context)` 在退出 Media3 播放器时保存当前帧截图与 `LastPlaybackSnapshot`（历史 key、集 key、标题、集名、进度、时长、平均亮度、截图时间、图片宽高），文件位于 `filesDir/last-frame/last-frame.jpg` 与 `last-frame.json`。
-- `Media3PlayerActivity` 的 `PlayerView` 使用 `TextureView`，在 `onPause`（非配置变化）里同步取帧并用 `player.videoSize` 裁掉播放器黑边；`PlayerLastFrameStore.publish()` 会立即更新进程内缓存并通过 `onChanged` 通知宿主，磁盘写入在后台线程。
+- `Media3PlayerActivity` 的 `PlayerView` 使用 `TextureView`，在 `onPause`（非配置变化）里同步取帧，把 `PlayerView.subtitleView` 字幕覆盖层合成到截图上，再用 `player.videoSize` 裁掉播放器黑边；`PlayerLastFrameStore.publish()` 会立即更新进程内缓存并通过 `onChanged` 通知宿主，磁盘写入在后台线程。
 - `loadSnapshot()` / `loadBitmap()` 优先读内存缓存，进程重启后从磁盘恢复；`clear()` 同时清理内存与文件。
-- `LastPlaybackSnapshot` 提供 `encodeSnapshot()` / `decodeSnapshot()` JSON 往返和 `isOrientationMismatch()` 方向判断；单测：`./gradlew :player:testDebugUnitTest`。
+- `LastPlaybackSnapshot` 提供 `encodeSnapshot()` / `decodeSnapshot()` JSON 往返；单测：`./gradlew :player:testDebugUnitTest`。
 
 ## 视频缓存与下载
 
@@ -104,9 +104,9 @@ HistoryPanel(
   Media3 切集时都会检查；普通剧集下载当前集和下一集，系列电影按上映顺序下载当前部和下一部。
 
 进度通过 `PlayerProgressBus` 从播放器回传；`PlayerLauncher` 负责按
-`lastPlayer` 打开 Web / Media3 / 外部播放器。
+旧历史的 `lastPlayer` 字段保留用于同步兼容，实际统一用 Media3 打开。
 
-默认播放器选中 Media3 后，长按 Media3 选项可进入「Media3 设置」，单独开关控制栏按钮
+在设置页「播放器」卡片中点击「控制栏与手势设置」可进入「Media3 设置」，单独开关控制栏按钮
 （播放/暂停、快退/快进、上一集/下一集、时间、进度条、字幕、循环、随机、设置菜单、
 全屏、最小全屏、VR、缓冲圈），设置保存在 `PlayerPreferences`，下次打开播放器生效。
 
@@ -122,10 +122,10 @@ HistoryPanel(
 让播放器标题栏和底部导航栏共用一个设置值；播放器通过 `PlayerOverlaySettings`
 实时观察，播放中调整也会立即生效。
 
-播放页横屏时会自动隐藏系统状态栏和导航栏，竖屏恢复；手动旋转和全屏按钮都生效。
+播放页固定横屏（`sensorLandscape`），进入时自动隐藏系统状态栏和导航栏；全屏按钮只切换系统栏显示/隐藏，不再切换方向。
 横屏时标题栏与 Media3 进度条同步：进度条停到底部时标题栏保持，
 进度条真正移出屏幕时标题栏向上滑出，显示时从上方滑入；
-竖屏点击屏幕显示标题栏、中央按钮和底部控制栏，播放中自动隐藏后
+点击屏幕显示标题栏、中央按钮和底部控制栏，播放中自动隐藏后
 标题栏和进度条停在 Media3 第一段位置；双击屏幕继续隐藏进度条和标题栏，
 单击屏幕重新呼出控制栏；
 浮层透明度范围 0～1，0 为完全透明。

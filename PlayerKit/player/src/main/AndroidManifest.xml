@@ -10,6 +10,7 @@
             android:name=".Media3PlayerActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode|navigation"
             android:exported="false"
+            android:screenOrientation="sensorLandscape"
             android:theme="@style/Theme.Player" />
 
         <service

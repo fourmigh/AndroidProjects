@@ -2,16 +2,10 @@ package org.caojun.player
 
 import android.content.Context
 
-/** 默认播放器设置，网页里点线路时使用。 */
+/** 播放器设置：只使用内置 Media3 播放器。 */
 class PlayerPreferences(context: Context) {
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-
-    var defaultPlayer: PlayerType
-        get() = PlayerType.fromStored(prefs.getString(KEY_DEFAULT, null))
-        set(value) {
-            prefs.edit().putString(KEY_DEFAULT, value.storedName).apply()
-        }
 
     /** 播放器强调色：进度条、缓冲圈和控制按钮。 */
     var accentColor: Int
@@ -190,7 +184,6 @@ class PlayerPreferences(context: Context) {
 
     companion object {
         const val PREFS_NAME = "player_settings"
-        const val KEY_DEFAULT = "default_player"
         const val KEY_ACCENT = "accent_color"
         const val KEY_AUTO_DOWNLOAD = "auto_download_wifi"
         const val KEY_DOWNLOAD_MOBILE = "download_mobile_data"

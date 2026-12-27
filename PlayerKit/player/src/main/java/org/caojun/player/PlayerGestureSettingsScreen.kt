@@ -2,13 +2,18 @@ package org.caojun.player
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -46,7 +51,7 @@ fun PlayerGestureSettingsScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
+                .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TextButton(onClick = onBack) {
@@ -58,13 +63,8 @@ fun PlayerGestureSettingsScreen(
                 modifier = Modifier.weight(1f),
             )
         }
-
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            item { SectionTitle("播放手势") }
+        val gridItems: LazyGridScope.(Boolean) -> Unit = { wide ->
+            item(span = { GridItemSpan(if (wide) maxLineSpan else 1) }) { SectionTitle("播放手势") }
             item {
                 SettingSwitch(
                     title = "左侧亮度",
@@ -116,7 +116,7 @@ fun PlayerGestureSettingsScreen(
                 }
             }
 
-            item { SectionTitle("滑动范围") }
+            item(span = { GridItemSpan(if (wide) maxLineSpan else 1) }) { SectionTitle("滑动范围") }
             item {
                 Text(
                     "左右滑满一屏对应的时间",
@@ -136,7 +136,7 @@ fun PlayerGestureSettingsScreen(
                 )
             }
 
-            item { SectionTitle("长按倍速值") }
+            item(span = { GridItemSpan(if (wide) maxLineSpan else 1) }) { SectionTitle("长按倍速值") }
             item {
                 SegmentedControl(
                     options = listOf(2f, 3f),
@@ -147,6 +147,18 @@ fun PlayerGestureSettingsScreen(
                     },
                     label = { Text(if (it == 2f) "2x" else "3x") },
                 )
+            }
+        }
+        BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            val wide = maxWidth >= 600.dp
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(if (wide) 2 else 1),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                gridItems(wide)
             }
         }
     }

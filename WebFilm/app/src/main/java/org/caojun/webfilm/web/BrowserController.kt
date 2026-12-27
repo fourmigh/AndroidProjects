@@ -56,7 +56,6 @@ import org.caojun.player.PlayerProgressBus
 import org.caojun.player.PlayerProgressListener
 import org.caojun.player.PlayerRepairBus
 import org.caojun.player.PlayerRepairRequest
-import org.caojun.player.PlayerType
 import org.caojun.player.history.EpisodeProgress
 import org.caojun.player.history.EpisodeSeed
 import org.caojun.player.history.HistoryEntry
@@ -131,6 +130,7 @@ class BrowserController(private val activity: ComponentActivity) {
     private val allowedRoots = mutableSetOf("1cbh.cc")
     private var pendingHistoryClear = false
     private var contentBottomInsetDp = 0f
+    private var contentTopInsetDp = 0f
     /** 网页点击线路后需要加载目标页、再自动用默认播放器接管的地址。 */
     private var autoPlayUrl: String? = null
     /** 因为打开了 App 播放器而暂停网页，返回时不要自动恢复网页播放。 */
@@ -174,11 +174,6 @@ class BrowserController(private val activity: ComponentActivity) {
                     positionMs = positionMs,
                     durationMs = durationMs,
                 )
-                history = historyStore.load()
-            }
-
-            override fun onLastPlayerChanged(key: String, player: org.caojun.player.PlayerType) {
-                historyStore.setLastPlayer(key, player.storedName)
                 history = historyStore.load()
             }
 
@@ -239,25 +234,22 @@ class BrowserController(private val activity: ComponentActivity) {
         webView.loadUrl(url)
     }
 
+    private fun effectiveVideoUrl(entry: HistoryEntry): String {
+        if (entry.videoUrl.isNotBlank()) return entry.videoUrl
+        return entry.episodes[entry.episodeKey]?.videoUrl.orEmpty()
+    }
+
     fun openHistory(entry: HistoryEntry) {
         val latest = historyStore.load().firstOrNull { it.key == entry.key } ?: entry
         autoDownloadOnWifi(force = true)
-        when (latest.lastPlayer) {
-            "media3" -> if (latest.videoUrl.isNotBlank()) {
-                openHistoryWithMedia3(latest)
-            } else {
-                openHistoryInWeb(latest, rememberPlayer = false)
-            }
-            "external" -> if (latest.videoUrl.isNotBlank()) {
-                openHistoryExternally(latest)
-            } else {
-                openHistoryInWeb(latest, rememberPlayer = false)
-            }
-            else -> openHistoryInWeb(latest)
+        if (effectiveVideoUrl(latest).isBlank()) {
+            if (latest.url.isNotBlank()) load(latest.url)
+            return
         }
+        openHistoryWithMedia3(latest)
     }
 
-    /** 从历史里直接打开某一集：优先 Media3，没有地址时回网页。 */
+    /** 从历史里直接打开某一集：优先 Media3，没有地址时回播放页。 */
     fun openEpisode(entry: HistoryEntry, episodeKey: String) {
         val latest = historyStore.load().firstOrNull { it.key == entry.key } ?: entry
         val episode = latest.episodes[episodeKey] ?: return
@@ -295,13 +287,13 @@ class BrowserController(private val activity: ComponentActivity) {
             ensureDownload(
                 url = episode.videoUrl,
                 title = latest.title,
-                episode = episode.episodeName,
+                episode = latest.episodeName,
             )
             PlayerLauncher.launchMedia3(
                 context = activity,
                 url = episode.videoUrl,
                 title = latest.title,
-                episodeName = episode.episodeName.ifBlank { latest.title },
+                episodeName = latest.episodeName.ifBlank { latest.title },
                 historyKey = latest.key,
                 episodeKey = episodeKey,
                 referer = settings.baseUrl,
@@ -310,32 +302,14 @@ class BrowserController(private val activity: ComponentActivity) {
                 titleAlpha = settings.overlayAlpha,
             )
         } else if (episode.url.isNotBlank()) {
-            historyStore.setLastPlayer(latest.key, "web")
-            history = historyStore.load()
             load(episode.url)
         }
     }
 
-    fun openHistoryInWeb(entry: HistoryEntry, rememberPlayer: Boolean = true) {
-        autoDownloadOnWifi(force = true)
-        if (rememberPlayer) {
-            historyStore.setLastPlayer(entry.key, "web")
-            history = historyStore.load()
-        }
-        load(entry.url)
-    }
-
-    /** 更新当前播放页所属剧集的上次播放器。 */
-    fun setCurrentPlayer(player: String) {
-        val url = webView.url ?: return
-        if (!url.contains("/p/")) return
-        historyStore.setLastPlayer(historyTarget(url).first, player)
-        history = historyStore.load()
-    }
-
     fun openHistoryWithMedia3(entry: HistoryEntry) {
-        if (entry.videoUrl.isBlank()) {
-            toast("这条记录还没有视频地址，请先用 App 内播放一次")
+        val videoUrl = effectiveVideoUrl(entry)
+        if (videoUrl.isBlank()) {
+            toast("这条记录还没有视频地址，请先播放一次")
             return
         }
         val episode = entry.episodes[entry.episodeKey]
@@ -345,7 +319,7 @@ class BrowserController(private val activity: ComponentActivity) {
                     historyKey = entry.key,
                     episodeKey = entry.episodeKey,
                     title = entry.title,
-                    episodeName = episode.episodeName,
+                    episodeName = entry.episodeName,
                 ),
             ) { success ->
                 if (!success) toast("没有可用线路")
@@ -353,10 +327,10 @@ class BrowserController(private val activity: ComponentActivity) {
             return
         }
         historyStore.setLastPlayer(entry.key, "media3")
-        historyStore.setVideoUrl(entry.key, entry.videoUrl, entry.episodeKey)
+        historyStore.setVideoUrl(entry.key, videoUrl, entry.episodeKey)
         history = historyStore.load()
         ensureDownload(
-            url = entry.videoUrl,
+            url = videoUrl,
             title = entry.title,
             episode = entry.episodeName,
         )
@@ -370,7 +344,7 @@ class BrowserController(private val activity: ComponentActivity) {
         }
         PlayerLauncher.launchMedia3(
             context = activity,
-            url = entry.videoUrl,
+            url = videoUrl,
             title = entry.title,
             episodeName = entry.episodeName.ifBlank { entry.title },
             historyKey = entry.key,
@@ -384,23 +358,13 @@ class BrowserController(private val activity: ComponentActivity) {
         pauseWebVideos()
     }
 
-    fun openHistoryExternally(entry: HistoryEntry) {
-        if (entry.videoUrl.isBlank()) {
-            toast("这条记录还没有视频地址，请先用 App 内播放一次")
-            return
-        }
-        historyStore.setLastPlayer(entry.key, "external")
-        history = historyStore.load()
-        autoDownloadOnWifi(force = true)
-        openExternally(VideoLine(name = entry.episodeName, url = entry.videoUrl))
-    }
-
     fun copyHistoryUrl(entry: HistoryEntry) {
-        if (entry.videoUrl.isBlank()) {
+        val videoUrl = effectiveVideoUrl(entry)
+        if (videoUrl.isBlank()) {
             toast("这条记录还没有视频地址")
             return
         }
-        copyToClipboard(entry.videoUrl)
+        copyToClipboard(videoUrl)
         toast("视频链接已复制")
     }
 
@@ -491,7 +455,6 @@ class BrowserController(private val activity: ComponentActivity) {
         rememberPlayChoice(
             key = key,
             videoUrl = line.url,
-            player = "media3",
             pageUrl = pageUrl,
             episodeId = epKey,
             episodeName = displayName,
@@ -541,7 +504,6 @@ class BrowserController(private val activity: ComponentActivity) {
     private fun rememberPlayChoice(
         key: String,
         videoUrl: String,
-        player: String,
         pageUrl: String,
         episodeId: String = "",
         episodeName: String,
@@ -560,7 +522,7 @@ class BrowserController(private val activity: ComponentActivity) {
                 episodeKey = epKey,
                 episodeName = displayName,
             )
-            historyStore.setLastPlayer(key, player)
+            historyStore.setLastPlayer(key, "media3")
             historyStore.setVideoUrl(key, videoUrl, epKey)
         } else {
             historyStore.record(
@@ -572,27 +534,11 @@ class BrowserController(private val activity: ComponentActivity) {
                     episodeName = displayName,
                     episodeKey = epKey,
                     videoUrl = videoUrl,
-                    lastPlayer = player,
+                    lastPlayer = "media3",
                 )
             )
         }
         history = historyStore.load()
-    }
-
-    /** 调用系统里的外部播放器（MX Player / VLC 等），也用于投屏。 */
-    fun openExternally(line: VideoLine) {
-        if (PlayerLauncher.launchExternal(activity, line.url)) {
-            suspendWebMedia = true
-            pauseWebVideos()
-            return
-        }
-        copyToClipboard(line.url)
-        toast("没有找到能播放 m3u8 的应用，链接已复制")
-    }
-
-    fun copyLine(line: VideoLine) {
-        copyToClipboard(line.url)
-        toast("视频链接已复制")
     }
 
     fun removeEpisode(key: String, episodeKey: String) {
@@ -740,7 +686,6 @@ class BrowserController(private val activity: ComponentActivity) {
     /** WiFi 下自动下载所有剧的当前集和下一集。 */
     fun autoDownloadOnWifi(force: Boolean = false) {
         if (!playerPreferences.autoDownloadOnWifi) return
-        if (playerPreferences.defaultPlayer == PlayerType.WEB) return
         if (!isWifiConnected()) return
         val now = System.currentTimeMillis()
         if (!force && now - lastAutoDownloadAt < 5_000L) return
@@ -1006,9 +951,10 @@ class BrowserController(private val activity: ComponentActivity) {
         customViewCallback = null
         isFullscreen = false
         runCatching {
-            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             val controller = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
-            controller.show(WindowInsetsCompat.Type.systemBars())
+            controller.hide(WindowInsetsCompat.Type.statusBars())
+            controller.show(WindowInsetsCompat.Type.navigationBars())
         }
     }
 
@@ -1016,16 +962,30 @@ class BrowserController(private val activity: ComponentActivity) {
     fun setContentBottomInset(dp: Float) {
         if (contentBottomInsetDp == dp) return
         contentBottomInsetDp = dp
-        applyContentBottomInset()
+        applyContentInsets()
     }
 
-    private fun applyContentBottomInset(view: WebView = webView) {
-        val value = contentBottomInsetDp
-        val script = if (value > 0f) {
-            "(function(){if(document.body){document.body.style.setProperty('padding-bottom','${value}px','important');}})();"
+    /** 顶部标题栏高度（dp）。网页延伸到透明标题栏后面，用 body 的 padding-top 避免内容被挡住。 */
+    fun setContentTopInset(dp: Float) {
+        if (contentTopInsetDp == dp) return
+        contentTopInsetDp = dp
+        applyContentInsets()
+    }
+
+    private fun applyContentInsets(view: WebView = webView) {
+        val top = contentTopInsetDp
+        val bottom = contentBottomInsetDp
+        val topScript = if (top > 0f) {
+            "document.body.style.setProperty('padding-top','${top}px','important');"
         } else {
-            "(function(){if(document.body){document.body.style.removeProperty('padding-bottom');}})();"
+            "document.body.style.removeProperty('padding-top');"
         }
+        val bottomScript = if (bottom > 0f) {
+            "document.body.style.setProperty('padding-bottom','${bottom}px','important');"
+        } else {
+            "document.body.style.removeProperty('padding-bottom');"
+        }
+        val script = "(function(){if(!document.body)return;$topScript$bottomScript})();"
         view.evaluateJavascript(script, null)
     }
 
@@ -1141,9 +1101,7 @@ class BrowserController(private val activity: ComponentActivity) {
             super.onPageCommitVisible(view, url)
             if (!url.isNullOrBlank()) {
                 view.evaluateJavascript(PageInjector.INJECT_CSS_JS, null)
-                if (playerPreferences.defaultPlayer != PlayerType.WEB) {
-                    view.evaluateJavascript(PageInjector.DISABLE_WEB_PLAYER_JS, null)
-                }
+                view.evaluateJavascript(PageInjector.DISABLE_WEB_PLAYER_JS, null)
             }
         }
 
@@ -1152,11 +1110,9 @@ class BrowserController(private val activity: ComponentActivity) {
             if (url.isNullOrBlank()) return
 
             view.evaluateJavascript(PageInjector.INJECT_JS, null)
-            if (playerPreferences.defaultPlayer != PlayerType.WEB) {
-                view.evaluateJavascript(PageInjector.DISABLE_WEB_PLAYER_JS, null)
-            }
+            view.evaluateJavascript(PageInjector.DISABLE_WEB_PLAYER_JS, null)
             view.evaluateJavascript(PageInjector.HOOK_PLAY_JS, null)
-            applyContentBottomInset(view)
+            applyContentInsets(view)
 
             if (pendingHistoryClear) {
                 view.clearHistory()
@@ -1320,27 +1276,12 @@ class BrowserController(private val activity: ComponentActivity) {
          */
         @JavascriptInterface
         fun onPlayClick(href: String, videoUrl: String, episodeName: String): Boolean {
-            val player = playerPreferences.defaultPlayer
-            if (player == PlayerType.WEB) return false
             val target = absoluteUrl(href) ?: return false
 
             activity.runOnUiThread {
                 if (videoUrl.isNotBlank()) {
                     val line = VideoLine(episodeName.ifBlank { "默认线路" }, videoUrl)
-                    when (player) {
-                        PlayerType.MEDIA3 -> openWithMedia3At(line, target)
-                        PlayerType.EXTERNAL -> {
-                            rememberPlayChoice(
-                                key = historyKey(target),
-                                videoUrl = videoUrl,
-                                player = "external",
-                                pageUrl = target,
-                                episodeName = episodeName,
-                            )
-                            openExternally(line)
-                        }
-                        PlayerType.WEB -> Unit
-                    }
+                    openWithMedia3At(line, target)
                 } else {
                     // 拿不到直链（多是切换线路），先加载目标页，提取到 m3u8 后自动接管
                     autoPlayUrl = target
@@ -1718,23 +1659,8 @@ class BrowserController(private val activity: ComponentActivity) {
         if (current != pending) return
         autoPlayUrl = null
         suppressMediaAutoPlay(false)
-        val player = playerPreferences.defaultPlayer
-        if (player == PlayerType.WEB) return
         val line = lines.firstOrNull { it.current } ?: lines.firstOrNull() ?: return
-        when (player) {
-            PlayerType.MEDIA3 -> openWithMedia3At(line, current)
-            PlayerType.EXTERNAL -> {
-                rememberPlayChoice(
-                    key = historyKey(current),
-                    videoUrl = line.url,
-                    player = "external",
-                    pageUrl = current,
-                    episodeName = line.name,
-                )
-                openExternally(line)
-            }
-            PlayerType.WEB -> Unit
-        }
+        openWithMedia3At(line, current)
         autoDownloadOnWifi(force = true)
     }
 
