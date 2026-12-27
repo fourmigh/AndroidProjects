@@ -145,6 +145,29 @@ class TaskExtractorTest {
     }
 
     @Test
+    fun hotContentTitleWinsOverSubtitleWithSameRightEdge() {
+        val cards = TaskExtractor.extract(
+            listOf(
+                ScreenElement("观看热门内容（2/5）", Bounds(286, 971, 893, 1046)),
+                ScreenElement("指定时间可完成任务", Bounds(286, 1056, 893, 1121)),
+                ScreenElement("去观看", Bounds(926, 984, 1170, 1105), clickable = true),
+                ScreenElement("快速通", Bounds(1014, 955, 1170, 1040))
+            ),
+            screenWidth = 1216,
+            screenHeight = 2688,
+            density = 3.25f
+        )
+
+        assertEquals(1, cards.size)
+        assertEquals(TaskMode.VIDEO, cards[0].mode)
+        assertEquals(TaskDecision.ELIGIBLE, cards[0].decision)
+        assertEquals("观看热门内容（2/5", cards[0].primaryTitle)
+        assertEquals("去观看", cards[0].action)
+        assertEquals(5, cards[0].targetCount)
+        assertEquals(2, cards[0].progressCurrent)
+    }
+
+    @Test
     fun keyIsStableWhenProgressCounterChanges() {
         fun extractAd(title: String): TaskCard = extract(
             listOf(

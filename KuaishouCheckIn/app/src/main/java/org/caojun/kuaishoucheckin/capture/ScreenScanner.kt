@@ -212,17 +212,32 @@ class ScreenScanner(
         for (element in elements) {
             val normalized = Rules.compact(element.text)
             if (normalized.isEmpty()) continue
-            val duplicate = result.any { existing ->
+            val duplicateIndex = result.indexOfFirst { existing ->
                 val existingText = Rules.compact(existing.text)
-                if (existingText.isEmpty()) return@any false
+                if (existingText.isEmpty()) return@indexOfFirst false
                 val closeX = abs(existing.bounds.centerX - element.bounds.centerX) <= tolX
                 val closeY = abs(existing.bounds.centerY - element.bounds.centerY) <= tolY
-                if (!closeX || !closeY) return@any false
+                if (!closeX || !closeY) return@indexOfFirst false
                 existingText == normalized ||
                     existingText.contains(normalized) ||
                     normalized.contains(existingText)
             }
-            if (!duplicate) result.add(element)
+            if (duplicateIndex < 0) {
+                result.add(element)
+                continue
+            }
+            val existing = result[duplicateIndex]
+            // 无障碍节点可能把“快速通”角标和按钮文字合并，不能让它把干净的 OCR
+            // “去观看/去完成”节点去重掉；此时保留原节点位置，换回精确动作文字。
+            if (!Rules.isActionLabel(existing.text)) {
+                val action = Rules.actionLabelOf(element.text)
+                if (action != null) {
+                    result[duplicateIndex] = existing.copy(
+                        text = action,
+                        clickable = existing.clickable || element.clickable
+                    )
+                }
+            }
         }
         return result
     }
@@ -256,7 +271,7 @@ class ScreenScanner(
             "今日打卡任务", "打卡任务", "连续打卡", "白拿好礼",
             "展开更多任务", "收起更多任务",
             "可任选一方式", "跳过今日任务", "今日视频任务", "今日广告任务",
-            "去看视频", "去看广告", "去完成", "观看热门内容"
+            "观看热门内容"
         )
     }
 }

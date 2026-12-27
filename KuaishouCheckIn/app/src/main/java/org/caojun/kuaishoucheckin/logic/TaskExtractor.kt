@@ -105,7 +105,9 @@ object TaskExtractor {
             val sortedRaw = raw.sortedWith(
                 compareBy<RawCandidate> { if (it.sameRow) 0 else 1 }
                     .thenBy { it.distance }
-                    .thenByDescending { it.element.bounds.bottom }
+                    // 主标题和下方说明文字可能右边界相同、横向距离打平；
+                    // 必须优先上面的主标题，否则“指定时间可完成任务”会被当成标题。
+                    .thenBy { it.element.bounds.top }
             )
 
             val titleCandidates = sortedRaw

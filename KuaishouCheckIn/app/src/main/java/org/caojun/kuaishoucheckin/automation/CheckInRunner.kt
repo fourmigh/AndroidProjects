@@ -37,6 +37,7 @@ private data class WatchOutcome(
 
 private enum class ReturnKind(val label: String) {
     LIST("已返回"),
+    TASK_CENTER_DONE("任务中心今日入口已消失"),
     AUTH("需要登录/验证"),
     PAY_STUCK("支付弹窗无法关闭"),
     LOST("返回次数用完"),
@@ -252,6 +253,26 @@ class CheckInRunner(
                     break
                 }
 
+                PageKind.TASK_CENTER -> {
+                    val enter = Controls.find(snap.elements, Controls.ENTER_ACTIVITY)
+                    if (enter == null) {
+                        // 今日连续打卡全部完成后，任务中心里的活动入口会消失。
+                        message = if (records.values.none {
+                                it.status == RecordStatus.PENDING || it.status == RecordStatus.FAILED
+                            }
+                        ) {
+                            "今日打卡任务已全部完成（任务中心今日入口已消失）"
+                        } else {
+                            summaryMessage(records)
+                        }
+                        break
+                    }
+                    setStatus("进入连续打卡活动页")
+                    tap(enter)
+                    delay(1_200)
+                    continue
+                }
+
                 PageKind.TASK_LIST -> {
                     // 必须先展开“更多任务”再提取/判断完成，否则折叠在下面的任务会漏掉。
                     if (expandTasksIfNeeded(snap)) {
@@ -465,6 +486,18 @@ class CheckInRunner(
         if (stopped()) return AttemptOutcome(AttemptKind.STOPPED, "已停止")
         when (ret) {
             ReturnKind.LIST -> Unit
+            ReturnKind.TASK_CENTER_DONE -> return when (watch.kind) {
+                WatchKind.COMPLETED -> AttemptOutcome(
+                    AttemptKind.DONE, "观看完成，任务中心今日入口已消失"
+                )
+                WatchKind.LIVE_ROOM_EXITED -> AttemptOutcome(
+                    AttemptKind.DONE, "退出直播间后任务中心今日入口已消失"
+                )
+                else -> AttemptOutcome(
+                    AttemptKind.UNVERIFIED,
+                    watch.detail.ifBlank { "任务中心今日入口已消失" }
+                )
+            }
             ReturnKind.AUTH -> return AttemptOutcome(
                 AttemptKind.INCOMPLETE, "检测到登录/验证页面，已停止，需要手动处理", fatal = true
             )
@@ -532,7 +565,8 @@ class CheckInRunner(
         var optionConfirmTaps = 0
         val targetCount = card.targetCount ?: 1
         val currentCount = card.progressCurrent ?: 0
-        val adsNeededThisWatch = if (mode == TaskMode.AD && targetCount > 1) {
+        // “观看热门内容（1/5）”这类任务虽然按视频归类，实际也可能进入激励广告页。
+        val adsNeededThisWatch = if (targetCount > 1) {
             (targetCount - currentCount).coerceAtLeast(1)
         } else {
             1
@@ -540,6 +574,8 @@ class CheckInRunner(
         var adsCompletedThisWatch = 0
         var adRewardPending = false
         var adRewardBackAttempts = 0
+        var rewardedAdLike = mode == TaskMode.AD
+        var lastCountdownValue: Int? = null
         var externalBacks = 0
         var rewardClicks = 0
         var lastRewardClickAt: Long? = null
@@ -585,11 +621,24 @@ class CheckInRunner(
             }
             emptyScans = 0
 
+            if (Controls.looksLikeRewardedAdPage(els, snap.height)) {
+                rewardedAdLike = true
+            }
+            val countdown = CountdownParser.extract(els)
+            val lastValueForGuard = lastCountdownValue
+            val lastSeenForGuard = lastCountdownSeenAt
+            val countdownLooksActive = rewardedAdLike && (
+                (countdown != null && countdown > 0) ||
+                    (everCountdown && lastValueForGuard != null && lastValueForGuard > 0 &&
+                        lastSeenForGuard != null &&
+                        sampledAt - lastSeenForGuard < lastValueForGuard * 1000L + 1_500L)
+                )
+
             // 激励广告结束后顶部出现“已成功领取奖励 ×”即视为本次观看完成。
             if (Controls.hasRewardSuccessBanner(els, snap.height)) {
-                // 计数广告任务（如 3/10）还差多次时：按返回回到方式选择弹窗，
-                // 继续点底部“去看广告”看下一个，而不是把弹窗关掉重新进任务页。
-                if (mode == TaskMode.AD &&
+                // 计数广告/热门内容任务还差多次时：按返回回到方式选择弹窗，
+                // 继续点底部“去看广告/去完成”看下一个，而不是把弹窗关掉重新进任务页。
+                if (rewardedAdLike &&
                     adsCompletedThisWatch + 1 < adsNeededThisWatch &&
                     adRewardBackAttempts < 2
                 ) {
@@ -615,8 +664,8 @@ class CheckInRunner(
 
                 PageKind.OPTION_SHEET -> {
                     // 看完一个广告按返回后重新回到这个方式弹窗：计一次完成，
-                    // 然后直接再点底部“去看广告”继续下一个。
-                    if (mode == TaskMode.AD && adRewardPending) {
+                    // 然后直接再点底部“去看广告/去完成”继续下一个。
+                    if (rewardedAdLike && adRewardPending) {
                         adsCompletedThisWatch++
                         adRewardPending = false
                         adRewardBackAttempts = 0
@@ -647,18 +696,26 @@ class CheckInRunner(
                 }
 
                 PageKind.TASK_CENTER -> {
-                    return if (everCountdown || lastRewardClickAt != null) {
-                        WatchOutcome(WatchKind.COMPLETED, "已回到任务中心")
+                    if (countdownLooksActive) {
+                        // 广告页被误判成任务中心时，倒计时没结束不能提前返回。
                     } else {
-                        WatchOutcome(WatchKind.RETURNED_TO_LIST, "点击后已回到任务中心")
+                        return if (everCountdown || lastRewardClickAt != null) {
+                            WatchOutcome(WatchKind.COMPLETED, "已回到任务中心")
+                        } else {
+                            WatchOutcome(WatchKind.RETURNED_TO_LIST, "点击后已回到任务中心")
+                        }
                     }
                 }
 
                 PageKind.TASK_LIST -> {
-                    return if (everCountdown || lastRewardClickAt != null) {
-                        WatchOutcome(WatchKind.COMPLETED, "已结束观看并返回任务页")
+                    if (countdownLooksActive) {
+                        // 广告页被误判成任务列表时，倒计时没结束不能提前返回。
                     } else {
-                        WatchOutcome(WatchKind.RETURNED_TO_LIST, "点击后仍在任务页或已提前返回")
+                        return if (everCountdown || lastRewardClickAt != null) {
+                            WatchOutcome(WatchKind.COMPLETED, "已结束观看并返回任务页")
+                        } else {
+                            WatchOutcome(WatchKind.RETURNED_TO_LIST, "点击后仍在任务页或已提前返回")
+                        }
                     }
                 }
 
@@ -708,11 +765,12 @@ class CheckInRunner(
                 PageKind.UNKNOWN -> Unit
             }
 
-            val countdown = CountdownParser.extract(els)
+            val adLike = mode == TaskMode.AD || rewardedAdLike
 
             // 倒计时仍大于 0 时只观察，不领取、不返回。
             if (countdown != null && countdown > 0) {
                 everCountdown = true
+                lastCountdownValue = countdown
                 lastCountdownSeenAt = sampledAt
                 noCountdownSince = sampledAt
                 rewardClicks = 0
@@ -722,32 +780,26 @@ class CheckInRunner(
 
                 val stalledFor = tracker.observe(countdown, sampledAt)
                 if (stalledFor >= config.stallMs) {
-                    when (mode) {
-                        TaskMode.VIDEO -> {
-                            if (swipeCount >= config.maxSwipesPerAttempt) {
-                                return WatchOutcome(
-                                    WatchKind.TIMEOUT,
-                                    "倒计时停滞，已上滑 $swipeCount 次仍未恢复"
-                                )
-                            }
-                            if (!swipeNextVideo(snap)) {
-                                return WatchOutcome(WatchKind.TIMEOUT, "上滑下一个视频失败")
-                            }
-                            swipeCount++
-                            tracker.markAction(now())
-                            setStatus("倒计时停滞，已上滑下一个视频")
-                            delay(900)
-                            continue
+                    if (adLike) {
+                        // 广告页不适用上滑规则，停滞超时后退出并按未完成处理。
+                        if (stalledFor >= config.adStallTimeoutMs) {
+                            return WatchOutcome(WatchKind.TIMEOUT, "广告倒计时停滞")
                         }
-
-                        TaskMode.AD -> {
-                            // 广告页不适用上滑规则，停滞超时后退出并按未完成处理。
-                            if (stalledFor >= config.adStallTimeoutMs) {
-                                return WatchOutcome(WatchKind.TIMEOUT, "广告倒计时停滞")
-                            }
+                    } else if (mode == TaskMode.VIDEO) {
+                        if (swipeCount >= config.maxSwipesPerAttempt) {
+                            return WatchOutcome(
+                                WatchKind.TIMEOUT,
+                                "倒计时停滞，已上滑 $swipeCount 次仍未恢复"
+                            )
                         }
-
-                        TaskMode.SIGN_IN -> Unit
+                        if (!swipeNextVideo(snap)) {
+                            return WatchOutcome(WatchKind.TIMEOUT, "上滑下一个视频失败")
+                        }
+                        swipeCount++
+                        tracker.markAction(now())
+                        setStatus("倒计时停滞，已上滑下一个视频")
+                        delay(900)
+                        continue
                     }
                 }
 
@@ -755,8 +807,23 @@ class CheckInRunner(
                 continue
             }
 
-            // 倒计时结束或页面本来就没有倒计时时，才允许点领奖/完成。
-            val reward = Controls.find(els, Controls.REWARD)
+            if (countdown != null && countdown == 0) {
+                // countdown == 0：记录倒计时结束，再允许进入后续领取/等待分支。
+                everCountdown = true
+                lastCountdownValue = 0
+                lastCountdownSeenAt = sampledAt
+                noCountdownSince = sampledAt
+                tracker.observe(0, sampledAt)
+            }
+
+            // 倒计时仍在进行但 OCR 暂时漏读时，不能用页面上的“领取/立即领取”等泛化按钮乱点。
+            val lastSeenValue = lastCountdownValue
+            val lastSeenAt = lastCountdownSeenAt
+            val countdownTimeElapsed = lastSeenValue != null && lastSeenAt != null &&
+                sampledAt - lastSeenAt >= lastSeenValue * 1000L + 1_000L
+            val rewardAllowed = !rewardedAdLike &&
+                (countdown == 0 || lastSeenValue == 0 || (everCountdown && countdownTimeElapsed))
+            val reward = if (rewardAllowed) Controls.find(els, Controls.REWARD) else null
             if (reward != null) {
                 val lastClick = lastRewardClickAt
                 if (lastClick != null && sampledAt - lastClick < 2_500L) {
@@ -775,22 +842,17 @@ class CheckInRunner(
             }
 
             // 没有可领取的奖励时，页面上的“继续观看”是安全按钮，出现时点它恢复播放/等待。
-            val continueControl = Controls.find(els, Controls.CONTINUE_WATCHING)
-            if (continueControl != null && lastRewardClickAt == null) {
-                tap(continueControl)
-                delay(800)
-                lastCountdownSeenAt = sampledAt
-                noCountdownSince = sampledAt
-                tracker.markAction(sampledAt)
-                continue
-            }
-
-            if (countdown != null) {
-                // countdown == 0 且没有奖励按钮：进入“倒计时刚结束”的等待分支。
-                everCountdown = true
-                lastCountdownSeenAt = sampledAt
-                noCountdownSince = sampledAt
-                tracker.observe(0, sampledAt)
+            // 激励广告页上的“继续观看”可能是广告素材按钮，不点。
+            if (!rewardedAdLike) {
+                val continueControl = Controls.find(els, Controls.CONTINUE_WATCHING)
+                if (continueControl != null && lastRewardClickAt == null) {
+                    tap(continueControl)
+                    delay(800)
+                    lastCountdownSeenAt = sampledAt
+                    noCountdownSince = sampledAt
+                    tracker.markAction(sampledAt)
+                    continue
+                }
             }
 
             // 已点过领奖/完成，页面没有返回任务列表，稍等后按完成交给返回阶段。
@@ -807,7 +869,7 @@ class CheckInRunner(
                 val lastSeen = lastCountdownSeenAt ?: sampledAt
                 val missingFor = sampledAt - lastSeen
 
-                if (mode == TaskMode.VIDEO) {
+                if (mode == TaskMode.VIDEO && !rewardedAdLike) {
                     // 视频任务在快手首页信息流里，倒计时悬浮标 OCR 偶尔会读不到；
                     // 这里绝不能因此按返回（按返回会退出信息流甚至退出快手）。
                     // 按用户经验，上滑下一个视频通常能让倒计时重新出现，只做有限次上滑。
@@ -832,8 +894,15 @@ class CheckInRunner(
                     continue
                 }
 
-                // 广告页仍按原逻辑：倒计时消失后短暂等待，再返回。
+                // 广告/激励广告页：倒计时暂时消失时，先按最后看到的剩余秒数等待，
+                // 没到预计结束时间前绝不按返回，避免倒计时没结束就提前退出。
                 if (missingFor >= config.countdownMissingMs) {
+                    val lastValue = lastCountdownValue ?: 0
+                    val waitAfterLastSeen = lastValue * 1000L + 1_500L
+                    if (missingFor < waitAfterLastSeen) {
+                        delay(config.pollMs)
+                        continue
+                    }
                     if (backAfterCountdownCount >= 2) {
                         return WatchOutcome(WatchKind.TIMEOUT, "倒计时结束后未能退出当前页面")
                     }
@@ -853,9 +922,14 @@ class CheckInRunner(
 
             // 还没见过倒计时：如果还停在“去观看/立即观看”引导页，或出现“看视频免费领 /
             // 支付 0.x 元立得”的二选一弹窗，只点明确免费/观看的那一项。
-            if (startWatchClicks < 2 && sampledAt - noCountdownSince >= 1_200L) {
+            // 已经识别成广告/落地页时禁止任何通用点击。
+            if (!rewardedAdLike && startWatchClicks < 2 && sampledAt - noCountdownSince >= 1_200L) {
                 val startControl = Controls.find(els, Controls.START_WATCHING)
-                    ?: Controls.findFreeWatchOption(els)
+                    ?: if (Controls.hasFreeChoiceDialog(els)) {
+                        Controls.findFreeWatchOption(els)
+                    } else {
+                        null
+                    }
                 if (startControl != null) {
                     tap(startControl)
                     startWatchClicks++
@@ -868,7 +942,7 @@ class CheckInRunner(
 
             // 还没见过倒计时：视频页如果提示“上滑继续观看”，直接上滑一次。
             val texts = els.map { Rules.normalize(it.text) }
-            val wantsSwipe = mode == TaskMode.VIDEO && texts.any { text ->
+            val wantsSwipe = mode == TaskMode.VIDEO && !rewardedAdLike && texts.any { text ->
                 (text.contains("上滑") || text.contains("滑动")) &&
                     (text.contains("继续") || text.contains("下一个") || text.contains("观看"))
             }
@@ -888,7 +962,11 @@ class CheckInRunner(
             if (sampledAt - noCountdownSince >= config.noCountdownTimeoutMs) {
                 return WatchOutcome(
                     WatchKind.TIMEOUT,
-                    if (mode == TaskMode.VIDEO) "未识别到视频任务倒计时" else "未识别到广告倒计时"
+                    if (mode == TaskMode.VIDEO && !rewardedAdLike) {
+                        "未识别到视频任务倒计时"
+                    } else {
+                        "未识别到广告倒计时"
+                    }
                 )
             }
             delay(config.pollMs)
@@ -1101,8 +1179,8 @@ class CheckInRunner(
                         tap(enter)
                         delay(1_000)
                     } else {
-                        session.pressBack()
-                        delay(800)
+                        // 今日连续打卡完成后任务中心入口会消失；此时再按返回会直接退出任务中心。
+                        return ReturnKind.TASK_CENTER_DONE
                     }
                 }
 

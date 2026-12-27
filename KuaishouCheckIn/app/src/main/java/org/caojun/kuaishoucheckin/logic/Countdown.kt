@@ -12,11 +12,14 @@ object CountdownParser {
     private val COUNT_NUMBER = Regex("$COUNT_PREFIX\\D{0,4}(\\d{1,3})(?!\\d|[:：.])")
     // OCR 可能把“倒计时 32:24”里的冒号漏掉/识别成点，变成“倒计时3224”。
     private val COUNT_MMSS = Regex("$COUNT_PREFIX\\D{0,4}(\\d{1,2})[.:：]?(\\d{2})(?!\\d)")
+    // 广告右上角/按钮上的“跳过 3s”“关闭广告 5s”是跳过等待时间，不是任务奖励倒计时。
+    private val SKIP_TIMER = Regex("(?:跳过(?:广告)?|关闭广告)\\D{0,4}\\d{1,3}\\s*(?:秒|s|S)?", RegexOption.IGNORE_CASE)
 
     private val HIGH_CUES = listOf(
         "倒计", "后可", "还需", "剩余", "还剩", "观看", "领取", "奖励",
-        "关闭", "跳过", "广告", "即可", "完成"
+        "关闭", "广告", "即可", "完成"
     )
+    private val STRONG_CUES = listOf("倒计", "后可", "还需", "剩余", "还剩")
 
     /**
      * 从屏幕文字中提取倒计时秒数。
@@ -31,9 +34,13 @@ object CountdownParser {
 
         val candidates = mutableListOf<Candidate>()
         for (raw in texts) {
-            val text = Rules.normalize(raw)
+            val text = Rules.normalize(raw.replace(SKIP_TIMER, ""))
             if (text.isEmpty()) continue
-            val priority = if (HIGH_CUES.any { text.contains(it) }) 2 else 1
+            val priority = when {
+                STRONG_CUES.any { text.contains(it) } -> 3
+                HIGH_CUES.any { text.contains(it) } -> 2
+                else -> 1
+            }
 
             COLON.findAll(text).forEach { match ->
                 val minutes = match.groupValues[1].toIntOrNull() ?: return@forEach

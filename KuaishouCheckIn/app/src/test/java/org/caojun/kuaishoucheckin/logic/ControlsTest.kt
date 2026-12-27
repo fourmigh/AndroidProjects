@@ -133,4 +133,57 @@ class ControlsTest {
         )
         assertEquals("领取奖励", chosen?.text)
     }
+
+    @Test
+    fun hotContentOptionSheetUsesBottomConfirmNotBackgroundTaskButton() {
+        val chosen = Controls.findOptionConfirm(
+            listOf(
+                el("观看热门内容（1/5）", 1010),
+                el("去观看", 1045),
+                el("可任选一方式完成任务", 1420),
+                el("跳过今日任务快速通", 1950),
+                el("支付0.39元+100金币", 2055),
+                el("去完成", 2411)
+            ),
+            screenHeight = 2688
+        )
+        assertEquals("去完成", chosen?.text)
+        assertEquals(2411, chosen?.bounds?.centerY)
+    }
+
+    @Test
+    fun recognizesRewardedAdPageAndDoesNotTreatTaskOptionSheetAsAd() {
+        val adElements = listOf(
+            el("20s后可领取奖励 ×", 180),
+            el("广告", 205),
+            el("立即下载", 2560),
+            el("了解详情", 2500)
+        )
+        assertEquals(true, Controls.looksLikeRewardedAdPage(adElements, 2688))
+
+        val optionSheet = listOf(
+            el("可任选一方式完成任务", 1420),
+            el("跳过今日任务快速通", 1950),
+            el("支付0.39元+100金币", 2055),
+            el("去完成", 2411)
+        )
+        assertEquals(false, Controls.looksLikeRewardedAdPage(optionSheet, 2688))
+        assertEquals(true, Controls.hasFreeChoiceDialog(optionSheet))
+    }
+
+    @Test
+    fun onlyAllowsFreeOptionClickInsideExplicitChoiceDialog() {
+        val adWithFreeText = listOf(
+            el("广告", 200),
+            el("免费领取", 1200),
+            el("了解详情", 2500)
+        )
+        assertEquals(false, Controls.hasFreeChoiceDialog(adWithFreeText))
+
+        val choice = listOf(
+            el("支付0.1元立得", 1200),
+            el("看视频免费领", 1300)
+        )
+        assertEquals(true, Controls.hasFreeChoiceDialog(choice))
+    }
 }

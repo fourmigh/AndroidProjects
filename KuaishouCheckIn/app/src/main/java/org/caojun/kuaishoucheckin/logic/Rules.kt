@@ -46,6 +46,7 @@ object Rules {
     )
 
     private val ACTION_LABELS_BY_LENGTH = ACTION_LABELS.sortedByDescending { it.length }
+    private val ACTION_BADGES = listOf("快速通", "极速通", "极速", "限时", "专享", "优先", "推荐")
 
     val DONE_LABELS = setOf(
         "已完成", "已领取", "已打卡", "已完成打卡", "已签到", "已观看", "已结束",
@@ -89,7 +90,26 @@ object Rules {
      * 这里允许末尾命中标准按钮文字且前面只多出最多 2 个字符。
      */
     fun actionLabelOf(text: String): String? {
-        val value = normalize(text)
+        val raw = normalize(text)
+        if (raw in ACTION_LABELS) return raw
+
+        // 任务按钮上可能叠着“快速通”等角标，无障碍节点会把角标文字和按钮文字合并，
+        // 例如“快速通去观看”“去观看快速通”。去掉这些已知修饰后再按动作按钮识别。
+        var value = raw
+        var changed = true
+        while (changed) {
+            changed = false
+            for (badge in ACTION_BADGES) {
+                if (value.startsWith(badge) && value.length > badge.length) {
+                    value = value.removePrefix(badge)
+                    changed = true
+                }
+                if (value.endsWith(badge) && value.length > badge.length) {
+                    value = value.removeSuffix(badge)
+                    changed = true
+                }
+            }
+        }
         if (value in ACTION_LABELS) return value
         if (value.length > 10) return null
         return ACTION_LABELS_BY_LENGTH.firstOrNull { label ->

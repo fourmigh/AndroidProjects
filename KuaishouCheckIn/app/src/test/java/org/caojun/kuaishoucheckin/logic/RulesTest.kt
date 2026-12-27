@@ -32,6 +32,14 @@ class RulesTest {
     }
 
     @Test
+    fun actionLabelToleratesBadgeDecorations() {
+        assertEquals("去观看", Rules.actionLabelOf("快速通去观看"))
+        assertEquals("去观看", Rules.actionLabelOf("去观看快速通"))
+        assertEquals("去完成", Rules.actionLabelOf("快速通去完成"))
+        assertEquals(null, Rules.actionLabelOf("快速通"))
+    }
+
+    @Test
     fun contextNoiseRecognizesChromeAndButtons() {
         assertTrue(Rules.isContextNoise("去完成"))
         assertTrue(Rules.isContextNoise("已完成"))

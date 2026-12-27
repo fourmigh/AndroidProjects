@@ -53,7 +53,7 @@ object PageDetector {
 
         // 快手首页的“任务中心”里也有一行“连续打卡 白拿好礼 / 去打卡”，
         // 它本身不是活动任务页，必须先于任务列表识别出来。
-        if (isTaskCenter(texts)) return PageKind.TASK_CENTER
+        if (isTaskCenter(texts, expectingList)) return PageKind.TASK_CENTER
 
         if (isTaskList(elements, texts, expectingList)) return PageKind.TASK_LIST
 
@@ -117,14 +117,16 @@ object PageDetector {
     private fun isOptionSheet(texts: List<String>): Boolean =
         texts.any { text -> OPTION_SHEET_CUES.any { text.contains(it) } }
 
-    private fun isTaskCenter(texts: List<String>): Boolean {
+    private fun isTaskCenter(texts: List<String>, expectingList: Boolean): Boolean {
         val hasCenterCue = texts.any { text ->
             text.contains("任务中心") || text.contains("日常任务") || text.contains("金币商城")
         }
         val hasActivityRow = texts.any { text ->
             text.contains("连续打卡") || text.contains("去打卡")
         }
-        return hasCenterCue && hasActivityRow
+        // 今日连续打卡全部完成后，任务中心里的“连续打卡 白拿好礼”入口会消失。
+        // 已经处于返回/校验阶段时，仍要把只剩任务中心特征的页面认出来，避免继续按返回退出快手。
+        return hasCenterCue && (hasActivityRow || expectingList)
     }
 
     private fun isAuth(texts: List<String>): Boolean =

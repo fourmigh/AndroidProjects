@@ -4,7 +4,8 @@ package org.caojun.kuaishoucheckin.logic
 object Controls {
 
     val CONTINUE_WATCHING = listOf("继续观看")
-    val REWARD = listOf("领取奖励", "立即领取", "开心收下", "收下奖励", "领取", "完成", "好的", "知道了")
+    // 广告/任务页上可能本来就有“完成/好的/知道了”等普通按钮，不能当作领奖按钮乱点。
+    val REWARD = listOf("领取奖励", "立即领取", "开心收下", "收下奖励", "领取")
 
     /** 点击任务后若先出现“去观看”引导页，再点一次进入真正的视频/广告页。 */
     val START_WATCHING = listOf(
@@ -206,6 +207,53 @@ object Controls {
         }
         return candidates.firstOrNull { Rules.normalize(it.text).contains("免费") }
             ?: candidates.firstOrNull()
+    }
+
+    private val AD_TOP_LABELS = setOf("广告", "赞助", "推广", "广告创意")
+    private val AD_LANDING_CUES = listOf(
+        "立即下载", "了解详情", "查看详情", "立即查看", "打开应用",
+        "立即打开", "去打开", "下载应用", "去下载", "去安装", "立即安装",
+        "立即体验"
+    )
+    private val AD_REWARD_COUNTDOWN_CUES = listOf(
+        "后可领取奖励", "后可获得奖励", "后可领奖励", "后可关闭广告", "后可关闭"
+    )
+    private val CHOICE_DIALOG_CUES = listOf(
+        "可任选一方式", "任选一种方式", "选择一种方式"
+    )
+
+    /** 是否是激励广告/广告落地页，避免把广告素材上的按钮当成任务操作按钮点击。 */
+    fun looksLikeRewardedAdPage(elements: List<ScreenElement>, screenHeight: Int): Boolean {
+        if (hasRewardSuccessBanner(elements, screenHeight)) return true
+        val texts = elements.map { Rules.normalize(it.text) }.filter { it.isNotEmpty() }
+        if (texts.any { text -> AD_REWARD_COUNTDOWN_CUES.any { text.contains(it) } }) return true
+
+        val hasTaskSkipCue = texts.any { text ->
+            text.contains("跳过今日任务") || text.contains("跳过本次任务")
+        }
+        val hasSkipTimer = !hasTaskSkipCue && texts.any { text ->
+            text.contains("跳过") && !text.contains("跳过今日任务")
+        }
+        val hasLandingCue = texts.any { text ->
+            AD_LANDING_CUES.any { text.contains(it) }
+        }
+        val topHasAdLabel = screenHeight > 0 && elements.any { element ->
+            element.bounds.centerY <= screenHeight * 0.35f &&
+                Rules.normalize(element.text) in AD_TOP_LABELS
+        }
+        val hasCountdown = CountdownParser.extract(elements) != null
+        return (topHasAdLabel && (hasSkipTimer || hasLandingCue || hasCountdown)) ||
+            (hasSkipTimer && hasCountdown && !hasTaskSkipCue)
+    }
+
+    /** 免费/付费二选一弹窗：只有明确弹窗语境才允许点“免费看视频”选项。 */
+    fun hasFreeChoiceDialog(elements: List<ScreenElement>): Boolean {
+        val texts = elements.map { Rules.normalize(it.text) }.filter { it.isNotEmpty() }
+        if (texts.any { text -> CHOICE_DIALOG_CUES.any { text.contains(it) } }) return true
+        if (texts.any { text -> Rules.containsAny(text, Rules.PAID_KEYWORDS) != null }) {
+            return findFreeWatchOption(elements) != null
+        }
+        return false
     }
 
     fun containsAny(elements: List<ScreenElement>, labels: List<String>): Boolean {

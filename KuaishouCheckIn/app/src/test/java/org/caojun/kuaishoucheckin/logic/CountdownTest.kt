@@ -15,6 +15,19 @@ class CountdownTest {
     }
 
     @Test
+    fun ignoresSkipTimerEvenWhenTotalCountdownIsBare() {
+        assertEquals(
+            15,
+            CountdownParser.extractTexts(listOf("广告", "00:15", "跳过 3s"))
+        )
+        assertEquals(
+            20,
+            CountdownParser.extractTexts(listOf("20s后可领取奖励 ×", "跳过 5s"))
+        )
+        assertNull(CountdownParser.extractTexts(listOf("跳过 3s")))
+    }
+
+    @Test
     fun parsesColonFormat() {
         assertEquals(15, CountdownParser.extractTexts(listOf("广告 00:15")))
         assertEquals(65, CountdownParser.extractTexts(listOf("01:05")))

@@ -74,6 +74,20 @@ class PageDetectorTest {
     }
 
     @Test
+    fun completedTaskCenterWithoutActivityRowStillDetectedWhenReturning() {
+        val elements = listOf(
+            el("任务中心", 150),
+            el("金币商城 规则", 200),
+            el("我的金币", 320),
+            el("日常任务", 900),
+            el("看广告得金币", 1350),
+            el("领福利", 1400)
+        )
+        assertEquals(PageKind.UNKNOWN, PageDetector.detect(elements))
+        assertEquals(PageKind.TASK_CENTER, PageDetector.detect(elements, expectingList = true))
+    }
+
+    @Test
     fun optionSheetOverDimmedTaskListWinsOverTaskList() {
         val kind = PageDetector.detect(
             listOf(
