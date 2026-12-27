@@ -64,11 +64,15 @@ class MainActivity : ComponentActivity() {
             controller.onResume()
             controller.refreshHistory()
             controller.autoDownloadOnWifi()
+            controller.historySync.onForeground()
         }
     }
 
     override fun onPause() {
-        if (::controller.isInitialized) controller.onPause()
+        if (::controller.isInitialized) {
+            controller.historySync.onBackground()
+            controller.onPause()
+        }
         super.onPause()
     }
 

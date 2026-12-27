@@ -68,6 +68,16 @@ HistoryPanel(
 - 每集的下载图标随状态变化：下载 / 暂停 / 继续 / 重试 / 删除；
 - 删除、清空、删除下载都会二次确认。
 
+### 跨端历史合并（同步用）
+
+- `HistoryStore.snapshot()` 返回 `HistorySnapshot(entries, deleted, clearedAt)`；`encodeSnapshot()` / `decodeSnapshot()` 负责同步 JSON（格式与 macOS 版一致，`deleted` 的 key 是条目 key 或 `条目key|集key`，值为删除时间）。
+- `HistoryStore.mergeRemote(remote)` 用 `HistoryMerge.merge` 合并并写回本地，返回合并结果；与合并先后顺序无关、重复合并结果不变。
+- 合并规则：集取并集；每集进度只认真正看过的记录（`p > 0` 或 `d > 0`），`t` 新者胜，集名/URL/m3u8 空值互补，`sources` 按 `sid` 并集；条目当前集、标题、播放器跟随 `at` 较新一端；已有 `series:{id}` 时另一端残留的 `p:{videoId}` 并进对应集后丢弃；按最近活动倒序取前 100 条。
+- 删除整部剧、删除一集、清空历史、换源替换旧集 key 都会写时间戳墓碑：比标记旧的内容不会从另一端复活，之后重新观看产生更新的时间会自动恢复；`clear()` 记 `clearedAt`。
+- `seedEpisodes()` 对没看过的预填集 `updatedAt` 写 0，不再用当前时间，避免预填动作盖掉另一端的真实进度。
+- 所有公开方法已加锁，可从同步线程调用；`HistoryStore.changeVersion` 每次本地变化（保存、删除、清空、合并）自增，宿主可用它判断是否需要推送。
+- 单测：`./gradlew :player:testDebugUnitTest`（合并、墓碑、系列吸收、100 条截断、交换律/幂等、JSON 往返、`0` 选集归一）。
+
 ## 视频缓存与下载
 
 - `PlayerVideoCache`：`SimpleCache` + `NoOpCacheEvictor`，目录 `filesDir/media3`；

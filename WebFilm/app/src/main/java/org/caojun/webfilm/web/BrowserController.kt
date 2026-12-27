@@ -58,9 +58,11 @@ import org.caojun.player.PlayerType
 import org.caojun.player.history.EpisodeProgress
 import org.caojun.player.history.EpisodeSeed
 import org.caojun.player.history.HistoryEntry
+import org.caojun.player.history.HistorySnapshot
 import org.caojun.player.history.HistoryStore
 import org.caojun.player.history.SeriesMemberSeed
 import org.caojun.series.SeriesResolver
+import org.caojun.webfilm.sync.HistorySyncManager
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
@@ -84,6 +86,7 @@ class BrowserController(private val activity: ComponentActivity) {
 
     var history by mutableStateOf(historyStore.load())
         private set
+    val historySync: HistorySyncManager = HistorySyncManager(activity, this)
     private val initialNav = loadNav()
     private val hadNavCache = settings.navCacheBase == settings.baseUrl &&
         settings.navCacheJson.isNotBlank() &&
@@ -891,6 +894,27 @@ class BrowserController(private val activity: ComponentActivity) {
 
     fun refreshHistory() {
         history = historyStore.load()
+    }
+
+    // ---------------------------------------------------------------- 局域网历史同步
+
+    /** 当前历史的完整同步快照。 */
+    fun historyForSync(): HistorySnapshot = historyStore.snapshot()
+
+    fun encodeHistorySnapshot(snapshot: HistorySnapshot): String =
+        historyStore.encodeSnapshot(snapshot)
+
+    fun decodeHistorySnapshot(raw: String): HistorySnapshot? =
+        historyStore.decodeSnapshot(raw)
+
+    /** 本地历史版本号，每次保存/删除/清空/合并都会自增。 */
+    fun historyVersion(): Long = historyStore.changeVersion
+
+    /** 合并另一端的历史快照并刷新界面列表。 */
+    fun mergeHistoryFromSync(remote: HistorySnapshot): HistorySnapshot {
+        val merged = historyStore.mergeRemote(remote)
+        history = historyStore.load()
+        return merged
     }
 
     fun clearHistory() {
@@ -1704,6 +1728,7 @@ class BrowserController(private val activity: ComponentActivity) {
     }
 
     fun onDestroy() {
+        historySync.onDestroy()
         PlayerProgressBus.listener = null
         webView.removeCallbacks(navTimeoutTask)
         exitFullscreen()

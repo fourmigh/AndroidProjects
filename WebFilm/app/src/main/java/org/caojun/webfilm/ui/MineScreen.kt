@@ -422,6 +422,10 @@ private fun SettingsPanel(
         }
 
         item {
+            HistorySyncCard(controller.historySync)
+        }
+
+        item {
             PlayerAccentSetting()
         }
 

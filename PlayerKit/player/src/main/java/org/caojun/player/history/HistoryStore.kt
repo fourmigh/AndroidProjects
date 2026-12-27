@@ -1,8 +1,6 @@
 package org.caojun.player.history
 
 import android.content.Context
-import org.json.JSONArray
-import org.json.JSONObject
 
 /** 预填某部剧时的一条集信息。 */
 data class EpisodeSeed(
@@ -23,61 +21,33 @@ data class SeriesMemberSeed(
     val videoUrl: String = "",
 )
 
-/** 观看历史，JSON 存在 SharedPreferences 中，最多 [MAX_ENTRIES] 条。 */
+/**
+ * 观看历史，JSON 存在 SharedPreferences 中，最多 [MAX_ENTRIES] 条。
+ *
+ * 删除标记（墓碑）和清空时间单独存在同一 SharedPreferences 的 key 里，
+ * `entries` 的 JSON 结构保持不变。所有公开方法都加锁，
+ * 允许同步线程和界面线程同时访问。
+ */
 class HistoryStore(context: Context) {
 
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private val lock = Any()
 
-    fun load(): List<HistoryEntry> {
-        val raw = prefs.getString(KEY_ENTRIES, null) ?: return emptyList()
-        return runCatching {
-            val array = JSONArray(raw)
-            buildList {
-                for (i in 0 until array.length()) {
-                    val item = array.optJSONObject(i) ?: continue
-                    val url = item.optString("url")
-                    if (url.isBlank()) continue
-                    val episodes = normalizeEpisodes(parseEpisodes(item.optJSONObject("episodes")))
-                    var episodeKey = item.optString("episodeKey", "")
-                    if (episodeKey == "0") {
-                        val episodeName = item.optString("episode", "")
-                        episodeKey = episodes.entries.firstOrNull {
-                            it.key != "0" &&
-                                episodeName.isNotBlank() &&
-                                it.value.episodeName == episodeName
-                        }?.key ?: episodes.keys
-                            .filter { it != "0" }
-                            .minByOrNull { it.toLongOrNull() ?: Long.MAX_VALUE }
-                            ?: episodeKey
-                    }
-                    add(
-                        HistoryEntry(
-                            key = item.optString("key", url),
-                            title = item.optString("title", "未命名"),
-                            url = url,
-                            updatedAt = item.optLong("at", 0L),
-                            episodeName = item.optString("episode", ""),
-                            positionMs = item.optLong("position", 0L),
-                            durationMs = item.optLong("duration", 0L),
-                            episodeKey = episodeKey,
-                            episodes = episodes,
-                            videoUrl = item.optString("videoUrl", ""),
-                            lastPlayer = item.optString("lastPlayer", "web"),
-                            seriesId = item.optInt("seriesId", 0),
-                            seriesName = item.optString("seriesName", ""),
-                            seriesOrder = item.optInt("seriesOrder", 0),
-                        )
-                    )
-                }
-            }
-        }.getOrDefault(emptyList())
-    }
+    /** 本地历史每次变化（保存、删除、清空、合并）都会自增，供同步判断是否需要推送。 */
+    @Volatile
+    var changeVersion: Long = 0L
+        private set
 
-    fun record(entry: HistoryEntry) {
-        val list = load().toMutableList()
+    fun load(): List<HistoryEntry> = synchronized(lock) { loadLocked() }
+
+    private fun loadLocked(): List<HistoryEntry> =
+        HistoryJson.parseEntries(prefs.getString(KEY_ENTRIES, null))
+
+    fun record(entry: HistoryEntry) = synchronized(lock) {
+        val list = loadLocked().toMutableList()
         list.removeAll { it.key == entry.key }
         list.add(0, entry)
-        save(list.take(MAX_ENTRIES))
+        saveLocked(list.take(MAX_ENTRIES))
     }
 
     /** 只更新进度，保留标题、URL 等已有信息。 */
@@ -89,10 +59,10 @@ class HistoryStore(context: Context) {
         durationMs: Long,
         videoUrl: String = "",
         url: String = "",
-    ) {
-        val list = load().toMutableList()
+    ) = synchronized(lock) {
+        val list = loadLocked().toMutableList()
         val index = list.indexOfFirst { it.key == key }
-        if (index < 0) return
+        if (index < 0) return@synchronized
 
         val current = list[index]
         val targetKey = resolveEpisodeKey(current, episodeKey, episodeName)
@@ -116,7 +86,7 @@ class HistoryStore(context: Context) {
             current.episodeName == nextEpisode &&
             (videoUrl.isBlank() || current.videoUrl == videoUrl)
         ) {
-            return
+            return@synchronized
         }
 
         val now = System.currentTimeMillis()
@@ -130,6 +100,8 @@ class HistoryStore(context: Context) {
             lastPlayer = current.lastPlayer,
             sources = existing?.sources.orEmpty(),
             order = existing?.order ?: 0,
+            sourceInvalid = existing?.sourceInvalid ?: false,
+            qualityRank = existing?.qualityRank ?: 0,
         )
         val episodes = current.episodes.toMutableMap()
         if (targetKey != episodeKey) episodes.remove(episodeKey)
@@ -143,33 +115,7 @@ class HistoryStore(context: Context) {
             episodes = episodes,
             videoUrl = videoUrl.ifBlank { current.videoUrl },
         )
-        save(list)
-    }
-
-    /** 把旧的默认选集 `0` 合并到实际的第一集，避免出现两条「第01集」。 */
-    private fun normalizeEpisodes(
-        episodes: Map<String, EpisodeProgress>,
-    ): Map<String, EpisodeProgress> {
-        val zero = episodes["0"] ?: return episodes
-        val targetKey = episodes.entries.firstOrNull {
-            it.key != "0" &&
-                zero.episodeName.isNotBlank() &&
-                it.value.episodeName == zero.episodeName
-        }?.key ?: episodes.keys
-            .filter { it != "0" }
-            .minByOrNull { it.toLongOrNull() ?: Long.MAX_VALUE }
-            ?: return episodes
-        val target = episodes[targetKey] ?: return episodes
-        val zeroIsNewer = zero.updatedAt > target.updatedAt
-        val merged = target.copy(
-            positionMs = if (zeroIsNewer) zero.positionMs else target.positionMs,
-            durationMs = if (zeroIsNewer) zero.durationMs else target.durationMs,
-            updatedAt = maxOf(zero.updatedAt, target.updatedAt),
-            url = target.url.ifBlank { zero.url },
-            videoUrl = target.videoUrl.ifBlank { zero.videoUrl },
-            lastPlayer = if (zeroIsNewer) zero.lastPlayer else target.lastPlayer,
-        )
-        return episodes - "0" + (targetKey to merged)
+        saveLocked(list)
     }
 
     /** `0` 是站点默认选集，映射到实际的第一集，避免出现两个「第01集」。 */
@@ -194,6 +140,7 @@ class HistoryStore(context: Context) {
     /**
      * 预填整部剧的集。当前线路的每一条都会写入，
      * 已存在的集保留进度，只更新集名、URL 和视频源。
+     * 新预填、没看过的集 `updatedAt` 写 0，避免同步时盖掉另一端的真实进度。
      */
     fun seedEpisodes(
         key: String,
@@ -201,9 +148,9 @@ class HistoryStore(context: Context) {
         pageUrl: String,
         sid: String,
         seeds: List<EpisodeSeed>,
-    ) {
-        if (seeds.isEmpty()) return
-        val list = load().toMutableList()
+    ) = synchronized(lock) {
+        if (seeds.isEmpty()) return@synchronized
+        val list = loadLocked().toMutableList()
         val index = list.indexOfFirst { it.key == key }
         val now = System.currentTimeMillis()
         val current = if (index >= 0) {
@@ -232,7 +179,7 @@ class HistoryStore(context: Context) {
             episodes[seed.id] = (existing ?: EpisodeProgress(
                 positionMs = 0L,
                 durationMs = 0L,
-                updatedAt = now,
+                updatedAt = 0L,
             )).copy(
                 episodeName = seed.name,
                 url = buildEpisodeUrl(pageUrl, seed.id),
@@ -247,7 +194,7 @@ class HistoryStore(context: Context) {
             episodes = episodes,
         )
         if (index >= 0) list[index] = updated else list.add(0, updated)
-        save(list.take(MAX_ENTRIES))
+        saveLocked(list.take(MAX_ENTRIES))
     }
 
     /** 取某部剧某一集已保存的进度。 */
@@ -255,87 +202,89 @@ class HistoryStore(context: Context) {
         load().firstOrNull { it.key == key }?.episodes?.get(episodeKey)
 
     /** Media3 播放列表切集：只更新当前集指针和顺序，不改已有进度。 */
-    fun setCurrentEpisode(key: String, episodeKey: String, episodeName: String) {
-        val list = load().toMutableList()
-        val index = list.indexOfFirst { it.key == key }
-        if (index < 0) return
-        val current = list[index]
-        val targetKey = resolveEpisodeKey(current, episodeKey, episodeName)
-        val existing = current.episodes[targetKey] ?: current.episodes[episodeKey]
-        val episodes = current.episodes.toMutableMap()
-        if (existing == null) {
-            episodes[targetKey] = EpisodeProgress(
-                positionMs = 0L,
-                durationMs = 0L,
+    fun setCurrentEpisode(key: String, episodeKey: String, episodeName: String) =
+        synchronized(lock) {
+            val list = loadLocked().toMutableList()
+            val index = list.indexOfFirst { it.key == key }
+            if (index < 0) return@synchronized
+            val current = list[index]
+            val targetKey = resolveEpisodeKey(current, episodeKey, episodeName)
+            val existing = current.episodes[targetKey] ?: current.episodes[episodeKey]
+            val episodes = current.episodes.toMutableMap()
+            if (existing == null) {
+                episodes[targetKey] = EpisodeProgress(
+                    positionMs = 0L,
+                    durationMs = 0L,
+                    updatedAt = System.currentTimeMillis(),
+                    episodeName = episodeName,
+                    url = current.url,
+                    videoUrl = current.videoUrl,
+                    lastPlayer = current.lastPlayer,
+                )
+            } else if (episodeName.isNotBlank() && existing.episodeName != episodeName) {
+                episodes[targetKey] = existing.copy(episodeName = episodeName)
+            }
+            val target = episodes[targetKey] ?: return@synchronized
+            if (current.episodeKey == targetKey &&
+                current.episodeName == target.episodeName &&
+                current.videoUrl == target.videoUrl &&
+                current.url == target.url
+            ) {
+                return@synchronized
+            }
+            list[index] = current.copy(
+                episodeKey = targetKey,
+                episodeName = target.episodeName.ifBlank { episodeName },
+                url = target.url.ifBlank { current.url },
                 updatedAt = System.currentTimeMillis(),
-                episodeName = episodeName,
-                url = current.url,
-                videoUrl = current.videoUrl,
-                lastPlayer = current.lastPlayer,
+                positionMs = target.positionMs,
+                durationMs = target.durationMs,
+                videoUrl = target.videoUrl.ifBlank { current.videoUrl },
+                episodes = episodes,
             )
-        } else if (episodeName.isNotBlank() && existing.episodeName != episodeName) {
-            episodes[targetKey] = existing.copy(episodeName = episodeName)
+            saveLocked(list)
         }
-        val target = episodes[targetKey] ?: return
-        if (current.episodeKey == targetKey &&
-            current.episodeName == target.episodeName &&
-            current.videoUrl == target.videoUrl &&
-            current.url == target.url
-        ) {
-            return
-        }
-        list[index] = current.copy(
-            episodeKey = targetKey,
-            episodeName = target.episodeName.ifBlank { episodeName },
-            url = target.url.ifBlank { current.url },
-            updatedAt = System.currentTimeMillis(),
-            positionMs = target.positionMs,
-            durationMs = target.durationMs,
-            videoUrl = target.videoUrl.ifBlank { current.videoUrl },
-            episodes = episodes,
-        )
-        save(list)
-    }
 
     /** 更新上次播放页地址、集名和集标识，保留已有进度。 */
-    fun updatePage(key: String, url: String, episodeKey: String, episodeName: String) {
-        val list = load().toMutableList()
-        val index = list.indexOfFirst { it.key == key }
-        if (index < 0) return
-        val current = list[index]
-        val targetKey = resolveEpisodeKey(current, episodeKey, episodeName)
-        val existing = current.episodes[targetKey] ?: current.episodes[episodeKey]
-        val episode = (existing ?: EpisodeProgress(0L, 0L, 0L)).copy(
-            episodeName = episodeName,
-            url = url,
-        )
-        if (current.url == url &&
-            current.episodeKey == targetKey &&
-            current.episodeName == episodeName &&
-            existing?.url == url
-        ) {
-            return
+    fun updatePage(key: String, url: String, episodeKey: String, episodeName: String) =
+        synchronized(lock) {
+            val list = loadLocked().toMutableList()
+            val index = list.indexOfFirst { it.key == key }
+            if (index < 0) return@synchronized
+            val current = list[index]
+            val targetKey = resolveEpisodeKey(current, episodeKey, episodeName)
+            val existing = current.episodes[targetKey] ?: current.episodes[episodeKey]
+            val episode = (existing ?: EpisodeProgress(0L, 0L, 0L)).copy(
+                episodeName = episodeName,
+                url = url,
+            )
+            if (current.url == url &&
+                current.episodeKey == targetKey &&
+                current.episodeName == episodeName &&
+                existing?.url == url
+            ) {
+                return@synchronized
+            }
+            val episodes = current.episodes.toMutableMap()
+            if (targetKey != episodeKey) episodes.remove(episodeKey)
+            episodes[targetKey] = episode
+            list[index] = current.copy(
+                url = url,
+                episodeKey = targetKey,
+                episodeName = episodeName,
+                updatedAt = System.currentTimeMillis(),
+                episodes = episodes,
+            )
+            saveLocked(list)
         }
-        val episodes = current.episodes.toMutableMap()
-        if (targetKey != episodeKey) episodes.remove(episodeKey)
-        episodes[targetKey] = episode
-        list[index] = current.copy(
-            url = url,
-            episodeKey = targetKey,
-            episodeName = episodeName,
-            updatedAt = System.currentTimeMillis(),
-            episodes = episodes,
-        )
-        save(list)
-    }
 
     /** 记住这部剧上次使用的播放器：web / media3 / external。 */
-    fun setLastPlayer(key: String, player: String) {
-        val list = load().toMutableList()
+    fun setLastPlayer(key: String, player: String) = synchronized(lock) {
+        val list = loadLocked().toMutableList()
         val index = list.indexOfFirst { it.key == key }
-        if (index < 0) return
+        if (index < 0) return@synchronized
         val current = list[index]
-        if (current.lastPlayer == player) return
+        if (current.lastPlayer == player) return@synchronized
         val targetKey = resolveEpisodeKey(current, current.episodeKey, current.episodeName)
         list[index] = current.copy(
             lastPlayer = player,
@@ -347,67 +296,72 @@ class HistoryStore(context: Context) {
                 }
             },
         )
-        save(list)
+        saveLocked(list)
     }
 
     /** 保存某集的 m3u8，供历史直接用 Media3 / 外部播放器打开。 */
-    fun setVideoUrl(key: String, videoUrl: String, episodeKey: String = "") {
-        if (videoUrl.isBlank()) return
-        val list = load().toMutableList()
-        val index = list.indexOfFirst { it.key == key }
-        if (index < 0) return
-        val current = list[index]
-        val targetKey = if (episodeKey.isBlank()) {
-            resolveEpisodeKey(current, current.episodeKey, current.episodeName)
-        } else {
-            resolveEpisodeKey(current, episodeKey, "")
-        }
-        val episode = current.episodes[targetKey]?.copy(videoUrl = videoUrl)
-        if (current.videoUrl == videoUrl &&
-            (targetKey != current.episodeKey || episode?.videoUrl == videoUrl)
-        ) {
-            return
-        }
-        list[index] = current.copy(
-            videoUrl = videoUrl,
-            episodes = if (episode != null) {
-                current.episodes + (targetKey to episode)
+    fun setVideoUrl(key: String, videoUrl: String, episodeKey: String = "") =
+        synchronized(lock) {
+            if (videoUrl.isBlank()) return@synchronized
+            val list = loadLocked().toMutableList()
+            val index = list.indexOfFirst { it.key == key }
+            if (index < 0) return@synchronized
+            val current = list[index]
+            val targetKey = if (episodeKey.isBlank()) {
+                resolveEpisodeKey(current, current.episodeKey, current.episodeName)
             } else {
-                current.episodes
-            },
-        )
-        save(list)
-    }
+                resolveEpisodeKey(current, episodeKey, "")
+            }
+            val episode = current.episodes[targetKey]?.copy(videoUrl = videoUrl)
+            if (current.videoUrl == videoUrl &&
+                (targetKey != current.episodeKey || episode?.videoUrl == videoUrl)
+            ) {
+                return@synchronized
+            }
+            list[index] = current.copy(
+                videoUrl = videoUrl,
+                episodes = if (episode != null) {
+                    current.episodes + (targetKey to episode)
+                } else {
+                    current.episodes
+                },
+            )
+            saveLocked(list)
+        }
 
     /** 系列预填 m3u8：只在还没有视频地址时写入，避免覆盖正在看的线路和已下载内容。 */
-    fun fillVideoUrl(key: String, videoUrl: String, episodeKey: String = "") {
-        if (videoUrl.isBlank()) return
-        val list = load().toMutableList()
-        val index = list.indexOfFirst { it.key == key }
-        if (index < 0) return
-        val current = list[index]
-        val targetKey = if (episodeKey.isBlank()) {
-            resolveEpisodeKey(current, current.episodeKey, current.episodeName)
-        } else {
-            resolveEpisodeKey(current, episodeKey, "")
+    fun fillVideoUrl(key: String, videoUrl: String, episodeKey: String = "") =
+        synchronized(lock) {
+            if (videoUrl.isBlank()) return@synchronized
+            val list = loadLocked().toMutableList()
+            val index = list.indexOfFirst { it.key == key }
+            if (index < 0) return@synchronized
+            val current = list[index]
+            val targetKey = if (episodeKey.isBlank()) {
+                resolveEpisodeKey(current, current.episodeKey, current.episodeName)
+            } else {
+                resolveEpisodeKey(current, episodeKey, "")
+            }
+            val episode = current.episodes[targetKey]
+            if (episode?.videoUrl?.isNotBlank() == true) return@synchronized
+            if (episode == null && current.videoUrl.isNotBlank()) return@synchronized
+            val updated = (episode ?: EpisodeProgress(0L, 0L, 0L)).copy(
+                videoUrl = videoUrl,
+                url = episode?.url.orEmpty().ifBlank { current.url },
+                episodeName = episode?.episodeName.orEmpty().ifBlank { current.title },
+            )
+            list[index] = current.copy(
+                videoUrl = current.videoUrl.ifBlank { videoUrl },
+                episodes = current.episodes + (targetKey to updated),
+            )
+            saveLocked(list)
         }
-        val episode = current.episodes[targetKey]
-        if (episode?.videoUrl?.isNotBlank() == true) return
-        if (episode == null && current.videoUrl.isNotBlank()) return
-        val updated = (episode ?: EpisodeProgress(0L, 0L, 0L)).copy(
-            videoUrl = videoUrl,
-            url = episode?.url.orEmpty().ifBlank { current.url },
-            episodeName = episode?.episodeName.orEmpty().ifBlank { current.title },
-        )
-        list[index] = current.copy(
-            videoUrl = current.videoUrl.ifBlank { videoUrl },
-            episodes = current.episodes + (targetKey to updated),
-        )
-        save(list)
-    }
 
-    fun remove(key: String) {
-        save(load().filterNot { it.key == key })
+    /** 删除整部剧：写条目级墓碑，防止被另一端的旧记录带回来。 */
+    fun remove(key: String) = synchronized(lock) {
+        val list = loadLocked().filterNot { it.key == key }
+        saveLocked(list)
+        addTombstoneLocked(key)
     }
 
     /** 标记这部电影所属的系列。 */
@@ -416,23 +370,23 @@ class HistoryStore(context: Context) {
         seriesId: Int,
         seriesName: String,
         seriesOrder: Int = 0,
-    ) {
-        if (seriesId <= 0) return
-        val list = load().toMutableList()
+    ) = synchronized(lock) {
+        if (seriesId <= 0) return@synchronized
+        val list = loadLocked().toMutableList()
         val index = list.indexOfFirst { it.key == key }
-        if (index < 0) return
+        if (index < 0) return@synchronized
         if (list[index].seriesId == seriesId &&
             list[index].seriesName == seriesName &&
             list[index].seriesOrder == seriesOrder
         ) {
-            return
+            return@synchronized
         }
         list[index] = list[index].copy(
             seriesId = seriesId,
             seriesName = seriesName,
             seriesOrder = seriesOrder,
         )
-        save(list)
+        saveLocked(list)
     }
 
     /**
@@ -447,9 +401,9 @@ class HistoryStore(context: Context) {
         members: List<SeriesMemberSeed>,
         watchedKey: String = "",
         watchedTargetVideoId: String = "",
-    ): String {
+    ): String = synchronized(lock) {
         val seriesKey = "series:$seriesId"
-        val list = load().toMutableList()
+        val list = loadLocked().toMutableList()
         val memberIds = members.map { it.videoId }.toSet()
 
         val legacy = list.filter {
@@ -558,8 +512,8 @@ class HistoryStore(context: Context) {
         }
         val result = rest.toMutableList()
         result.add(insertIndex, entry)
-        save(result.take(MAX_ENTRIES))
-        return seriesKey
+        saveLocked(result.take(MAX_ENTRIES))
+        seriesKey
     }
 
     private fun mergeEpisode(
@@ -580,16 +534,19 @@ class HistoryStore(context: Context) {
     }
 
     /** 删除某一集；删到最后一集时整部剧一起删除。 */
-    fun removeEpisode(key: String, episodeKey: String) {
-        val list = load().toMutableList()
+    fun removeEpisode(key: String, episodeKey: String) = synchronized(lock) {
+        val list = loadLocked().toMutableList()
         val index = list.indexOfFirst { it.key == key }
-        if (index < 0) return
+        if (index < 0) return@synchronized
         val current = list[index]
         val episodes = current.episodes - episodeKey
+        val now = System.currentTimeMillis()
         if (episodes.isEmpty()) {
             list.removeAt(index)
-            save(list)
-            return
+            saveLocked(list)
+            addTombstoneLocked(key)
+            addTombstoneLocked(HistoryMerge.tombstoneKey(key, episodeKey), now)
+            return@synchronized
         }
         val nextCurrentKey = if (current.episodeKey == episodeKey) {
             episodes.maxByOrNull { it.value.updatedAt }?.key.orEmpty()
@@ -606,7 +563,8 @@ class HistoryStore(context: Context) {
             videoUrl = next?.videoUrl.orEmpty(),
             updatedAt = next?.updatedAt ?: current.updatedAt,
         )
-        save(list)
+        saveLocked(list)
+        addTombstoneLocked(HistoryMerge.tombstoneKey(key, episodeKey), now)
     }
 
     /** 把某一集替换成新的站点源，保留观看进度。 */
@@ -620,11 +578,11 @@ class HistoryStore(context: Context) {
         order: Int,
         qualityRank: Int,
         invalid: Boolean,
-    ): Boolean {
-        if (newEpisodeKey.isBlank()) return false
-        val list = load().toMutableList()
+    ): Boolean = synchronized(lock) {
+        if (newEpisodeKey.isBlank()) return@synchronized false
+        val list = loadLocked().toMutableList()
         val index = list.indexOfFirst { it.key == key }
-        if (index < 0) return false
+        if (index < 0) return@synchronized false
         val current = list[index]
         val old = current.episodes[oldEpisodeKey]
             ?: current.episodes[newEpisodeKey]
@@ -655,28 +613,83 @@ class HistoryStore(context: Context) {
             episodes = episodes,
             seriesId = current.seriesId,
         )
-        save(list)
-        return true
+        saveLocked(list)
+        // 旧集 key 已被新源替代：写墓碑，避免另一端把失效的旧集合并回来。
+        if (oldEpisodeKey.isNotBlank() && oldEpisodeKey != newEpisodeKey) {
+            addTombstoneLocked(HistoryMerge.tombstoneKey(key, oldEpisodeKey), now)
+        }
+        true
     }
 
     /** 标记某一集的站点源是否失效。 */
-    fun setEpisodeInvalid(key: String, episodeKey: String, invalid: Boolean) {
-        val list = load().toMutableList()
-        val index = list.indexOfFirst { it.key == key }
-        if (index < 0) return
-        val current = list[index]
-        val episode = current.episodes[episodeKey] ?: return
-        if (episode.sourceInvalid == invalid) return
-        list[index] = current.copy(
-            episodes = current.episodes + (episodeKey to episode.copy(
-                sourceInvalid = invalid,
-            )),
-        )
-        save(list)
+    fun setEpisodeInvalid(key: String, episodeKey: String, invalid: Boolean) =
+        synchronized(lock) {
+            val list = loadLocked().toMutableList()
+            val index = list.indexOfFirst { it.key == key }
+            if (index < 0) return@synchronized
+            val current = list[index]
+            val episode = current.episodes[episodeKey] ?: return@synchronized
+            if (episode.sourceInvalid == invalid) return@synchronized
+            list[index] = current.copy(
+                episodes = current.episodes + (episodeKey to episode.copy(
+                    sourceInvalid = invalid,
+                )),
+            )
+            saveLocked(list)
+        }
+
+    /** 清空历史：记下清空时间，比它旧的另一端记录不会再被合并回来。 */
+    fun clear() = synchronized(lock) {
+        val now = System.currentTimeMillis()
+        prefs.edit()
+            .remove(KEY_ENTRIES)
+            .remove(KEY_DELETED)
+            .putLong(KEY_CLEARED_AT, now)
+            .commit()
+        changeVersion++
+        Unit
     }
 
-    fun clear() {
-        prefs.edit().remove(KEY_ENTRIES).apply()
+    // ---------------------------------------------------------------- 同步
+
+    /** 当前历史的完整快照（条目 + 墓碑 + 清空时间）。 */
+    fun snapshot(): HistorySnapshot = synchronized(lock) { snapshotLocked() }
+
+    /** 快照编码成同步 JSON（与 macOS 版 HistoryStore.encodeSnapshot 格式一致）。 */
+    fun encodeSnapshot(snapshot: HistorySnapshot): String = HistoryJson.snapshotToJson(snapshot)
+
+    /** 解析同步快照 JSON；格式不对返回 null。 */
+    fun decodeSnapshot(raw: String): HistorySnapshot? =
+        runCatching { HistoryJson.parseSnapshot(raw) }.getOrNull()
+
+    /**
+     * 与另一端快照合并：结果写回本地并返回。
+     * 与 [HistoryMerge.merge] 同一套规则，两端最终收敛到同一份历史。
+     */
+    fun mergeRemote(remote: HistorySnapshot): HistorySnapshot = synchronized(lock) {
+        val merged = HistoryMerge.merge(snapshotLocked(), remote)
+        prefs.edit()
+            .putString(KEY_ENTRIES, HistoryJson.entriesToJsonString(merged.entries))
+            .putString(KEY_DELETED, HistoryJson.tombstonesToJson(merged.deleted))
+            .putLong(KEY_CLEARED_AT, merged.clearedAt)
+            .commit()
+        changeVersion++
+        merged
+    }
+
+    private fun snapshotLocked(): HistorySnapshot = HistorySnapshot(
+        entries = loadLocked(),
+        deleted = HistoryJson.parseTombstones(prefs.getString(KEY_DELETED, null)),
+        clearedAt = prefs.getLong(KEY_CLEARED_AT, 0L),
+    )
+
+    private fun addTombstoneLocked(key: String, time: Long = System.currentTimeMillis()) {
+        val deleted = HistoryJson
+            .parseTombstones(prefs.getString(KEY_DELETED, null))
+            .toMutableMap()
+        deleted[key] = maxOf(time, deleted[key] ?: 0L)
+        prefs.edit().putString(KEY_DELETED, HistoryJson.tombstonesToJson(deleted)).apply()
+        changeVersion++
     }
 
     private fun buildEpisodeUrl(pageUrl: String, episodeId: String): String =
@@ -685,112 +698,16 @@ class HistoryStore(context: Context) {
             "/p/$1/$2/$episodeId",
         )
 
-    private fun parseEpisodes(json: JSONObject?): Map<String, EpisodeProgress> {
-        if (json == null) return emptyMap()
-        val result = mutableMapOf<String, EpisodeProgress>()
-        val keys = json.keys()
-        while (keys.hasNext()) {
-            val key = keys.next()
-            val item = json.optJSONObject(key) ?: continue
-            result[key] = EpisodeProgress(
-                positionMs = item.optLong("p", 0L),
-                durationMs = item.optLong("d", 0L),
-                updatedAt = item.optLong("t", 0L),
-                episodeName = item.optString("name", ""),
-                url = item.optString("url", ""),
-                videoUrl = item.optString("video", ""),
-                lastPlayer = item.optString("player", "web"),
-                sources = parseSources(item.optJSONArray("sources")),
-                order = item.optInt("o", 0),
-                sourceInvalid = item.optBoolean("bad", false),
-                qualityRank = item.optInt("q", 0),
-            )
-        }
-        return result
-    }
-
-    private fun parseSources(json: JSONArray?): List<EpisodeSource> {
-        if (json == null) return emptyList()
-        return buildList {
-            for (i in 0 until json.length()) {
-                val item = json.optJSONObject(i) ?: continue
-                val videoUrl = item.optString("video")
-                if (videoUrl.isBlank()) continue
-                add(
-                    EpisodeSource(
-                        sid = item.optString("sid", ""),
-                        videoUrl = videoUrl,
-                    )
-                )
-            }
-        }
-    }
-
-    private fun episodesToJson(episodes: Map<String, EpisodeProgress>): JSONObject {
-        val json = JSONObject()
-        episodes.forEach { (key, progress) ->
-            json.put(
-                key,
-                JSONObject().apply {
-                    put("p", progress.positionMs)
-                    put("d", progress.durationMs)
-                    put("t", progress.updatedAt)
-                    put("name", progress.episodeName)
-                    put("url", progress.url)
-                    put("video", progress.videoUrl)
-                    put("player", progress.lastPlayer)
-                    put("o", progress.order)
-                    put("bad", progress.sourceInvalid)
-                    put("q", progress.qualityRank)
-                    if (progress.sources.isNotEmpty()) {
-                        put(
-                            "sources",
-                            JSONArray().apply {
-                                progress.sources.forEach { source ->
-                                    put(
-                                        JSONObject().apply {
-                                            put("sid", source.sid)
-                                            put("video", source.videoUrl)
-                                        }
-                                    )
-                                }
-                            },
-                        )
-                    }
-                }
-            )
-        }
-        return json
-    }
-
-    private fun save(entries: List<HistoryEntry>) {
-        val array = JSONArray()
-        entries.forEach { entry ->
-            array.put(
-                JSONObject().apply {
-                    put("key", entry.key)
-                    put("title", entry.title)
-                    put("url", entry.url)
-                    put("at", entry.updatedAt)
-                    put("episode", entry.episodeName)
-                    put("position", entry.positionMs)
-                    put("duration", entry.durationMs)
-                    put("episodeKey", entry.episodeKey)
-                    put("episodes", episodesToJson(entry.episodes))
-                    put("videoUrl", entry.videoUrl)
-                    put("lastPlayer", entry.lastPlayer)
-                    put("seriesId", entry.seriesId)
-                    put("seriesName", entry.seriesName)
-                    put("seriesOrder", entry.seriesOrder)
-                }
-            )
-        }
-        prefs.edit().putString(KEY_ENTRIES, array.toString()).apply()
+    private fun saveLocked(entries: List<HistoryEntry>) {
+        prefs.edit().putString(KEY_ENTRIES, HistoryJson.entriesToJsonString(entries)).apply()
+        changeVersion++
     }
 
     companion object {
         private const val PREFS = "player_history"
         private const val KEY_ENTRIES = "entries"
-        private const val MAX_ENTRIES = 100
+        private const val KEY_DELETED = "deleted"
+        private const val KEY_CLEARED_AT = "cleared_at"
+        private const val MAX_ENTRIES = HistoryMerge.MAX_ENTRIES
     }
 }
