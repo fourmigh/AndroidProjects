@@ -12,7 +12,9 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -24,16 +26,21 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -44,6 +51,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -58,16 +66,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -77,6 +93,7 @@ import org.caojun.webfilm.model.VideoLine
 import org.caojun.webfilm.web.BrowserController
 import org.caojun.player.PlaybackMethodDialog
 import org.caojun.player.PlayerDownloads
+import org.caojun.player.PlayerLastFrameStore
 import org.caojun.player.PlayerType
 import org.caojun.player.history.HistoryEntry
 import org.caojun.player.history.formatDuration
@@ -282,9 +299,9 @@ fun MainScreen(controller: BrowserController, onExit: () -> Unit) {
                     color = MaterialTheme.colorScheme.background,
                 ) {
                     SearchHome(
-                        modifier = Modifier.padding(
-                            bottom = if (controller.navReady) contentBottomInset else 0.dp,
-                        ),
+                        controller = controller,
+                        modifier = Modifier.fillMaxSize(),
+                        bottomPadding = if (controller.navReady) contentBottomInset else 0.dp,
                         onSearch = { keyword ->
                             searchResult = true
                             controller.search(keyword)
@@ -476,70 +493,228 @@ private fun BrowserTopBar(
 
 @Composable
 private fun SearchHome(
+    controller: BrowserController,
     onSearch: (String) -> Unit,
     modifier: Modifier = Modifier,
+    bottomPadding: Dp = 0.dp,
 ) {
     var keyword by remember { mutableStateOf("") }
+    var fieldFocused by remember { mutableStateOf(false) }
     val rootFocus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val configuration = LocalConfiguration.current
+    val snapshot = controller.lastFrameSnapshot
+    val frameBitmap = controller.lastFrameBitmap
+    val hasFrame = snapshot != null && frameBitmap != null
+    val frameImage = remember(frameBitmap) { frameBitmap?.asImageBitmap() }
+    val ambientBitmap = remember(frameBitmap) { frameBitmap?.let { createAmbientBitmap(it) } }
+    val ambientImage = remember(ambientBitmap) { ambientBitmap?.asImageBitmap() }
+    val orientationMismatch = remember(
+        frameImage,
+        configuration.screenWidthDp,
+        configuration.screenHeightDp,
+    ) {
+        frameImage != null && PlayerLastFrameStore.isOrientationMismatch(
+            frameImage.width,
+            frameImage.height,
+            configuration.screenWidthDp,
+            configuration.screenHeightDp,
+        )
+    }
 
     // 常驻搜索页：让根布局先拿到焦点，避免输入框自动聚焦、弹出键盘
     LaunchedEffect(Unit) {
         rootFocus.requestFocus()
     }
 
+    fun hideKeyboard() {
+        focusManager.clearFocus()
+        keyboard?.hide()
+    }
+
     fun submit() {
         val query = keyword.trim()
         if (query.isEmpty()) return
-        keyboard?.hide()
+        hideKeyboard()
         onSearch(query)
     }
 
-    Column(
+    fun handleBlankTap() {
+        if (fieldFocused) {
+            // 键盘还在时第一次点空白只收起键盘，不触发续播
+            hideKeyboard()
+        } else if (hasFrame) {
+            hideKeyboard()
+            controller.resumeLastPlayback()
+        } else {
+            hideKeyboard()
+        }
+    }
+
+    Box(
         modifier = modifier
             .fillMaxSize()
             .focusRequester(rootFocus)
             .focusable()
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onTap = {
-                        focusManager.clearFocus()
-                        keyboard?.hide()
+            .pointerInput(hasFrame, fieldFocused) {
+                detectTapGestures(onTap = { handleBlankTap() })
+            },
+    ) {
+        if (frameImage != null && ambientImage != null && snapshot != null) {
+            LastFrameBackdrop(
+                image = frameImage,
+                ambient = ambientImage,
+                orientationMismatch = orientationMismatch,
+                averageLuminance = snapshot.averageLuminance,
+                modifier = Modifier.matchParentSize(),
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(MaterialTheme.colorScheme.background),
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = bottomPadding)
+                .imePadding()
+                .padding(horizontal = 24.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (orientationMismatch && frameImage != null && !fieldFocused) {
+                Image(
+                    bitmap = frameImage,
+                    contentDescription = "上次播放画面，点击继续播放",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .width(210.dp)
+                        .aspectRatio(
+                            (frameImage.width.toFloat() / frameImage.height.coerceAtLeast(1))
+                                .coerceIn(1f, 2.4f)
+                        )
+                        .clip(RoundedCornerShape(12.dp))
+                        .border(
+                            width = 1.dp,
+                            color = Color.White.copy(alpha = 0.18f),
+                            shape = RoundedCornerShape(12.dp),
+                        )
+                        .pointerInput(Unit) {
+                            detectTapGestures(onTap = { controller.resumeLastPlayback() })
+                        },
+                )
+                Spacer(Modifier.height(14.dp))
+            }
+
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 460.dp)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color.Black.copy(alpha = if (hasFrame) 0.36f else 0.24f))
+                    .border(
+                        width = 1.dp,
+                        color = Color.White.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(18.dp),
+                    )
+                    .pointerInput(fieldFocused) {
+                        detectTapGestures(
+                            onTap = {
+                                if (fieldFocused) hideKeyboard()
+                            },
+                        )
+                    }
+                    .padding(horizontal = 20.dp, vertical = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = Color.White,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "输入片名或演员，搜索影视资源",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.86f),
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(16.dp))
+                OutlinedTextField(
+                    value = keyword,
+                    onValueChange = { keyword = it },
+                    singleLine = true,
+                    shape = RoundedCornerShape(10.dp),
+                    textStyle = TextStyle(color = Color.White),
+                    placeholder = {
+                        Text("输入片名或演员", color = Color.White.copy(alpha = 0.55f))
                     },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        cursorColor = MaterialTheme.colorScheme.primary,
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = Color.White.copy(alpha = 0.28f),
+                        focusedContainerColor = Color.Black.copy(alpha = 0.36f),
+                        unfocusedContainerColor = Color.Black.copy(alpha = 0.36f),
+                        focusedPlaceholderColor = Color.White.copy(alpha = 0.55f),
+                        unfocusedPlaceholderColor = Color.White.copy(alpha = 0.55f),
+                    ),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(
+                        onSearch = { submit() },
+                    ),
+                    trailingIcon = {
+                        IconButton(onClick = { submit() }) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_search),
+                                contentDescription = "搜索",
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { fieldFocused = it.isFocused },
                 )
             }
-            .padding(horizontal = 32.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(
-            text = stringResource(R.string.app_name),
-            style = MaterialTheme.typography.headlineMedium,
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = "输入片名或演员，搜索影视资源",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(20.dp))
-        OutlinedTextField(
-            value = keyword,
-            onValueChange = { keyword = it },
-            singleLine = true,
-            placeholder = { Text("输入片名或演员") },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(
-                onSearch = { submit() },
-            ),
-            trailingIcon = {
-                IconButton(onClick = { submit() }) {
-                    Icon(painterResource(R.drawable.ic_search), contentDescription = "搜索")
-                }
-            },
-            modifier = Modifier.fillMaxWidth(),
-        )
+        }
+
+        if (snapshot != null && hasFrame) {
+            val title = snapshot.title.ifBlank { "上次观看" }
+            val hint = if (snapshot.episodeName.isBlank()) {
+                "点击空白处继续播放：$title · ${formatDuration(snapshot.positionMs)}"
+            } else {
+                "点击空白处继续播放：$title · ${snapshot.episodeName} · ${formatDuration(snapshot.positionMs)}"
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 24.dp)
+                    .padding(bottom = bottomPadding + 16.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.Black.copy(alpha = 0.72f))
+                    .border(
+                        width = 1.dp,
+                        color = Color.White.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(50),
+                    )
+                    .padding(horizontal = 16.dp, vertical = 9.dp),
+            ) {
+                Text(
+                    text = hint,
+                    color = Color.White,
+                    style = MaterialTheme.typography.bodySmall,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 

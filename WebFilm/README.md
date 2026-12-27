@@ -15,7 +15,10 @@
   显示数量按屏幕宽度自动计算（每个栏目至少 50dp）；默认一个都不勾选，
   一个栏目都没选时主界面显示搜索页
 - **搜索首页**：没有勾选栏目时，主界面显示居中的搜索框，底部只有「搜索 / 我的」；
-  搜索后加载站点搜索结果页，返回可回到搜索首页
+  搜索后加载站点搜索结果页，返回可回到搜索首页。退出 Media3 播放器时会保存最后画面，
+  搜索页用截图作背景（按亮度加遮罩、搜索卡片半透明）；横屏截图配竖屏搜索页时改用整图的
+  模糊氛围底并在卡片上方显示完整 16:9 小预览；底部提示「点击空白处继续播放」，
+  点击空白从上次进度续播，输入框聚焦时先收键盘不误触，删除/清空历史自动清理背景
 - **精简页面**：隐藏原站 header、公告条、页脚、广告位、下载 App 推广
 - **半透明底部栏**：页面延伸到导航栏后面，底部自动留出等高空间，滚到底时内容不被遮挡、可点击
 - **广告拦截**：隐藏广告位、拦截 `ads.min.css` 广告样式（不拦 `/iyads/js` 等播放器依赖脚本）
@@ -282,3 +285,4 @@ cd WebFilm
 - 当前网络类型用 `ConnectivityManager` + `TelephonyManager.dataNetworkType` 判断，需要 `READ_PHONE_STATE`
 - 历史记录用 `SharedPreferences` + JSON，最多 100 条；删除标记和清空时间存在同一 `SharedPreferences` 的 `deleted` / `cleared_at` key，`entries` 的 JSON 结构不变
 - 历史同步：`HistoryStore.snapshot()/mergeRemote()` 走 `HistoryMerge`（集合合并、新进度胜出、系列合集吸收、墓碑、前 100 条）；`LanLink` 用 ECDH P-256 + SAS 数字比对配对，握手后 AES-256-GCM 加密，已配对公钥固定；`history/sync` 路由只搬快照 JSON 字节
+- 最后画面：PlayerKit 的 `PlayerLastFrameStore` 把 `last-frame.jpg/.json` 存在 `filesDir/last-frame/`，Media3 播放页用 `TextureView` 退出时同步取帧并裁掉播放器黑边，先在主线程发布到内存缓存再后台写磁盘；搜索页用软件模糊生成氛围底图，横竖屏方向不一致时避免 `ContentScale.Crop` 只露出中间一小条

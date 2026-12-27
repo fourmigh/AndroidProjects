@@ -45,8 +45,10 @@ import org.caojun.webfilm.BuildConfig
 import org.caojun.webfilm.data.SettingsStore
 import org.caojun.webfilm.model.NavItem
 import org.caojun.webfilm.model.VideoLine
+import org.caojun.player.LastPlaybackSnapshot
 import org.caojun.player.PlayerLauncher
 import org.caojun.player.PlayerDownloads
+import org.caojun.player.PlayerLastFrameStore
 import org.caojun.player.PlayerEpisode
 import org.caojun.player.PlayerOverlaySettings
 import org.caojun.player.PlayerPreferences
@@ -70,7 +72,11 @@ import java.io.File
 import java.net.URL
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 单 WebView 浏览器控制器。
@@ -87,6 +93,13 @@ class BrowserController(private val activity: ComponentActivity) {
     var history by mutableStateOf(historyStore.load())
         private set
     val historySync: HistorySyncManager = HistorySyncManager(activity, this)
+    private val lastFrameStore = PlayerLastFrameStore(activity.applicationContext)
+    private val lastFrameScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var lastFrameJob: Job? = null
+    var lastFrameSnapshot by mutableStateOf<LastPlaybackSnapshot?>(null)
+        private set
+    var lastFrameBitmap by mutableStateOf<Bitmap?>(null)
+        private set
     private val initialNav = loadNav()
     private val hadNavCache = settings.navCacheBase == settings.baseUrl &&
         settings.navCacheJson.isNotBlank() &&
@@ -187,6 +200,10 @@ class BrowserController(private val activity: ComponentActivity) {
         CoroutineScope(Dispatchers.IO).launch {
             runCatching { PlayerDownloads.reconcile(activity.applicationContext) }
         }
+        PlayerLastFrameStore.onChanged = {
+            activity.runOnUiThread { refreshLastFrame() }
+        }
+        refreshLastFrame()
         webView = createWebView()
         CookieManager.getInstance().apply {
             setAcceptCookie(true)
@@ -815,6 +832,7 @@ class BrowserController(private val activity: ComponentActivity) {
     fun removeHistory(key: String) {
         historyStore.remove(key)
         history = historyStore.load()
+        if (lastFrameSnapshot?.historyKey == key) clearLastFrame()
     }
 
     private val identifiedSeries = mutableSetOf<String>()
@@ -896,6 +914,59 @@ class BrowserController(private val activity: ComponentActivity) {
         history = historyStore.load()
     }
 
+    // ---------------------------------------------------------------- 最后画面与搜索页续播
+
+    /** 重新读取退出播放器时保存的最后画面快照和截图。 */
+    fun refreshLastFrame() {
+        lastFrameJob?.cancel()
+        lastFrameJob = lastFrameScope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                val snapshot = lastFrameStore.loadSnapshot() ?: return@withContext null
+                val bitmap = lastFrameStore.loadBitmap() ?: return@withContext null
+                snapshot to bitmap
+            }
+            if (loaded == null) {
+                lastFrameSnapshot = null
+                lastFrameBitmap = null
+                return@launch
+            }
+            val (snapshot, bitmap) = loaded
+            val exists = historyStore.load().any { it.key == snapshot.historyKey }
+            if (!exists) {
+                withContext(Dispatchers.IO) { lastFrameStore.clear() }
+                lastFrameSnapshot = null
+                lastFrameBitmap = null
+            } else {
+                lastFrameSnapshot = snapshot
+                lastFrameBitmap = bitmap
+            }
+        }
+    }
+
+    /** 从搜索页背景点击续播：按最后退出时的快照打开对应历史条目的那一集。 */
+    fun resumeLastPlayback() {
+        val snapshot = lastFrameSnapshot ?: return
+        val latest = historyStore.load().firstOrNull { it.key == snapshot.historyKey }
+        if (latest == null) {
+            clearLastFrame()
+            return
+        }
+        val epKey = snapshot.episodeKey
+        if (epKey.isNotBlank() && latest.episodes.containsKey(epKey)) {
+            openEpisode(latest, epKey)
+        } else {
+            openHistory(latest)
+        }
+    }
+
+    private fun clearLastFrame() {
+        lastFrameSnapshot = null
+        lastFrameBitmap = null
+        lastFrameScope.launch {
+            withContext(Dispatchers.IO) { lastFrameStore.clear() }
+        }
+    }
+
     // ---------------------------------------------------------------- 局域网历史同步
 
     /** 当前历史的完整同步快照。 */
@@ -914,12 +985,17 @@ class BrowserController(private val activity: ComponentActivity) {
     fun mergeHistoryFromSync(remote: HistorySnapshot): HistorySnapshot {
         val merged = historyStore.mergeRemote(remote)
         history = historyStore.load()
+        val snap = lastFrameSnapshot
+        if (snap != null && merged.entries.none { it.key == snap.historyKey }) {
+            clearLastFrame()
+        }
         return merged
     }
 
     fun clearHistory() {
         historyStore.clear()
         history = historyStore.load()
+        clearLastFrame()
     }
 
     fun exitFullscreen() {
@@ -1716,6 +1792,7 @@ class BrowserController(private val activity: ComponentActivity) {
 
     fun onResume() {
         webView.onResume()
+        refreshLastFrame()
         if (suspendWebMedia) {
             suspendWebMedia = false
             pauseWebVideos()
@@ -1730,6 +1807,8 @@ class BrowserController(private val activity: ComponentActivity) {
     fun onDestroy() {
         historySync.onDestroy()
         PlayerProgressBus.listener = null
+        PlayerLastFrameStore.onChanged = null
+        lastFrameScope.cancel()
         webView.removeCallbacks(navTimeoutTask)
         exitFullscreen()
         (webView.parent as? ViewGroup)?.removeView(webView)

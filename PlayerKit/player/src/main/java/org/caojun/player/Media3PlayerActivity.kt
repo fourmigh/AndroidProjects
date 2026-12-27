@@ -5,9 +5,17 @@ package org.caojun.player
 import android.content.pm.ActivityInfo
 import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.LayoutInflater
+import android.view.PixelCopy
+import android.view.SurfaceView
+import android.view.TextureView
 import android.view.View
 import android.view.ViewTreeObserver
 import android.widget.ImageView
@@ -81,6 +89,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.FileNotFoundException
+import kotlin.math.roundToInt
 
 /** Media3 / ExoPlayer 播放页，供宿主通过 [PlayerLauncher] 启动。 */
 class Media3PlayerActivity : ComponentActivity() {
@@ -96,6 +105,7 @@ class Media3PlayerActivity : ComponentActivity() {
     private val episodeUrls = ArrayList<String>()
     private val episodeHistoryKeys = ArrayList<String>()
     private var lastOrientation = Configuration.ORIENTATION_UNDEFINED
+    private var playerViewRef: PlayerView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -257,6 +267,7 @@ class Media3PlayerActivity : ComponentActivity() {
                     onFullscreenChange = { fullscreen -> applyFullscreen(fullscreen) },
                     onRepair = { repairCurrentEpisode() },
                     onBack = { finish() },
+                    onPlayerView = { playerViewRef = it },
                 )
             }
         }
@@ -363,15 +374,120 @@ class Media3PlayerActivity : ComponentActivity() {
         )
     }
 
-    override fun onPause() {
-        super.onPause()
-        if (::player.isInitialized) {
-            saveProgress()
-            player.pause()
+    /** 截取当前视频画面并保存最后播放快照，供宿主搜索页背景和续播使用。 */
+    private fun captureLastFrame() {
+        if (!::player.isInitialized) return
+        if (historyKey.isBlank()) return
+        val playerView = playerViewRef ?: return
+        val videoView = playerView.videoSurfaceView ?: return
+        val currentMs = player.currentPosition.coerceAtLeast(0L)
+        val position = if (currentMs > 0L) currentMs else lastSavedPosition.coerceAtLeast(0L)
+        val duration = player.duration.takeIf { it > 0L } ?: 0L
+        val capturedAt = System.currentTimeMillis()
+        val key = historyKey
+        val epKey = episodeKey
+        val epName = episodeName
+        val title = mediaTitle
+        val appContext = applicationContext
+
+        fun save(bitmap: Bitmap) {
+            val snapshot = LastPlaybackSnapshot(
+                historyKey = key,
+                episodeKey = epKey,
+                episodeName = epName,
+                title = title,
+                positionMs = position,
+                durationMs = duration,
+                averageLuminance = PlayerLastFrameStore.averageLuminance(bitmap),
+                capturedAt = capturedAt,
+                imageWidth = bitmap.width,
+                imageHeight = bitmap.height,
+            )
+            // 先在主线程发布到内存缓存，宿主返回搜索页时马上能读到；磁盘写入放后台。
+            PlayerLastFrameStore.publish(snapshot, bitmap)
+            Thread {
+                runCatching { PlayerLastFrameStore(appContext).writeToDisk(bitmap, snapshot) }
+            }.start()
+        }
+
+        when (videoView) {
+            is SurfaceView -> {
+                val width = videoView.width
+                val height = videoView.height
+                if (width <= 0 || height <= 0) return
+                val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                try {
+                    PixelCopy.request(
+                        videoView,
+                        Rect(0, 0, width, height),
+                        bitmap,
+                        { result ->
+                            if (result == PixelCopy.SUCCESS) {
+                                save(bitmap)
+                            } else {
+                                bitmap.recycle()
+                            }
+                        },
+                        Handler(Looper.getMainLooper()),
+                    )
+                } catch (_: Throwable) {
+                    bitmap.recycle()
+                }
+            }
+            is TextureView -> {
+                val videoSize = player.videoSize
+                if (videoSize.width <= 0 || videoSize.height <= 0) return
+                val bitmap = runCatching { videoView.bitmap }.getOrNull()
+                if (bitmap != null) {
+                    save(cropLetterbox(bitmap, videoSize))
+                }
+            }
         }
     }
 
+    /** 去掉播放器为了适配屏幕而在视频四周留出的黑边。 */
+    private fun cropLetterbox(
+        bitmap: Bitmap,
+        videoSize: androidx.media3.common.VideoSize,
+    ): Bitmap {
+        if (videoSize.width <= 0 || videoSize.height <= 0) return bitmap
+        val rotated = videoSize.unappliedRotationDegrees % 180 != 0
+        val displayWidth = (if (rotated) videoSize.height else videoSize.width).toFloat()
+        val displayHeight = (if (rotated) videoSize.width else videoSize.height).toFloat()
+        val pixelRatio = videoSize.pixelWidthHeightRatio.takeIf { it > 0f } ?: 1f
+        val videoAspect = displayWidth * pixelRatio / displayHeight
+        if (videoAspect <= 0f) return bitmap
+        val viewAspect = bitmap.width.toFloat() / bitmap.height
+        val cropWidth: Int
+        val cropHeight: Int
+        if (viewAspect > videoAspect) {
+            cropHeight = bitmap.height
+            cropWidth = (cropHeight * videoAspect).roundToInt().coerceIn(1, bitmap.width)
+        } else {
+            cropWidth = bitmap.width
+            cropHeight = (cropWidth / videoAspect).roundToInt().coerceIn(1, bitmap.height)
+        }
+        if (cropWidth == bitmap.width && cropHeight == bitmap.height) return bitmap
+        val left = (bitmap.width - cropWidth) / 2
+        val top = (bitmap.height - cropHeight) / 2
+        val cropped = runCatching {
+            Bitmap.createBitmap(bitmap, left, top, cropWidth, cropHeight)
+        }.getOrNull() ?: return bitmap
+        if (cropped !== bitmap) bitmap.recycle()
+        return cropped
+    }
+
+    override fun onPause() {
+        if (::player.isInitialized && !isChangingConfigurations) {
+            saveProgress()
+            captureLastFrame()
+            player.pause()
+        }
+        super.onPause()
+    }
+
     override fun onDestroy() {
+        playerViewRef = null
         if (::player.isInitialized) {
             saveProgress()
             player.release()
@@ -408,6 +524,7 @@ private fun PlayerScreen(
     onFullscreenChange: (Boolean) -> Unit,
     onRepair: () -> Unit,
     onBack: () -> Unit,
+    onPlayerView: (PlayerView) -> Unit = {},
 ) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
@@ -606,7 +723,8 @@ private fun PlayerScreen(
     ) {
         AndroidView(
             factory = { context ->
-                PlayerView(context).apply {
+                (LayoutInflater.from(context)
+                    .inflate(R.layout.player_view_texture, null) as PlayerView).apply {
                     useController = true
                     applyMedia3ButtonSettings(this, preferences)
                     setControllerShowTimeoutMs(3000)
@@ -656,6 +774,7 @@ private fun PlayerScreen(
                     setOnTouchListener(handler)
                     gestureHandler = handler
                     playerView = this
+                    onPlayerView(this)
                 }
             },
             modifier = Modifier.fillMaxSize(),

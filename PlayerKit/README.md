@@ -78,6 +78,13 @@ HistoryPanel(
 - 所有公开方法已加锁，可从同步线程调用；`HistoryStore.changeVersion` 每次本地变化（保存、删除、清空、合并）自增，宿主可用它判断是否需要推送。
 - 单测：`./gradlew :player:testDebugUnitTest`（合并、墓碑、系列吸收、100 条截断、交换律/幂等、JSON 往返、`0` 选集归一）。
 
+### 最后画面（搜索页背景与续播）
+
+- `PlayerLastFrameStore(context)` 在退出 Media3 播放器时保存当前帧截图与 `LastPlaybackSnapshot`（历史 key、集 key、标题、集名、进度、时长、平均亮度、截图时间、图片宽高），文件位于 `filesDir/last-frame/last-frame.jpg` 与 `last-frame.json`。
+- `Media3PlayerActivity` 的 `PlayerView` 使用 `TextureView`，在 `onPause`（非配置变化）里同步取帧并用 `player.videoSize` 裁掉播放器黑边；`PlayerLastFrameStore.publish()` 会立即更新进程内缓存并通过 `onChanged` 通知宿主，磁盘写入在后台线程。
+- `loadSnapshot()` / `loadBitmap()` 优先读内存缓存，进程重启后从磁盘恢复；`clear()` 同时清理内存与文件。
+- `LastPlaybackSnapshot` 提供 `encodeSnapshot()` / `decodeSnapshot()` JSON 往返和 `isOrientationMismatch()` 方向判断；单测：`./gradlew :player:testDebugUnitTest`。
+
 ## 视频缓存与下载
 
 - `PlayerVideoCache`：`SimpleCache` + `NoOpCacheEvictor`，目录 `filesDir/media3`；
