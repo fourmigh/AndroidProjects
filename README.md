@@ -54,6 +54,9 @@ OnDeviceOcr / OnDeviceTranslate / OnDeviceLlm（provider，模型与推理，独
 | `MovieDb/` | 数据模块 | 系列电影识别：TMDb 合集查询 + 本地缓存（`api.tmdb.org` 国内可直连）；WebFilm 用它判断电影属于哪个系列；详见其 [README.md](MovieDb/README.md) |
 | `ComposeWidgets/` | 控件库 | 工作区级 Compose 控件：`theme`（统一配色）、`segmented`（N 选一分段选择器）、`bottom-nav`（图标 + 文字底部导航）、`multi-progress`（多段进度条）。新项目应优先复用，缺的通用控件在这里新增 |
 | `PlayerKit/` | 播放器库 | 独立播放器工程；`:player` 模块提供 Media3 播放（唯一内置播放器）、播放器设置、观看历史（含跨端合并快照/墓碑）、视频缓存与离线下载 |
+| `Nudgelane/` | 独立 App | 引鹿（Nudgelane）Android 客户端：导入静态 Outline `ss://` 密钥，按应用白名单分流（名单内走代理、名单外全部直连，rule-provider 热更新），`VpnService` + 内嵌 mihomo 内核，前台通知，中英双语；含纯 Kotlin `core` 模块（解析/YAML/规则生成，测试直接读取 Nudgelane 仓 `shared/vectors`）；详见其 [README.md](Nudgelane/README.md) |
+| `MihomoKit/` | 代理内核库 | 工作区级 mihomo + `VpnService` 封装：固定版本 `v1.19.36` 源码 + 四处 Android 适配修改，gomobile 编译 AAR（不入库，脚本生成），权限与 Service 声明在 `:mihomo` 模块清单内，自带单测；被 Nudgelane 引用；详见其 [README.md](MihomoKit/README.md) |
+| `QrScanKit/` | 扫码库 | 工作区级二维码扫码库（`:qrscan`）：内嵌 ZXing（不依赖 GMS），Compose 扫码启动器，`CAMERA` 权限在模块清单内，自带单测；被 Nudgelane 引用；详见其 [README.md](QrScanKit/README.md) |
 | `LanLink/` | 通讯模块 | 局域网加密通道：NSD/Bonjour 发现、数字比对（SAS）配对、长期公钥固定、ECDH + AES-256-GCM 路由收发；负载对模块不透明，与 [`MacProjects/LanLink`](../MacProjects/LanLink/README.md) 线协议一致；WebFilm 用它同步观看历史；详见其 [README.md](LanLink/README.md) |
 | `ShizukuKit/` | 提权库 | 工作区级 Shizuku 公共层：`shizuku`（状态/权限网关 + `ShizukuLauncher` + UserService 宿主）、`shizuku-automation`（dump / 截图 / tap / swipe / 前台包名）、`shizuku-return`（`ShizukuReturnHost`：启动 Shizuku 后自动返回）、`waiting-overlay`（Android 15+ 后台启动豁免用的轻量悬浮窗）；被 ShotOCR / AutoOcrTask / ShizukuLedger / QuickSettings 引用，详见其 [README.md](ShizukuKit/README.md) |
 | `QuickSettings/` | 独立 App | 快捷设置：无线调试一键开关（Shizuku 一次性授权 `WRITE_SECURE_SETTINGS`，之后不依赖 Shizuku）、mDNS 显示 `adb connect` 端口与配对命令、30+ 常用设置项搜索直达 + 系统搜索兜底；详见其 [README.md](QuickSettings/README.md) |

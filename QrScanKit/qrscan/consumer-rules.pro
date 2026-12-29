@@ -1,0 +1,1 @@
+# QrScanKit consumer rules

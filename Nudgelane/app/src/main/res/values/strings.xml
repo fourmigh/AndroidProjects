@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nudgelane</string>
+    <string name="nav_back">Back</string>
+
+    <!-- 底部导航 -->
+    <string name="tab_home">Home</string>
+    <string name="tab_apps">Apps</string>
+    <string name="tab_settings">Settings</string>
+
+    <!-- 首页 -->
+    <string name="home_title">Nudgelane</string>
+    <string name="home_subtitle">Apps on the list use the proxy; all others connect directly.</string>
+    <string name="vpn_status_disconnected">Not connected</string>
+    <string name="vpn_status_connecting">Connecting…</string>
+    <string name="vpn_status_connected">Connected</string>
+    <string name="vpn_status_failed">Connection failed</string>
+    <string name="vpn_status_failed_detail">Connection failed: %1$s</string>
+    <string name="action_connect">Connect</string>
+    <string name="action_disconnect">Disconnect</string>
+    <string name="action_import_key">Import Outline key</string>
+    <string name="action_replace_key">Replace key</string>
+    <string name="profile_empty_title">No Outline key yet</string>
+    <string name="profile_empty_desc">Import a static ss:// key by pasting or scanning a QR code.</string>
+    <string name="profile_card_title">Outline key</string>
+    <string name="profile_host_port">%1$s:%2$d</string>
+    <string name="profile_method">Cipher: %1$s</string>
+    <string name="whitelist_summary">%1$d app(s) on the proxy list</string>
+
+    <!-- 导入 -->
+    <string name="import_title">Import Outline key</string>
+    <string name="import_desc">Paste a static ss:// key or scan its QR code. Dynamic keys such as ssconf:// are not supported.</string>
+    <string name="import_hint">ss://…</string>
+    <string name="import_paste">Paste from clipboard</string>
+    <string name="import_scan">Scan QR code</string>
+    <string name="import_save">Validate and save</string>
+    <string name="import_clipboard_empty">Clipboard is empty</string>
+    <string name="import_success">Key saved</string>
+    <string name="import_success_disconnected">Key saved. The VPN was disconnected; connect again to use it.</string>
+    <string name="import_warning_prefix">The Outline prefix parameter is ignored.</string>
+    <string name="import_warning_plugin">The plugin parameter is ignored.</string>
+    <string name="error_empty_input">Please paste or scan an ss:// key first.</string>
+    <string name="error_not_ss">This is not an ss:// key.</string>
+    <string name="error_dynamic_key_unsupported">Dynamic keys (ssconf://, ssd://, etc.) are not supported. Only static ss:// keys are supported.</string>
+    <string name="error_invalid_encoding">The key contains invalid Base64 encoding.</string>
+    <string name="error_invalid_endpoint">The server address or port in the key is invalid.</string>
+    <string name="error_missing_credentials">The cipher or password is missing from the key.</string>
+    <string name="error_unsupported_method">Unsupported cipher: %1$s</string>
+    <string name="import_preview_title">Parsed key</string>
+
+    <!-- 应用列表 -->
+    <string name="apps_title">Proxy list</string>
+    <string name="apps_desc">Only apps switched on here go through the proxy. All other apps connect directly.</string>
+    <string name="apps_search_hint">Search apps</string>
+    <string name="apps_loading">Loading installed apps…</string>
+    <string name="apps_empty">No matching apps</string>
+    <string name="apps_count">%1$d of %2$d apps on the proxy list</string>
+    <string name="apps_reload_failed">Could not apply the change live. Reconnect the VPN to apply it.</string>
+    <string name="apps_reload_ok">Proxy list updated</string>
+
+    <!-- 设置/关于 -->
+    <string name="settings_title">Settings</string>
+    <string name="about_title">About</string>
+    <string name="about_version">Version %1$s</string>
+    <string name="about_description">A local-first proxy client powered by the mihomo core. Only static Outline ss:// keys are supported.</string>
+    <string name="about_license_title">License</string>
+    <string name="about_license_body">Nudgelane is licensed under GNU GPL v3.0 or later. The embedded mihomo core is licensed under GPL-3.0. Source code and third-party notices are available in the project repositories.</string>
+    <string name="about_privacy_title">Privacy</string>
+    <string name="about_privacy_body">Keys, configuration and the app list are stored only on this device. The mihomo controller listens on loopback only.</string>
+    <string name="about_source_title">Project</string>
+    <string name="about_source_body">Nudgelane (branding and docs) and AndroidProjects (client, MihomoKit, QrScanKit) on GitHub under fourmigh.</string>
+
+    <!-- 提示消息 -->
+    <string name="message_vpn_permission_denied">VPN permission was denied</string>
+    <string name="message_no_key">Import an Outline key first</string>
+    <string name="message_empty_whitelist">Select at least one app to use the VPN first</string>
+    <string name="message_notification_denied">Notifications are disabled; the VPN still runs without a visible status notification.</string>
+    <string name="message_app_missing">That app is no longer installed</string>
+    <string name="message_connect_error">Could not start the VPN: %1$s</string>
+</resources>

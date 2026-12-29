@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="qrscan_prompt">Place the QR code inside the frame</string>
+</resources>

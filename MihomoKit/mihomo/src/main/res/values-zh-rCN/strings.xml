@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mihomokit_channel_name">VPN 状态</string>
+    <string name="mihomokit_channel_description">保持引鹿 VPN 连接运行</string>
+    <string name="mihomokit_notification_title">引鹿</string>
+    <string name="mihomokit_notification_connecting">正在连接…</string>
+    <string name="mihomokit_notification_connected">已连接 · 名单内应用走代理</string>
+    <string name="mihomokit_error_establish_rejected">未获得 VPN 授权</string>
+    <string name="mihomokit_error_missing_config">缺少配置或控制器端口</string>
+    <string name="mihomokit_error_empty_allowed">还没有选择需要走 VPN 的应用</string>
+</resources>

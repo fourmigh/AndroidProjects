@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">引鹿</string>
+    <string name="nav_back">返回</string>
+
+    <!-- 底部导航 -->
+    <string name="tab_home">首页</string>
+    <string name="tab_apps">应用</string>
+    <string name="tab_settings">设置</string>
+
+    <!-- 首页 -->
+    <string name="home_title">引鹿</string>
+    <string name="home_subtitle">名单内的应用走代理，名单外的应用全部直连。</string>
+    <string name="vpn_status_disconnected">未连接</string>
+    <string name="vpn_status_connecting">正在连接…</string>
+    <string name="vpn_status_connected">已连接</string>
+    <string name="vpn_status_failed">连接失败</string>
+    <string name="vpn_status_failed_detail">连接失败：%1$s</string>
+    <string name="action_connect">连接</string>
+    <string name="action_disconnect">断开</string>
+    <string name="action_import_key">导入 Outline 密钥</string>
+    <string name="action_replace_key">更换密钥</string>
+    <string name="profile_empty_title">还没有 Outline 密钥</string>
+    <string name="profile_empty_desc">粘贴或扫描静态 ss:// 密钥二维码即可导入。</string>
+    <string name="profile_card_title">Outline 密钥</string>
+    <string name="profile_host_port">%1$s:%2$d</string>
+    <string name="profile_method">加密方式：%1$s</string>
+    <string name="whitelist_summary">已选 %1$d 个应用走代理</string>
+
+    <!-- 导入 -->
+    <string name="import_title">导入 Outline 密钥</string>
+    <string name="import_desc">粘贴静态 ss:// 密钥或扫描二维码。不支持 ssconf:// 等动态密钥。</string>
+    <string name="import_hint">ss://…</string>
+    <string name="import_paste">从剪贴板粘贴</string>
+    <string name="import_scan">扫描二维码</string>
+    <string name="import_save">校验并保存</string>
+    <string name="import_clipboard_empty">剪贴板为空</string>
+    <string name="import_success">密钥已保存</string>
+    <string name="import_success_disconnected">密钥已保存，VPN 已断开，请重新连接。</string>
+    <string name="import_warning_prefix">已忽略 Outline 的 prefix 参数。</string>
+    <string name="import_warning_plugin">已忽略 plugin 参数。</string>
+    <string name="error_empty_input">请先粘贴或扫描 ss:// 密钥。</string>
+    <string name="error_not_ss">这不是 ss:// 密钥。</string>
+    <string name="error_dynamic_key_unsupported">不支持动态密钥（ssconf://、ssd:// 等），仅支持静态 ss:// 密钥。</string>
+    <string name="error_invalid_encoding">密钥的 Base64 编码无效。</string>
+    <string name="error_invalid_endpoint">密钥中的服务器地址或端口无效。</string>
+    <string name="error_missing_credentials">密钥缺少加密方式或密码。</string>
+    <string name="error_unsupported_method">不支持的加密方式：%1$s</string>
+    <string name="import_preview_title">解析结果</string>
+
+    <!-- 应用列表 -->
+    <string name="apps_title">代理名单</string>
+    <string name="apps_desc">只有在这里打开的应用走代理，其他应用全部直连。</string>
+    <string name="apps_search_hint">搜索应用</string>
+    <string name="apps_loading">正在读取已安装应用…</string>
+    <string name="apps_empty">没有匹配的应用</string>
+    <string name="apps_count">已选 %1$d / %2$d 个应用走代理</string>
+    <string name="apps_reload_failed">实时生效失败，请重新连接 VPN 后生效。</string>
+    <string name="apps_reload_ok">代理名单已更新</string>
+
+    <!-- 设置/关于 -->
+    <string name="settings_title">设置</string>
+    <string name="about_title">关于</string>
+    <string name="about_version">版本 %1$s</string>
+    <string name="about_description">本地优先的代理客户端，内核为 mihomo。仅支持静态 Outline ss:// 密钥。</string>
+    <string name="about_license_title">许可</string>
+    <string name="about_license_body">引鹿以 GNU GPL v3.0 或更高版本授权；内嵌的 mihomo 内核以 GPL-3.0 授权。源码与第三方声明见各项目仓库。</string>
+    <string name="about_privacy_title">隐私</string>
+    <string name="about_privacy_body">密钥、配置与应用名单只保存在本机；mihomo 控制器只监听回环地址。</string>
+    <string name="about_source_title">项目</string>
+    <string name="about_source_body">Nudgelane（品牌与文档）与 AndroidProjects（客户端、MihomoKit、QrScanKit）位于 GitHub 的 fourmigh 账号下。</string>
+
+    <!-- 提示消息 -->
+    <string name="message_vpn_permission_denied">未获得 VPN 授权</string>
+    <string name="message_no_key">请先导入 Outline 密钥</string>
+    <string name="message_empty_whitelist">请先在应用列表里选择至少一个要走 VPN 的应用</string>
+    <string name="message_notification_denied">通知权限未开启，VPN 仍会运行，但不会显示状态通知。</string>
+    <string name="message_app_missing">该应用已不存在</string>
+    <string name="message_connect_error">无法启动 VPN：%1$s</string>
+</resources>

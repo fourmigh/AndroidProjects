@@ -1,0 +1,9 @@
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+.kotlin/
+
+# build-mihomo-aar.sh 产物（libcore.aar 等），不入库
+mihomo/libs/
