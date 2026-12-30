@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # 从 go.mod 固定的 mihomo 版本编译 libcore.aar（gomobile bind）。
-# 产物：mihomo/libs/libcore.aar（不入库）。需要：Go 1.24+、gomobile、Android NDK。
+# 产物：mihomo/libs/libcore.aar（不入库）。需要：Go 1.26+、gomobile、Android NDK。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -15,6 +15,8 @@ ANDROID_API="${ANDROID_API:-26}"
 export PATH="$HOME/.local/go/bin:$HOME/go/bin:$PATH"
 export GOPROXY="${GOPROXY:-https://goproxy.cn,direct}"
 export GOSUMDB="${GOSUMDB:-sum.golang.google.cn}"
+# gomobile 生成的 Java 源码含中文注释；Windows 中文环境 javac 默认按 GBK 读取会编译失败
+export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:--Dfile.encoding=UTF-8}"
 
 # gomobile 需要 javac（Go 编译完成后调用 javac 生成 Java 绑定）
 if [[ -z "${JAVA_HOME:-}" && -d "/Applications/Android Studio.app/Contents/jbr/Contents/Home" ]]; then
@@ -48,7 +50,7 @@ echo "target: $TARGETS (androidapi $ANDROID_API)"
 
 mkdir -p "$OUT_DIR"
 cd "$GO_DIR"
-# 固定版本 mihomo 源码位于 ./mihomo-src（go.mod replace），含两处 Android 适配补丁
+# 固定版本 mihomo 源码位于 ./mihomo-src（go.mod replace），含 Android 适配补丁
 [[ -f "$GO_DIR/mihomo-src/listener/sing_tun/server_android.go" ]] || {
   echo "missing patched mihomo source: $GO_DIR/mihomo-src" >&2; exit 1
 }

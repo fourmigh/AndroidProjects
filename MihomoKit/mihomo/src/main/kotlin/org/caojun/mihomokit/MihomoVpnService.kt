@@ -6,22 +6,28 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import java.io.File
+import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.util.concurrent.Executors
 import org.caojun.mihomokit.core.Core
+import org.caojun.mihomokit.core.PackageNameResolver
 import org.caojun.mihomokit.core.SocketProtector
+import org.caojun.mihomokit.core.SocketUidResolver
 
 /**
  * 承载 mihomo 内核的 VpnService：
- * 1. 用 Builder 建立 TUN（只允许名单内应用进入 VPN），拿到 fd；
- * 2. 交给 mihomo（[Core.start]）接管名单内应用流量；
+ * 1. 用 Builder 建立全量 TUN（仅排除宿主自身），拿到 fd；
+ * 2. 交给 mihomo（[Core.start]），由内核对全部应用流量按进程名规则分流；
  * 3. 以前台服务 + 通知保持运行，用户断开/系统撤销时清理内核。
  *
- * 名单外应用由系统直接绕过 VPN，不经过内核；因此名单变化需要重建 VPN。
+ * 代理名单通过 [VpnOptions.proxyPackages] 传给内核做 PROCESS-NAME 匹配。
  */
 class MihomoVpnService : VpnService() {
 
@@ -29,7 +35,18 @@ class MihomoVpnService : VpnService() {
     private var destroyed = false
 
     // 内核出站 socket 必须保护，否则会重新进入 TUN 形成回环
-    private val protector: SocketProtector = SocketProtector { fd -> protect(fd.toInt()) }
+    private val protectAttempts = java.util.concurrent.atomic.AtomicInteger()
+    private val protector: SocketProtector = SocketProtector { fd ->
+        val result = runCatching { protect(fd.toInt()) }
+        if (protectAttempts.getAndIncrement() < 30) {
+            runCatching {
+                File(MihomoVpn.homeDir(this), "protect_debug.log").appendText(
+                    "fd=$fd ok=${result.getOrNull()} err=${result.exceptionOrNull()?.message}\n"
+                )
+            }
+        }
+        result.getOrDefault(false)
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -49,10 +66,9 @@ class MihomoVpnService : VpnService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == MihomoVpn.ACTION_STOP) {
-            // 先关闭 TUN/内核，让系统 VPN 绑定解除，再停止服务；避免 stopSelf 被系统绑定拖住
-            if (MihomoVpn.state.value !is VpnState.Failed) {
-                MihomoVpn.publish(VpnState.Disconnected)
-            }
+            // 不在这里提前发布 Disconnected：等 onDestroy 真正销毁服务后再发布，
+            // 避免宿主收到 Disconnected 后立即重新 start 时与旧服务的 stopSelf 竞态
+            // （新启动被旧服务的 destroyed 标记/停止任务取消）。
             destroyed = true
             coreExecutor.execute {
                 Core.reset()
@@ -73,7 +89,7 @@ class MihomoVpnService : VpnService() {
             sessionName = intent.getStringExtra(MihomoVpn.EXTRA_SESSION_NAME) ?: VpnOptions().sessionName,
             mtu = intent.getIntExtra(MihomoVpn.EXTRA_MTU, VpnOptions.DEFAULT_MTU),
             enableIpv6 = intent.getBooleanExtra(MihomoVpn.EXTRA_ENABLE_IPV6, true),
-            allowedPackages = intent.getStringArrayListExtra(MihomoVpn.EXTRA_ALLOWED_PACKAGES).orEmpty(),
+            proxyPackages = intent.getStringArrayListExtra(MihomoVpn.EXTRA_PROXY_PACKAGES).orEmpty(),
             notificationTitle = intent.getStringExtra(MihomoVpn.EXTRA_NOTIFICATION_TITLE),
             notificationText = intent.getStringExtra(MihomoVpn.EXTRA_NOTIFICATION_TEXT),
         )
@@ -98,8 +114,35 @@ class MihomoVpnService : VpnService() {
             val tun = establishTun(options)
                 ?: throw IllegalStateException(getString(R.string.mihomokit_error_establish_rejected))
             val fd = tun.detachFd()
-            // 方案 B：不注册 protect 回调（否则 mihomo 会忽略 interface-name），
-            // 由宿主在 YAML 中写入底层网络接口名，让内核出站直接绑定到底层网卡。
+            // 内核出站 socket 通过 VpnService.protect 绕过 VPN，避免回环
+            Core.setProtect(protector)
+            // 全量 VPN 下，内核需要通过 socket 五元组反查 UID、再查包名做 PROCESS-NAME 匹配
+            val preferredPackages = options.proxyPackages.toSet()
+            Core.setPackageResolver(object : PackageNameResolver {
+                override fun resolvePackage(uid: Long): String {
+                    val packages = packageManager.getPackagesForUid(uid.toInt()).orEmpty()
+                    return packages.firstOrNull { it in preferredPackages } ?: packages.firstOrNull().orEmpty()
+                }
+            })
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val connectivity = getSystemService(ConnectivityManager::class.java)
+                Core.setSocketUidResolver(object : SocketUidResolver {
+                    override fun resolveUid(
+                        protocol: Long,
+                        sourceIp: String,
+                        sourcePort: Long,
+                        targetIp: String,
+                        targetPort: Long,
+                    ): Long {
+                        if (connectivity == null) return -1L
+                        return runCatching {
+                            val local = InetSocketAddress(InetAddress.getByName(sourceIp), sourcePort.toInt())
+                            val remote = InetSocketAddress(InetAddress.getByName(targetIp), targetPort.toInt())
+                            connectivity.getConnectionOwnerUid(protocol.toInt(), local, remote).toLong()
+                        }.getOrDefault(-1L)
+                    }
+                })
+            }
             val error = Core.start(
                 MihomoVpn.homeDir(this).absolutePath,
                 configYaml,
@@ -136,6 +179,9 @@ class MihomoVpnService : VpnService() {
             .addDnsServer(VpnOptions.TUN_DNS4)
             .addRoute("0.0.0.0", 0)
             .setMtu(options.mtu)
+            .setBlocking(false)
+        // 允许绕过：被排除的宿主自身需要直连网络，否则在非绕过（锁定）模式下会断网
+        builder.allowBypass()
         if (options.enableIpv6) {
             builder.addAddress(VpnOptions.TUN_GATEWAY6, VpnOptions.TUN_PREFIX6)
             builder.addDnsServer(VpnOptions.TUN_DNS6)
@@ -144,12 +190,8 @@ class MihomoVpnService : VpnService() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             builder.setMetered(false)
         }
-        // 只允许名单内应用进入 VPN；自身包名始终加入，保证 allowed 列表非空且
-        // 名单外应用（包括浏览器）完全绕过 VPN。内核出站通过 interface-name 绑定底层网卡。
-        val allowed = (options.allowedPackages + packageName).distinct()
-        for (pkg in allowed) {
-            runCatching { builder.addAllowedApplication(pkg) }
-        }
+        // DIAGNOSTIC: keep self inside VPN; rely on protect() for kernel outbound
+        // runCatching { builder.addDisallowedApplication(packageName) }
         packageManager.getLaunchIntentForPackage(packageName)?.let { launch ->
             val pi = PendingIntent.getActivity(
                 this,

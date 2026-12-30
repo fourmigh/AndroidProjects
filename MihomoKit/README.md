@@ -50,10 +50,13 @@ implementation(project(":mihomo"))
 
 依赖：
 
-- Go 1.24+（`go` 在 PATH，或位于 `$HOME/.local/go/bin`）
+- Go 1.26+（`go` 在 PATH，或位于 `$HOME/.local/go/bin`；Windows 可把 Go、`GOPATH`、`GOCACHE` 都放到空间充足的非 C 盘，
+  例如 `F:\Go`、`F:\GoPath`、`F:\GoCache`，并把 `F:\Go\bin`、`F:\GoPath\bin` 加入 PATH）
 - `gomobile` / `gobind`：`go install golang.org/x/mobile/cmd/gomobile@latest golang.org/x/mobile/cmd/gobind@latest`
-- Android NDK（默认从 `$ANDROID_HOME/ndk` 取最新版本，或用 `ANDROID_NDK_HOME` 指定；本机验证版本 `27.2.12479018`）
+  （安装到 `$GOPATH/bin`，如 `F:\GoPath\bin`）
+- Android NDK（默认从 `$ANDROID_HOME/ndk` 取最新版本，或用 `ANDROID_NDK_HOME` 指定；已验证版本 `27.2.12479018`，`27.0.12077973` 也可用）
 - JDK 17+（用于 gomobile 生成 Java 绑定；macOS 默认取 Android Studio 自带 JBR）
+- Windows 下用 Git Bash 运行脚本；脚本已为 javac 设置 `JAVA_TOOL_OPTIONS=-Dfile.encoding=UTF-8`，避免中文注释按 GBK 解码失败
 
 ```bash
 MihomoKit/tools/build-mihomo-aar.sh
@@ -79,7 +82,12 @@ val prepareIntent = MihomoVpn.createPrepareIntent(context)
 
 // 2. 启动：传入 YAML、loopback 控制器地址与可选项
 val controller = ControllerInfoFactory.ephemeral() // 随机端口 + 随机 secret
-MihomoVpn.start(context, configYaml, controller, VpnOptions(sessionName = "Nudgelane"))
+MihomoVpn.start(
+    context,
+    configYaml,
+    controller,
+    VpnOptions(sessionName = "Nudgelane", allowedPackages = listOf("com.example.browser")),
+)
 
 // 3. 观察状态
 val state: StateFlow<VpnState> = MihomoVpn.state // Disconnected / Connecting / Connected(controller) / Failed(reason)
@@ -87,16 +95,23 @@ val state: StateFlow<VpnState> = MihomoVpn.state // Disconnected / Connecting / 
 // 4. 断开
 MihomoVpn.stop(context)
 
-// 5. 热更新本地 rule-provider（不重建 VPN）
-ControllerClient(controller).updateRuleProvider("app-whitelist")
+// 5. 可选：宿主自行使用 rule-provider 时，热更新本地规则（不重建 VPN）
+ControllerClient(controller).updateRuleProvider("my-rules")
 ```
 
-- `MihomoVpn.homeDir(context)`：内核 home 目录（`filesDir/mihomo`）。YAML 里 `rule-providers.path` 写相对路径（如 `./app-whitelist.yaml`）时，文件需放在这里。
-- `MihomoVpnService` 自己创建 TUN（默认 IPv4 `172.19.0.1/30` + DNS `172.19.0.2`，IPv6 可选 `fdfe:dcba:9876::1/126`），把 fd 交给内核，并通过 `VpnService.protect(fd)` 保护内核的所有出站 socket，避免回环。
+- `MihomoVpn.homeDir(context)`：内核 home 目录（`filesDir/mihomo`）。YAML 里相对路径文件（如 `rule-providers.path`）放在这里。
+- `MihomoVpnService` 自己创建 TUN（默认 IPv4 `172.19.0.1/30` + DNS `172.19.0.2`，IPv6 可选 `fdfe:dcba:9876::1/126`），把 fd 交给内核。
+  只有 `VpnOptions.allowedPackages` 中成功加入的已安装应用进入 VPN；**宿主自身与名单外应用直连**，不经过 VPN。
+  内核出站 socket 通过 `VpnService.protect(fd)` 保护（服务在启动内核前调用 `Core.setProtect` 注册），避免回环；
+  不使用 YAML 的 `interface-name` / `SO_BINDTODEVICE`，因此切换网络不需要更新配置。
+  如果没有任何应用成功加入（`allowedPackages` 为空或其中的应用都未安装），服务会拒绝建立 TUN，
+  避免系统因“未调用过 addAllowedApplication”而把 VPN 当成对所有应用生效。
+- 名单变化需要重建 VPN（`VpnService` 的 allowed-apps 在 `establish()` 时固定）；宿主可自行做防抖后 `stop` → `start`。
 - 内核侧强制覆盖 YAML 的 `tun` 段：`stack: gvisor`、`file-descriptor: <fd>`、`auto-route: false`、`auto-detect-interface: false`、`dns-hijack: any:53`。因此 `gvisor` 栈必须通过 `-tags with_gvisor` 编译。
 - 内核以 `find-process-mode: always` 运行时，`PROCESS-NAME` 通过两个宿主回调解析：
   `Core.setSocketUidResolver`（Android 10+ 调 `ConnectivityManager.getConnectionOwnerUid` 查连接五元组所属 uid）与
-  `Core.setPackageResolver`（`PackageManager.getPackagesForUid(uid)` 查包名）。`MihomoVpnService` 已在启动内核前注册这两个回调，宿主无需处理；Android 8/9 上 uid 解析退回 mihomo 原生的 netlink/proc 方案。
+  `Core.setPackageResolver`（`PackageManager.getPackagesForUid(uid)` 查包名）。这两个回调需要宿主自行注册；
+  当前 Nudgelane 使用 allowed-apps 白名单并设置 `find-process-mode: off`，不注册它们。Android 8/9 上 uid 解析退回 mihomo 原生的 netlink/proc 方案。
 - 启动后 `Core.start` 会检查 TUN 是否真正启用；失败时返回包含内核日志的错误，并进入 `VpnState.Failed`。
 - 模块清单自动合并所需权限与组件：`INTERNET`、`ACCESS_NETWORK_STATE`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_SPECIAL_USE`、`POST_NOTIFICATIONS`，以及带 `BIND_VPN_SERVICE`、`foregroundServiceType="specialUse"` 的 `MihomoVpnService` 声明。宿主无需重复声明。
 - 前台通知文案在模块自己的 `res/values/strings.xml` 与 `res/values-zh-rCN/strings.xml`，宿主可通过 `VpnOptions.notificationTitle/notificationText` 覆盖（当前仅首次通知使用）。
@@ -104,8 +119,11 @@ ControllerClient(controller).updateRuleProvider("app-whitelist")
 ### 配置要求（宿主生成 YAML 时）
 
 - `external-controller` 必须是 `127.0.0.1:<port>`，`secret` 使用 `ControllerInfo` 的值，且 `allow-lan: false`、`bind-address: 127.0.0.1`。
-- 需要按应用分流时，使用本地 `rule-provider`（`type: file`、`behavior: classical`、`path: ./<name>.yaml`），列表增删后重写文件并调用 `ControllerClient.updateRuleProvider` 即可热生效。
-- 宿主生成 YAML 的参考实现见 Nudgelane 工程的 `core` 模块（`MihomoConfigBuilder` / `RuleProviderBuilder`）。
+- 按应用分流推荐直接使用 `VpnOptions.allowedPackages`：由系统 allowed-apps 决定哪些应用进入 VPN，
+  进入内核的流量全部走代理（YAML 里 `MATCH,PROXY`）；名单变化需要重建 VPN，不需要 `find-process-mode` 或 `PROCESS-NAME`。
+- 如果宿主需要在内核内按规则分流，也可以使用本地 `rule-provider`（`type: file`、`behavior: classical`、`path: ./<name>.yaml`），
+  列表增删后重写文件并调用 `ControllerClient.updateRuleProvider` 即可热生效；Nudgelane 当前不使用这种方式。
+- 宿主生成 YAML 的参考实现见 Nudgelane 工程的 `core` 模块（`MihomoConfigBuilder`）。
 
 ## 自测
 
@@ -136,6 +154,9 @@ cd AndroidProjects/MihomoKit
    - 修改：`FindProcess` 在非 CMFA 构建下优先调用 `process.AndroidUidResolver(protocol, srcIP, srcPort, dstIP, dstPort)`（由 MihomoKit 的 Kotlin 回调实现；fake-ip 连接使用 `OriginalDstIP`），拿到 UID 后通过 `process.FindPackageName`（`PackageManager.getPackagesForUid`）得到包名；钩子返回失败时回退到原生逻辑。
 
 其余 mihomo 代码与 `v1.19.36` tag 一致；升级 mihomo 时需用新 tag 源码替换 `mihomo-src/` 并重新应用上述修改。
+
+> 说明：第 2–4 项主要服务于 `PROCESS-NAME` 进程匹配规则；Nudgelane 当前使用 allowed-apps 白名单 + `find-process-mode: off`，
+> 不依赖这些适配，它们作为 MihomoKit 的通用能力保留。
 
 ## 许可与 mihomo 声明
 

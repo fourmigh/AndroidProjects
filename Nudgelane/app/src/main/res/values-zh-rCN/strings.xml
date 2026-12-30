@@ -46,17 +46,16 @@
     <string name="error_invalid_endpoint">密钥中的服务器地址或端口无效。</string>
     <string name="error_missing_credentials">密钥缺少加密方式或密码。</string>
     <string name="error_unsupported_method">不支持的加密方式：%1$s</string>
-    <string name="import_preview_title">解析结果</string>
 
     <!-- 应用列表 -->
     <string name="apps_title">代理名单</string>
     <string name="apps_desc">只有在这里打开的应用走代理，其他应用全部直连。</string>
+    <string name="apps_fixed_hint">Google Play 商店、Google Play 服务与 Google 服务框架已固定加入代理名单，无法取消。</string>
+    <string name="apps_fixed_badge">已固定</string>
     <string name="apps_search_hint">搜索应用</string>
     <string name="apps_loading">正在读取已安装应用…</string>
     <string name="apps_empty">没有匹配的应用</string>
     <string name="apps_count">已选 %1$d / %2$d 个应用走代理</string>
-    <string name="apps_reload_failed">实时生效失败，请重新连接 VPN 后生效。</string>
-    <string name="apps_reload_ok">代理名单已更新</string>
 
     <!-- 设置/关于 -->
     <string name="settings_title">设置</string>
@@ -75,6 +74,5 @@
     <string name="message_no_key">请先导入 Outline 密钥</string>
     <string name="message_empty_whitelist">请先在应用列表里选择至少一个要走 VPN 的应用</string>
     <string name="message_notification_denied">通知权限未开启，VPN 仍会运行，但不会显示状态通知。</string>
-    <string name="message_app_missing">该应用已不存在</string>
     <string name="message_connect_error">无法启动 VPN：%1$s</string>
 </resources>

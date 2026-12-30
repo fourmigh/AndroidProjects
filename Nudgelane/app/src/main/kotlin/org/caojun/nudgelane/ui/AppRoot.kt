@@ -175,6 +175,7 @@ fun AppRoot(
                     apps = apps,
                     loading = appsLoading,
                     whitelist = whitelist,
+                    fixedPackages = viewModel.fixedPackages,
                     onToggle = { pkg, enabled -> viewModel.setWhitelisted(pkg, enabled) },
                 )
 

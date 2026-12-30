@@ -18,7 +18,7 @@ object ControllerInfoFactory {
 
 /**
  * mihomo external-controller（loopback HTTP）的极简客户端。
- * 第一阶段用于 rule-provider 热更新；后续失败提示的 logs/connections 也走这里。
+ * 提供 rule-provider 热更新与版本查询；其他控制器接口可按需扩展。
  */
 class ControllerClient(private val info: ControllerInfo) {
 

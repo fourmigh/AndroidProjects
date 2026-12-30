@@ -12,21 +12,24 @@ data class ControllerInfo(
 /** 建立 VPN 时可调的参数；默认值与 mihomo 内核侧的 TUN 参数保持一致。 */
 data class VpnOptions(
     val sessionName: String = "Nudgelane",
-    val mtu: Int = 9000,
+    val mtu: Int = 1500,
     val enableIpv6: Boolean = true,
-    /** 进入 VPN 的应用包名（系统级 allowed-apps）；宿主自身包名会自动加入，名单外应用完全绕过 VPN。 */
-    val allowedPackages: List<String> = emptyList(),
+    /**
+     * 需要走代理的应用包名。VPN 为全量模式（除宿主自身外所有应用进入 TUN），
+     * 内核按包名（PROCESS-NAME 规则）决定这些应用走代理，其余应用直连。
+     */
+    val proxyPackages: List<String> = emptyList(),
     val notificationTitle: String? = null,
     val notificationText: String? = null,
 ) {
     companion object {
         const val TUN_GATEWAY4 = "172.19.0.1"
         const val TUN_PREFIX4 = 30
-        const val TUN_DNS4 = "172.19.0.2"
+        const val TUN_DNS4 = "8.8.8.8"
         const val TUN_GATEWAY6 = "fdfe:dcba:9876::1"
         const val TUN_PREFIX6 = 126
         const val TUN_DNS6 = "fdfe:dcba:9876::2"
-        const val DEFAULT_MTU = 9000
+        const val DEFAULT_MTU = 1500
     }
 }
 

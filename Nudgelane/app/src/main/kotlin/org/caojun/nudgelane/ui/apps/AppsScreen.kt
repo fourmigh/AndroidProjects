@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -48,6 +49,7 @@ fun AppsScreen(
     apps: List<InstalledApp>,
     loading: Boolean,
     whitelist: Set<String>,
+    fixedPackages: Set<String>,
     onToggle: (packageName: String, enabled: Boolean) -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
@@ -80,6 +82,14 @@ fun AppsScreen(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (fixedPackages.isNotEmpty()) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.apps_fixed_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.secondary,
+            )
+        }
         Spacer(Modifier.height(8.dp))
         Text(
             text = stringResource(R.string.apps_count, whitelist.size, apps.size),
@@ -133,6 +143,7 @@ fun AppsScreen(
                         AppRow(
                             app = app,
                             checked = app.packageName in whitelist,
+                            locked = app.packageName in fixedPackages,
                             onCheckedChange = { enabled -> onToggle(app.packageName, enabled) },
                         )
                     }
@@ -146,6 +157,7 @@ fun AppsScreen(
 private fun AppRow(
     app: InstalledApp,
     checked: Boolean,
+    locked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
     Row(
@@ -178,12 +190,24 @@ private fun AppRow(
         }
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = app.label,
-                style = MaterialTheme.typography.bodyLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = app.label,
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (locked) {
+                    Spacer(Modifier.width(4.dp))
+                    Icon(
+                        imageVector = Icons.Filled.Lock,
+                        contentDescription = stringResource(R.string.apps_fixed_badge),
+                        modifier = Modifier.size(14.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             Text(
                 text = app.packageName,
                 style = MaterialTheme.typography.bodySmall,
@@ -195,6 +219,7 @@ private fun AppRow(
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
+            enabled = !locked,
         )
     }
 }

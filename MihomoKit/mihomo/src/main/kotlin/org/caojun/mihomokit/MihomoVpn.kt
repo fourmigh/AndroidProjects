@@ -27,7 +27,7 @@ object MihomoVpn {
     internal const val EXTRA_SESSION_NAME = "extra.session_name"
     internal const val EXTRA_MTU = "extra.mtu"
     internal const val EXTRA_ENABLE_IPV6 = "extra.enable_ipv6"
-    internal const val EXTRA_ALLOWED_PACKAGES = "extra.allowed_packages"
+    internal const val EXTRA_PROXY_PACKAGES = "extra.proxy_packages"
     internal const val EXTRA_NOTIFICATION_TITLE = "extra.notification_title"
     internal const val EXTRA_NOTIFICATION_TEXT = "extra.notification_text"
 
@@ -37,7 +37,7 @@ object MihomoVpn {
      */
     fun createPrepareIntent(context: Context): Intent? = VpnService.prepare(context)
 
-    /** 内核 home 目录：rule-provider 等相对路径文件都放在这里。 */
+    /** 内核 home 目录：配置、rule-provider 等相对路径文件都放在这里。 */
     fun homeDir(context: Context): File =
         File(context.applicationContext.filesDir, "mihomo").apply { mkdirs() }
 
@@ -62,7 +62,7 @@ object MihomoVpn {
             putExtra(EXTRA_SESSION_NAME, options.sessionName)
             putExtra(EXTRA_MTU, options.mtu)
             putExtra(EXTRA_ENABLE_IPV6, options.enableIpv6)
-            putStringArrayListExtra(EXTRA_ALLOWED_PACKAGES, ArrayList(options.allowedPackages))
+            putStringArrayListExtra(EXTRA_PROXY_PACKAGES, ArrayList(options.proxyPackages))
             putExtra(EXTRA_NOTIFICATION_TITLE, options.notificationTitle)
             putExtra(EXTRA_NOTIFICATION_TEXT, options.notificationText)
         }

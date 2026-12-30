@@ -248,10 +248,23 @@ func Start(homeDir, configYAML string, fd int, enableIPv6 bool, mtu int) (ret st
 		return "parse config: " + err.Error()
 	}
 
+	tunStack := C.TunMips
+	if b, err := os.ReadFile(homeDir + "/tun_stack.txt"); err == nil {
+		switch strings.TrimSpace(string(b)) {
+		case "gvisor":
+			tunStack = C.TunGvisor
+		case "mixed":
+			tunStack = C.TunMixed
+		case "system":
+			tunStack = C.TunSystem
+		case "mips":
+			tunStack = C.TunMips
+		}
+	}
 	tunConf := LC.Tun{
 		Enable:              true,
 		FileDescriptor:      fd,
-		Stack:               C.TunGvisor,
+		Stack:               tunStack,
 		AutoRoute:           false,
 		AutoDetectInterface: false,
 		DNSHijack:           []string{"any:53"},

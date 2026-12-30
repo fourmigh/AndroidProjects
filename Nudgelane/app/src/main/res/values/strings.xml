@@ -46,17 +46,16 @@
     <string name="error_invalid_endpoint">The server address or port in the key is invalid.</string>
     <string name="error_missing_credentials">The cipher or password is missing from the key.</string>
     <string name="error_unsupported_method">Unsupported cipher: %1$s</string>
-    <string name="import_preview_title">Parsed key</string>
 
     <!-- 应用列表 -->
     <string name="apps_title">Proxy list</string>
     <string name="apps_desc">Only apps switched on here go through the proxy. All other apps connect directly.</string>
+    <string name="apps_fixed_hint">Google Play Store, Google Play services and Google Services Framework are always on the proxy list and cannot be turned off.</string>
+    <string name="apps_fixed_badge">Fixed</string>
     <string name="apps_search_hint">Search apps</string>
     <string name="apps_loading">Loading installed apps…</string>
     <string name="apps_empty">No matching apps</string>
     <string name="apps_count">%1$d of %2$d apps on the proxy list</string>
-    <string name="apps_reload_failed">Could not apply the change live. Reconnect the VPN to apply it.</string>
-    <string name="apps_reload_ok">Proxy list updated</string>
 
     <!-- 设置/关于 -->
     <string name="settings_title">Settings</string>
@@ -75,6 +74,5 @@
     <string name="message_no_key">Import an Outline key first</string>
     <string name="message_empty_whitelist">Select at least one app to use the VPN first</string>
     <string name="message_notification_denied">Notifications are disabled; the VPN still runs without a visible status notification.</string>
-    <string name="message_app_missing">That app is no longer installed</string>
     <string name="message_connect_error">Could not start the VPN: %1$s</string>
 </resources>
