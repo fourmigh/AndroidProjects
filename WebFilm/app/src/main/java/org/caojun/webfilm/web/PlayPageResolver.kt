@@ -9,7 +9,7 @@ import java.net.URLDecoder
  * 不经过 WebView，直接请求播放页 HTML，从 `temLineList` 里解析 m3u8。
  *
  * 页面里的 `file` 字段形如 `58jaHR0cHM6...`：
- * 随机前缀 + Base64(URL 编码后的地址)，与 [PageInjector.EXTRACT_LINES_JS] 的解码方式一致。
+ * 随机前缀 + Base64(URL 编码后的地址)。
  */
 object PlayPageResolver {
 
@@ -80,7 +80,7 @@ object PlayPageResolver {
         return null
     }
 
-    private fun decode(raw: String): String {
+    internal fun decode(raw: String): String {
         if (raw.isBlank()) return ""
         // 前缀长度不固定，从 URL 编码后的 https 开头找起（aHR0cHM6...）。
         val start = raw.indexOf("aHR0")

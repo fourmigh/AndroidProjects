@@ -1,56 +1,29 @@
 package org.caojun.webfilm.web
 
-import android.annotation.SuppressLint
-import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
-import android.content.pm.ActivityInfo
-import android.content.pm.ApplicationInfo
 import android.graphics.Bitmap
-import android.graphics.Color
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
-import android.os.Message
-import android.util.Log
-import android.view.View
-import android.view.ViewGroup
-import android.webkit.ConsoleMessage
-import android.webkit.CookieManager
-import android.webkit.JavascriptInterface
-import android.webkit.JsPromptResult
-import android.webkit.JsResult
-import android.webkit.WebChromeClient
-import android.webkit.WebChromeClient.CustomViewCallback
-import android.webkit.WebResourceError
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
-import androidx.webkit.WebViewCompat
-import androidx.webkit.WebViewFeature
 import org.caojun.webfilm.BuildConfig
 import org.caojun.webfilm.data.SettingsStore
 import org.caojun.webfilm.model.NavItem
 import org.caojun.webfilm.model.VideoLine
+import org.caojun.webfilm.sync.HistorySyncManager
 import org.caojun.player.LastPlaybackSnapshot
-import org.caojun.player.PlayerLauncher
 import org.caojun.player.PlayerDownloads
-import org.caojun.player.PlayerLastFrameStore
 import org.caojun.player.PlayerEpisode
+import org.caojun.player.PlayerLastFrameStore
+import org.caojun.player.PlayerLauncher
 import org.caojun.player.PlayerOverlaySettings
+import org.caojun.player.PlayerVideoCache
 import org.caojun.player.PlayerPreferences
 import org.caojun.player.PlayerProgressBus
 import org.caojun.player.PlayerProgressListener
@@ -63,25 +36,21 @@ import org.caojun.player.history.HistorySnapshot
 import org.caojun.player.history.HistoryStore
 import org.caojun.player.history.SeriesMemberSeed
 import org.caojun.series.SeriesResolver
-import org.caojun.webfilm.sync.HistorySyncManager
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayInputStream
-import java.io.File
-import java.net.URL
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 单 WebView 浏览器控制器。
- *
- * 只加载用户指定的网站；站内链接放行，站外跳转、弹窗、下载全部拦截。
- * 页面里的广告/公告/推广由 [PageInjector] 隐藏。
+ * 应用核心：原生站点浏览、栏目、历史、播放器/下载联动等全部业务状态。
+ * 浏览站点只通过 [SiteClient] 请求并解析 HTML，不再使用 WebView。
  */
 class BrowserController(private val activity: ComponentActivity) {
 
@@ -89,7 +58,7 @@ class BrowserController(private val activity: ComponentActivity) {
     val playerPreferences = PlayerPreferences(activity)
     private val historyStore = HistoryStore(activity)
 
-    var history by mutableStateOf(historyStore.load())
+    var history by mutableStateOf(historyStore.visibleEntries())
         private set
     val historySync: HistorySyncManager = HistorySyncManager(activity, this)
     private val lastFrameStore = PlayerLastFrameStore(activity.applicationContext)
@@ -99,16 +68,18 @@ class BrowserController(private val activity: ComponentActivity) {
         private set
     var lastFrameBitmap by mutableStateOf<Bitmap?>(null)
         private set
+
     private val initialNav = loadNav()
     private val hadNavCache = settings.navCacheBase == settings.baseUrl &&
         settings.navCacheJson.isNotBlank() &&
         parseNav(settings.navCacheJson).size >= 3
     var navItems by mutableStateOf(initialNav)
         private set
-    /** 导航是否已就绪；无缓存时先隐藏底部栏，读到或超时后再显示。 */
     var navReady by mutableStateOf(hadNavCache)
         private set
     var overlayAlpha by mutableStateOf(settings.overlayAlpha)
+        private set
+    var loadingGlassOpacity by mutableStateOf(settings.loadingGlassOpacity)
         private set
     var navOrder by mutableStateOf(loadNavOrder())
         private set
@@ -118,43 +89,51 @@ class BrowserController(private val activity: ComponentActivity) {
         private set
     var pageTitle by mutableStateOf("")
         private set
-    var progress by mutableStateOf(0)
+
+    // ---------------------------------------------------------------- 原生浏览状态
+    var route by mutableStateOf<SiteRoute>(SiteRoute.Home)
         private set
-    var isPlayingPage by mutableStateOf(false)
+    var cards by mutableStateOf<List<SiteVideoCard>>(emptyList())
+        private set
+    var cardsLoading by mutableStateOf(false)
+        private set
+    var cardsError by mutableStateOf<String?>(null)
+        private set
+    var nextPagePath by mutableStateOf<String?>(null)
+        private set
+    var cardsLoadingMore by mutableStateOf(false)
+        private set
+    var detail by mutableStateOf<SiteDetail?>(null)
+        private set
+    var detailLoading by mutableStateOf(false)
+        private set
+    var detailError by mutableStateOf<String?>(null)
         private set
     var lines by mutableStateOf<List<VideoLine>>(emptyList())
         private set
-    var isFullscreen by mutableStateOf(false)
+    var canGoBack by mutableStateOf(false)
+        private set
+    /** 当前详情页对应的完整历史记录（包括已隐藏条目），用于在选集上显示观看进度。 */
+    var detailWatch by mutableStateOf<HistoryEntry?>(null)
+        private set
+    /** 保留当前页面并在上方显示加载层，等新数据准备好后再切换。 */
+    var isPageLoading by mutableStateOf(false)
         private set
 
-    private val allowedRoots = mutableSetOf("1cbh.cc")
-    private var pendingHistoryClear = false
-    private var contentBottomInsetDp = 0f
-    private var contentTopInsetDp = 0f
-    /** 网页点击线路后需要加载目标页、再自动用默认播放器接管的地址。 */
-    private var autoPlayUrl: String? = null
-    /** 因为打开了 App 播放器而暂停网页，返回时不要自动恢复网页播放。 */
-    private var suspendWebMedia = false
+    val isPlayingPage: Boolean
+        get() = route is SiteRoute.Detail
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var loadJob: Job? = null
+    private val loadToken = AtomicLong(0)
+    private val backStack = mutableListOf<SiteRoute>()
     private var lastAutoDownloadAt = 0L
+    private val identifiedSeries = mutableSetOf<String>()
     private val seriesResolver by lazy {
         SeriesResolver(activity.applicationContext, BuildConfig.TMDB_API_KEY)
     }
 
-    private val navTimeoutTask = Runnable {
-        if (!navReady) {
-            if (navItems.isEmpty()) navItems = fallbackNav()
-            navReady = true
-        }
-    }
-
-    private var customView: View? = null
-    private var customViewCallback: WebChromeClient.CustomViewCallback? = null
-
-    lateinit var webView: WebView
-        private set
-
     init {
-        allowedRoots.add(SettingsStore.rootDomain(settings.baseUrl))
         PlayerOverlaySettings.update(settings.overlayAlpha)
         PlayerRepairBus.repair = { request, callback ->
             repairEpisode(request, callback)
@@ -167,6 +146,7 @@ class BrowserController(private val activity: ComponentActivity) {
                 positionMs: Long,
                 durationMs: Long,
             ) {
+                historyStore.unhide(key)
                 historyStore.updateProgress(
                     key = key,
                     episodeKey = episodeKey,
@@ -174,12 +154,12 @@ class BrowserController(private val activity: ComponentActivity) {
                     positionMs = positionMs,
                     durationMs = durationMs,
                 )
-                history = historyStore.load()
+                refreshHistory()
             }
 
             override fun onVideoUrl(key: String, videoUrl: String, episodeKey: String) {
                 historyStore.setVideoUrl(key, videoUrl, episodeKey)
-                history = historyStore.load()
+                refreshHistory()
             }
 
             override fun onEpisodeChanged(
@@ -188,7 +168,7 @@ class BrowserController(private val activity: ComponentActivity) {
                 episodeName: String,
             ) {
                 historyStore.setCurrentEpisode(key, episodeKey, episodeName)
-                history = historyStore.load()
+                refreshHistory()
                 autoDownloadOnWifi(force = true)
             }
         }
@@ -199,51 +179,396 @@ class BrowserController(private val activity: ComponentActivity) {
             activity.runOnUiThread { refreshLastFrame() }
         }
         refreshLastFrame()
-        webView = createWebView()
-        CookieManager.getInstance().apply {
-            setAcceptCookie(true)
-            setAcceptThirdPartyCookies(webView, true)
-        }
         if (hadNavCache) normalizeNavConfig()
         if (!navReady) {
-            webView.postDelayed(navTimeoutTask, NAV_TIMEOUT_MS)
+            scope.launch {
+                delay(NAV_TIMEOUT_MS)
+                if (!navReady) {
+                    if (navItems.isEmpty()) navItems = fallbackNav()
+                    navReady = true
+                }
+            }
         }
-        val startPath = orderedNavItems().firstOrNull { navSelected.contains(it.path) }?.path
-        when {
-            startPath != null -> loadTab(startPath)
-            // 没有导航缓存时仍需加载一次首页来读取栏目
-            navItems.size < 3 -> loadTab("/index.html")
-            // 一个栏目都没勾选：不请求站点，主界面显示搜索页
-            else -> webView.loadUrl("about:blank")
+        val start = orderedNavItems().firstOrNull { navSelected.contains(it.path) }
+        if (start != null) {
+            loadCategory(start.path, start.label, push = false)
+        } else {
+            route = SiteRoute.Home
+        }
+        scope.launch { refreshNavFromSite() }
+    }
+
+    // ---------------------------------------------------------------- 原生路由与加载
+
+    private suspend fun refreshNavFromSite() {
+        val items = SiteClient.navItems(settings.baseUrl)
+        if (items.isEmpty()) return
+        navReady = true
+        val serialized = navToJson(items)
+        if (serialized != settings.navCacheJson || settings.navCacheBase != settings.baseUrl) {
+            settings.saveNav(settings.baseUrl, serialized)
+        }
+        if (items != navItems) {
+            navItems = items
+        }
+        normalizeNavConfig()
+        if (route is SiteRoute.Home) {
+            val start = orderedNavItems().firstOrNull { navSelected.contains(it.path) }
+            if (start != null) {
+                loadCategory(start.path, start.label, push = false)
+            }
         }
     }
 
-    // ---------------------------------------------------------------- 公开操作
-
-    /** 某个栏目对应的完整地址。 */
     fun tabUrl(path: String): String = settings.baseUrl.trimEnd('/') + path
 
-    /** 切换栏目：加载分类页，并把该页作为新的返回栈起点。 */
-    fun loadTab(path: String) {
-        pendingHistoryClear = true
-        webView.loadUrl(tabUrl(path))
+    fun showSearchHome() {
+        loadJob?.cancel()
+        loadJob = null
+        loadToken.incrementAndGet()
+        backStack.clear()
+        isPageLoading = false
+        cards = emptyList()
+        cardsError = null
+        cardsLoading = false
+        nextPagePath = null
+        cardsLoadingMore = false
+        detail = null
+        detailWatch = null
+        detailError = null
+        detailLoading = false
+        lines = emptyList()
+        pageTitle = ""
+        route = SiteRoute.Home
+        updateBackState()
     }
 
-    fun load(url: String) {
-        allowedRoots.add(SettingsStore.rootDomain(url))
-        webView.loadUrl(url)
+    fun loadCategory(path: String, title: String, push: Boolean = true) {
+        loadCards(
+            target = SiteRoute.Category(path, title),
+            title = title,
+            push = push,
+            fetch = { SiteClient.categoryPage(settings.baseUrl, path) },
+        )
     }
+
+    private fun loadCards(
+        target: SiteRoute,
+        title: String,
+        push: Boolean,
+        fetch: suspend () -> Pair<List<SiteVideoCard>, String?>,
+    ) {
+        loadJob?.cancel()
+        val token = loadToken.incrementAndGet()
+        isPageLoading = true
+        cardsLoading = true
+        cardsLoadingMore = false
+        loadJob = scope.launch {
+            val result = runCatching { fetch() }.getOrNull()
+            if (loadToken.get() != token) return@launch
+            if (push && route != target) {
+                backStack.add(route)
+            }
+            route = target
+            pageTitle = title
+            detailWatch = null
+            detail = null
+            detailError = null
+            detailLoading = false
+            lines = emptyList()
+            nextPagePath = result?.second
+            if (result == null || result.first.isEmpty()) {
+                cards = emptyList()
+                cardsError = "没有找到内容，请稍后重试"
+            } else {
+                cards = result.first
+                cardsError = null
+            }
+            cardsLoading = false
+            isPageLoading = false
+            updateBackState()
+            if (result?.second != null) {
+                prefetchNextPage()
+            }
+        }
+    }
+
+    /** 自动预加载下一页（提前取数据并追加，不显示“加载更多”按钮）。 */
+    fun prefetchNextPage() {
+        val path = nextPagePath ?: return
+        if (cardsLoadingMore || cardsLoading) return
+        cardsLoadingMore = true
+        val token = loadToken.get()
+        scope.launch {
+            val page = runCatching { SiteClient.categoryPage(settings.baseUrl, path) }.getOrNull()
+            if (loadToken.get() != token) return@launch
+            cardsLoadingMore = false
+            if (page == null) return@launch
+            nextPagePath = page.second
+            val seen = cards.map { it.id }.toMutableSet()
+            val appended = page.first.filter { seen.add(it.id) }
+            if (appended.isNotEmpty()) cards = cards + appended
+        }
+    }
+
+    fun search(keyword: String) {
+        val trimmed = keyword.trim()
+        if (trimmed.isEmpty()) return
+        loadCards(
+            target = SiteRoute.Search(trimmed),
+            title = "搜索：$trimmed",
+            push = true,
+            fetch = {
+                SiteClient.search(settings.baseUrl, trimmed) to null
+            },
+        )
+    }
+
+    fun reload() {
+        when (val current = route) {
+            is SiteRoute.Category -> loadCategory(current.path, current.title, push = false)
+            is SiteRoute.Search -> {
+                loadCards(
+                    target = current,
+                    title = "搜索：${current.keyword}",
+                    push = false,
+                    fetch = { SiteClient.search(settings.baseUrl, current.keyword) to null },
+                )
+            }
+            is SiteRoute.Detail -> loadDetail(current.card, push = false)
+            is SiteRoute.Home -> scope.launch { refreshNavFromSite() }
+        }
+    }
+
+    fun goBack(): Boolean {
+        val previous = backStack.removeLastOrNull() ?: return false
+        when (previous) {
+            is SiteRoute.Home -> showSearchHome()
+            is SiteRoute.Category -> loadCategory(previous.path, previous.title, push = false)
+            is SiteRoute.Search -> {
+                loadCards(
+                    target = previous,
+                    title = "搜索：${previous.keyword}",
+                    push = false,
+                    fetch = { SiteClient.search(settings.baseUrl, previous.keyword) to null },
+                )
+            }
+            is SiteRoute.Detail -> loadDetail(previous.card, push = false)
+        }
+        return true
+    }
+
+    fun handleBack(): Boolean {
+        if (isPageLoading) {
+            loadJob?.cancel()
+            loadJob = null
+            isPageLoading = false
+            cardsLoading = false
+            cardsLoadingMore = false
+            return true
+        }
+        return goBack()
+    }
+
+    private fun updateBackState() {
+        canGoBack = backStack.isNotEmpty()
+    }
+
+    fun openDetail(card: SiteVideoCard) {
+        loadDetail(card, push = true)
+    }
+
+    fun openDetailFromURL(url: String, title: String = "") {
+        val videoId = Regex("/p/(\\d+)").find(url)?.groupValues?.getOrNull(1) ?: return
+        val sid = Regex("/p/\\d+/(\\d+)").find(url)?.groupValues?.getOrNull(1) ?: "0"
+        val card = SiteVideoCard(
+            videoId = videoId,
+            sid = sid,
+            title = title.ifEmpty { pageTitle },
+            posterUrl = null,
+            quality = "",
+            baseUrl = settings.baseUrl,
+        )
+        openDetail(card)
+    }
+
+    private fun loadDetail(card: SiteVideoCard, push: Boolean) {
+        loadJob?.cancel()
+        val token = loadToken.incrementAndGet()
+        isPageLoading = true
+        detailLoading = true
+        detailError = null
+        loadJob = scope.launch {
+            val parsed = SiteClient.detail(card, settings.baseUrl)
+            if (loadToken.get() != token) return@launch
+            val target = SiteRoute.Detail(card)
+            if (push && route != target) {
+                backStack.add(route)
+            }
+            route = target
+            pageTitle = card.title
+            detailLoading = false
+            isPageLoading = false
+            if (parsed == null) {
+                detail = null
+                detailWatch = null
+                detailError = "详情加载失败，请稍后重试"
+                lines = emptyList()
+                updateBackState()
+                return@launch
+            }
+            detail = parsed
+            pageTitle = parsed.title
+            lines = parsed.lines
+            detailError = null
+            refreshDetailWatch()
+            updateBackState()
+        }
+    }
+
+    /** 修改网站域名并回到首页。 */
+    fun changeBaseUrl(baseUrl: String) {
+        settings.baseUrl = baseUrl
+        settings.clearNav()
+        navItems = fallbackNav()
+        navOrder = emptyList()
+        navSelected = emptySet()
+        navSelectionTouched = false
+        settings.navSelectionTouched = false
+        navReady = false
+        showSearchHome()
+        scope.launch { refreshNavFromSite() }
+    }
+
+    fun selectTab(path: String) {
+        val item = orderedNavItems().firstOrNull { it.path == path } ?: return
+        backStack.clear()
+        loadCategory(path, item.label, push = false)
+    }
+
+    fun returnToWebHome() {
+        if (route is SiteRoute.Home) {
+            val first = orderedNavItems().firstOrNull { navSelected.contains(it.path) }
+            if (first != null) selectTab(first.path)
+        }
+    }
+
+    fun toast(message: String) {
+        if (activity.isFinishing || activity.isDestroyed) return
+        activity.runOnUiThread {
+            Toast.makeText(activity, message, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun copyToClipboard(text: String) {
+        val manager = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        manager.setPrimaryClip(ClipData.newPlainText("视频地址", text))
+    }
+
+    // ---------------------------------------------------------------- 历史记录
 
     private fun effectiveVideoUrl(entry: HistoryEntry): String {
         if (entry.videoUrl.isNotBlank()) return entry.videoUrl
         return entry.episodes[entry.episodeKey]?.videoUrl.orEmpty()
     }
 
+    private fun isLocallyCompleted(url: String): Boolean {
+        if (url.isBlank()) return false
+        val status = runCatching { PlayerDownloads.status(activity, url) }.getOrNull()
+        return status is PlayerDownloads.DownloadStatus.Completed
+    }
+
+    fun refreshHistory() {
+        history = historyStore.visibleEntries()
+        refreshDetailWatch()
+    }
+
+    private fun refreshDetailWatch() {
+        val current = route as? SiteRoute.Detail ?: run {
+            detailWatch = null
+            return
+        }
+        val key = historyTarget(current.card.pageUrl).first
+        detailWatch = historyStore.load().firstOrNull { it.key == key }
+    }
+
+    fun detailProgress(line: VideoLine): EpisodeProgress? {
+        val entry = detailWatch ?: return null
+        if (line.id.isNotEmpty()) {
+            entry.episodes[line.id]?.let { return it }
+        }
+        if (line.name.isNotEmpty()) {
+            return entry.episodes.values.firstOrNull { it.episodeName == line.name }
+        }
+        return null
+    }
+
+    fun detailIsLastWatched(line: VideoLine): Boolean {
+        val entry = detailWatch ?: return false
+        if (line.id.isNotEmpty() && entry.episodeKey == line.id) return true
+        val progress = detailProgress(line) ?: return false
+        return progress.updatedAt > 0 &&
+            progress.episodeName == line.name &&
+            entry.episodes[entry.episodeKey]?.episodeName == line.name
+    }
+
+    fun detailResumeLine(lines: List<VideoLine>): VideoLine? {
+        if (lines.isEmpty()) return null
+        val entry = detailWatch
+        if (entry != null && entry.episodeKey.isNotEmpty()) {
+            lines.firstOrNull { it.id == entry.episodeKey }?.let { return it }
+            val name = entry.episodes[entry.episodeKey]?.episodeName
+            if (!name.isNullOrBlank()) {
+                lines.firstOrNull { it.name == name }?.let { return it }
+            }
+        }
+        return lines.firstOrNull { it.current } ?: lines.first()
+    }
+
+    fun detailHasProgress(line: VideoLine): Boolean {
+        val progress = detailProgress(line) ?: return false
+        return progress.positionMs > 0 || progress.durationMs > 0
+    }
+
+    fun removeHistory(key: String) {
+        historyStore.load().firstOrNull { it.key == key }?.let { deleteLocalVideos(it) }
+        historyStore.hide(key)
+        if (lastFrameSnapshot?.historyKey == key) clearLastFrame()
+        refreshHistory()
+    }
+
+    private fun deleteLocalVideos(entry: HistoryEntry) {
+        val urls = buildSet {
+            if (entry.videoUrl.isNotBlank()) add(entry.videoUrl)
+            entry.episodes.values.forEach { episode ->
+                if (episode.videoUrl.isNotBlank()) add(episode.videoUrl)
+                episode.sources.forEach { source ->
+                    if (source.videoUrl.isNotBlank()) add(source.videoUrl)
+                }
+            }
+        }
+        urls.forEach { url ->
+            runCatching { PlayerDownloads.remove(activity, PlayerDownloads.idFor(url)) }
+        }
+    }
+
+    fun clearHistory() {
+        runCatching { PlayerDownloads.clearAll(activity) }
+        PlayerVideoCache.clear()
+        historyStore.hideAll()
+        clearLastFrame()
+        refreshHistory()
+    }
+
+    // ---------------------------------------------------------------- 播放
+
     fun openHistory(entry: HistoryEntry) {
         val latest = historyStore.load().firstOrNull { it.key == entry.key } ?: entry
         autoDownloadOnWifi(force = true)
         if (effectiveVideoUrl(latest).isBlank()) {
-            if (latest.url.isNotBlank()) load(latest.url)
+            if (latest.url.isNotBlank()) {
+                openDetailFromURL(latest.url, latest.title)
+            }
             return
         }
         openHistoryWithMedia3(latest)
@@ -253,7 +578,9 @@ class BrowserController(private val activity: ComponentActivity) {
     fun openEpisode(entry: HistoryEntry, episodeKey: String) {
         val latest = historyStore.load().firstOrNull { it.key == entry.key } ?: entry
         val episode = latest.episodes[episodeKey] ?: return
-        if (needsSourceRepair(latest, episodeKey, episode)) {
+        if (needsSourceRepair(latest, episodeKey, episode) &&
+            !isLocallyCompleted(episode.videoUrl)
+        ) {
             repairEpisode(
                 PlayerRepairRequest(
                     historyKey = latest.key,
@@ -272,7 +599,7 @@ class BrowserController(private val activity: ComponentActivity) {
             episodeKey,
             episode.episodeName,
         )
-        history = historyStore.load()
+        refreshHistory()
         autoDownloadOnWifi(force = true)
         if (episode.videoUrl.isNotBlank()) {
             val startMs = if (episode.durationMs > 0L &&
@@ -283,17 +610,17 @@ class BrowserController(private val activity: ComponentActivity) {
                 episode.positionMs
             }
             historyStore.setLastPlayer(latest.key, "media3")
-            history = historyStore.load()
+            refreshHistory()
             ensureDownload(
                 url = episode.videoUrl,
                 title = latest.title,
-                episode = latest.episodeName,
+                episode = episode.episodeName,
             )
             PlayerLauncher.launchMedia3(
                 context = activity,
                 url = episode.videoUrl,
                 title = latest.title,
-                episodeName = latest.episodeName.ifBlank { latest.title },
+                episodeName = episode.episodeName.ifBlank { latest.title },
                 historyKey = latest.key,
                 episodeKey = episodeKey,
                 referer = settings.baseUrl,
@@ -302,7 +629,7 @@ class BrowserController(private val activity: ComponentActivity) {
                 titleAlpha = settings.overlayAlpha,
             )
         } else if (episode.url.isNotBlank()) {
-            load(episode.url)
+            openDetailFromURL(episode.url, latest.title)
         }
     }
 
@@ -313,13 +640,15 @@ class BrowserController(private val activity: ComponentActivity) {
             return
         }
         val episode = entry.episodes[entry.episodeKey]
-        if (episode != null && needsSourceRepair(entry, entry.episodeKey, episode)) {
+        if (episode != null && needsSourceRepair(entry, entry.episodeKey, episode) &&
+            !isLocallyCompleted(videoUrl)
+        ) {
             repairEpisode(
                 PlayerRepairRequest(
                     historyKey = entry.key,
                     episodeKey = entry.episodeKey,
                     title = entry.title,
-                    episodeName = entry.episodeName,
+                    episodeName = episode.episodeName,
                 ),
             ) { success ->
                 if (!success) toast("没有可用线路")
@@ -328,7 +657,7 @@ class BrowserController(private val activity: ComponentActivity) {
         }
         historyStore.setLastPlayer(entry.key, "media3")
         historyStore.setVideoUrl(entry.key, videoUrl, entry.episodeKey)
-        history = historyStore.load()
+        refreshHistory()
         ensureDownload(
             url = videoUrl,
             title = entry.title,
@@ -354,8 +683,20 @@ class BrowserController(private val activity: ComponentActivity) {
             episodes = episodeList(entry),
             titleAlpha = settings.overlayAlpha,
         )
-        suspendWebMedia = true
-        pauseWebVideos()
+    }
+
+    fun downloadLine(line: VideoLine) {
+        if (line.url.isBlank()) return
+        runCatching {
+            PlayerDownloads.setReferer(activity, settings.baseUrl)
+            PlayerDownloads.enqueue(
+                activity,
+                url = line.url,
+                title = pageTitle.ifBlank { line.name },
+                episode = line.name,
+            )
+        }
+        toast("已加入下载")
     }
 
     fun copyHistoryUrl(entry: HistoryEntry) {
@@ -368,77 +709,26 @@ class BrowserController(private val activity: ComponentActivity) {
         toast("视频链接已复制")
     }
 
-    /** 手动刷新：绕过缓存重新请求当前页面。 */
-    fun reload() {
-        val url = webView.url ?: return
-        webView.loadUrl(
-            url,
-            mapOf(
-                "Cache-Control" to "no-cache",
-                "Pragma" to "no-cache",
-            ),
-        )
+    private fun episodePageUrl(videoId: String, sid: String, line: VideoLine): String {
+        val root = settings.baseUrl.trimEnd('/')
+        val episodeId = line.id.ifEmpty { "0" }
+        return "$root/p/$videoId/$sid/$episodeId"
     }
 
-    /** 清除 WebView 的页面和图片缓存。 */
-    fun clearWebCache() {
-        webView.clearCache(true)
-        toast("网页缓存已清除")
-    }
-
-    /** 估算 WebView 的 HTTP 缓存占用（字节）。 */
-    fun webCacheSize(): Long {
-        val dataDir = activity.dataDir
-        val dirs = listOf(
-            File(activity.cacheDir, "WebView/Default/HTTP Cache"),
-            File(dataDir, "app_webview/Default/HTTP Cache"),
-            File(dataDir, "app_webview/Default/Code Cache"),
-        )
-        return dirs.filter { it.exists() }.sumOf { dir ->
-            dir.walkTopDown()
-                .filter { it.isFile }
-                .sumOf { it.length() }
+    fun playLine(line: VideoLine) {
+        val currentDetail = detail
+        if (currentDetail == null) {
+            toast("请先打开影片详情")
+            return
         }
-    }
-
-    fun goBack(): Boolean {
-        if (!webView.canGoBack()) return false
-        webView.goBack()
-        return true
-    }
-
-    fun search(keyword: String) {
-        val request = tabUrl("/search/index.html?keyword=" + Uri.encode(keyword))
-        webView.loadUrl(request)
-    }
-
-    /** 修改网站域名并回到首页。 */
-    fun changeBaseUrl(baseUrl: String) {
-        settings.baseUrl = baseUrl
-        allowedRoots.add(SettingsStore.rootDomain(baseUrl))
-        settings.clearNav()
-        webView.removeCallbacks(navTimeoutTask)
-        navItems = fallbackNav()
-        navOrder = emptyList()
-        navSelected = emptySet()
-        navSelectionTouched = false
-        settings.navSelectionTouched = false
-        navReady = false
-        webView.postDelayed(navTimeoutTask, NAV_TIMEOUT_MS)
-        loadTab("/index.html")
+        val pageUrl = episodePageUrl(currentDetail.videoId, currentDetail.sid, line)
+        openWithMedia3At(line, pageUrl)
     }
 
     /** 用 Media3 / ExoPlayer 播放当前线路，进度写入同一份观看历史。 */
-    fun openWithMedia3(line: VideoLine) {
-        val url = webView.url ?: return
-        if (!url.contains("/p/")) {
-            toast("请在播放页使用")
-            return
-        }
-        openWithMedia3At(line, url)
-    }
+    fun openWithMedia3(line: VideoLine) = playLine(line)
 
-    /** 按指定播放页地址打开 Media3，供网页点击集数时使用。 */
+    /** 按指定播放页地址打开 Media3。 */
     private fun openWithMedia3At(line: VideoLine, pageUrl: String) {
         val (key, epKey) = historyTarget(pageUrl)
         val isSeries = key.startsWith(SERIES_PREFIX)
@@ -459,31 +749,36 @@ class BrowserController(private val activity: ComponentActivity) {
             episodeId = epKey,
             episodeName = displayName,
         )
-        val saved = historyStore.load().firstOrNull { it.key == key }
-            ?.episodes
-            ?.get(epKey)
-        val startMs = saved?.let { progress ->
-            if (progress.durationMs > 0L &&
-                progress.positionMs > progress.durationMs - 30_000L
-            ) {
-                0L
-            } else {
-                progress.positionMs
+        // 只有真正开始播放时才预填整部剧的选集，单纯浏览详情不写历史。
+        val currentDetail = detail
+        if (currentDetail != null && historyTarget(currentDetail.pageUrl).first == key) {
+            seedEpisodes(key, currentDetail.pageUrl, currentDetail.lines)
+            refreshHistory()
+            if (!isSeries) {
+                identifySeries(key, currentDetail.title)
             }
-        } ?: 0L
-
+        }
+        val latest = historyStore.load().firstOrNull { it.key == key }
+        val saved = latest?.episodes?.get(epKey)
+        val startMs = if (saved != null && saved.durationMs > 0L &&
+            saved.positionMs > saved.durationMs - 30_000L
+        ) {
+            0L
+        } else {
+            saved?.positionMs ?: 0L
+        }
+        val entryTitle = latest?.title
+            ?: pageTitle.ifBlank { displayName }
         ensureDownload(
             url = line.url,
-            title = historyStore.load().firstOrNull { it.key == key }?.title
-                ?: pageTitle.ifBlank { displayName },
+            title = entryTitle,
             episode = displayName,
         )
         PlayerLauncher.launchMedia3(
             context = activity,
             url = line.url,
             title = if (isSeries) {
-                historyStore.load().firstOrNull { it.key == key }?.title
-                    ?: pageTitle.ifBlank { displayName }
+                entryTitle
             } else {
                 pageTitle.ifBlank { displayName }
             },
@@ -495,8 +790,6 @@ class BrowserController(private val activity: ComponentActivity) {
             episodes = playlistForHistoryKey(key),
             titleAlpha = settings.overlayAlpha,
         )
-        suspendWebMedia = true
-        pauseWebVideos()
         autoDownloadOnWifi(force = true)
     }
 
@@ -509,6 +802,7 @@ class BrowserController(private val activity: ComponentActivity) {
         episodeName: String,
     ) {
         val epKey = episodeId.ifBlank { episodeKey(pageUrl) }
+        historyStore.unhide(key)
         val entry = historyStore.load().firstOrNull { it.key == key }
         val displayName = if (key.startsWith(SERIES_PREFIX)) {
             entry?.episodes?.get(epKey)?.episodeName?.ifBlank { episodeName } ?: episodeName
@@ -538,12 +832,12 @@ class BrowserController(private val activity: ComponentActivity) {
                 )
             )
         }
-        history = historyStore.load()
+        refreshHistory()
     }
 
     fun removeEpisode(key: String, episodeKey: String) {
         historyStore.removeEpisode(key, episodeKey)
-        history = historyStore.load()
+        refreshHistory()
     }
 
     /**
@@ -563,7 +857,7 @@ class BrowserController(private val activity: ComponentActivity) {
         runCatching { PlayerDownloads.focus(activity, id) }
         // DownloadService 是异步的，稍后再提升一次，保证新任务能插队。
         CoroutineScope(Dispatchers.IO).launch {
-            kotlinx.coroutines.delay(500)
+            delay(500)
             runCatching { PlayerDownloads.focus(activity, id) }
         }
     }
@@ -575,6 +869,7 @@ class BrowserController(private val activity: ComponentActivity) {
         episode: EpisodeProgress,
     ): Boolean {
         if (entry.seriesId <= 0 || !entry.key.startsWith(SERIES_PREFIX)) return false
+        if (isLocallyCompleted(episode.videoUrl)) return false
         if (episode.sourceInvalid) return true
         if (episode.videoUrl.isBlank()) return false
         val status = runCatching {
@@ -610,7 +905,7 @@ class BrowserController(private val activity: ComponentActivity) {
                         episodeKey = request.episodeKey,
                         invalid = true,
                     )
-                    activity.runOnUiThread { history = historyStore.load() }
+                    activity.runOnUiThread { refreshHistory() }
                     return@runCatching false
                 }
                 val oldUrl = episode.videoUrl
@@ -642,7 +937,7 @@ class BrowserController(private val activity: ComponentActivity) {
                             PlayerDownloads.idFor(oldUrl),
                         )
                     }
-                    kotlinx.coroutines.delay(500)
+                    delay(500)
                 }
                 runCatching {
                     PlayerDownloads.setReferer(activity, settings.baseUrl)
@@ -658,7 +953,7 @@ class BrowserController(private val activity: ComponentActivity) {
                     )
                 }
                 activity.runOnUiThread {
-                    history = historyStore.load()
+                    refreshHistory()
                     val latest = historyStore.load()
                         .firstOrNull { it.key == entry.key }
                         ?: return@runOnUiThread
@@ -690,7 +985,7 @@ class BrowserController(private val activity: ComponentActivity) {
         val now = System.currentTimeMillis()
         if (!force && now - lastAutoDownloadAt < 5_000L) return
         lastAutoDownloadAt = now
-        val entries = historyStore.load()
+        val entries = historyStore.visibleEntries()
         if (entries.isEmpty()) return
         PlayerDownloads.setReferer(activity, settings.baseUrl)
         CoroutineScope(Dispatchers.IO).launch {
@@ -774,14 +1069,6 @@ class BrowserController(private val activity: ComponentActivity) {
             ?.let { episodeList(it) }
             ?: emptyList()
 
-    fun removeHistory(key: String) {
-        historyStore.remove(key)
-        history = historyStore.load()
-        if (lastFrameSnapshot?.historyKey == key) clearLastFrame()
-    }
-
-    private val identifiedSeries = mutableSetOf<String>()
-
     /** 异步识别电影所属系列，查出系列里每部电影在站点上的地址，合并进历史。 */
     fun identifySeries(key: String, title: String) {
         if (title.isBlank()) return
@@ -823,7 +1110,7 @@ class BrowserController(private val activity: ComponentActivity) {
             }
             if (members.isEmpty()) {
                 historyStore.setSeries(key, series.tmdbId, series.name)
-                activity.runOnUiThread { history = historyStore.load() }
+                activity.runOnUiThread { refreshHistory() }
                 return@launch
             }
             val seriesKey = historyStore.upsertSeriesEntry(
@@ -833,7 +1120,7 @@ class BrowserController(private val activity: ComponentActivity) {
                 watchedKey = key,
                 watchedTargetVideoId = watchedTargetVideoId,
             )
-            activity.runOnUiThread { history = historyStore.load() }
+            activity.runOnUiThread { refreshHistory() }
 
             // 个别候选解析不到直链时再补一次；已失效的源不预填。
             members.filter { !it.invalid && it.videoUrl.isBlank() }.forEach { member ->
@@ -843,7 +1130,7 @@ class BrowserController(private val activity: ComponentActivity) {
                     sid = member.sid,
                 ) ?: return@forEach
                 historyStore.fillVideoUrl(seriesKey, videoUrl, member.videoId)
-                activity.runOnUiThread { history = historyStore.load() }
+                activity.runOnUiThread { refreshHistory() }
             }
             // m3u8 补齐后再检查一次：第一次识别系列时也能自动下载下一部。
             autoDownloadOnWifi(force = true)
@@ -854,10 +1141,6 @@ class BrowserController(private val activity: ComponentActivity) {
         text.lowercase()
             .replace(Regex("""[\s:：·\-—_\[\]【】()（）]"""), "")
             .trim()
-
-    fun refreshHistory() {
-        history = historyStore.load()
-    }
 
     // ---------------------------------------------------------------- 最后画面与搜索页续播
 
@@ -914,7 +1197,6 @@ class BrowserController(private val activity: ComponentActivity) {
 
     // ---------------------------------------------------------------- 局域网历史同步
 
-    /** 当前历史的完整同步快照。 */
     fun historyForSync(): HistorySnapshot = historyStore.snapshot()
 
     fun encodeHistorySnapshot(snapshot: HistorySnapshot): String =
@@ -929,437 +1211,15 @@ class BrowserController(private val activity: ComponentActivity) {
     /** 合并另一端的历史快照并刷新界面列表。 */
     fun mergeHistoryFromSync(remote: HistorySnapshot): HistorySnapshot {
         val merged = historyStore.mergeRemote(remote)
-        history = historyStore.load()
+        refreshHistory()
         val snap = lastFrameSnapshot
-        if (snap != null && merged.entries.none { it.key == snap.historyKey }) {
+        if (snap != null && historyStore.load().none { it.key == snap.historyKey }) {
             clearLastFrame()
         }
         return merged
     }
 
-    fun clearHistory() {
-        historyStore.clear()
-        history = historyStore.load()
-        clearLastFrame()
-    }
-
-    fun exitFullscreen() {
-        val view = customView ?: return
-        (view.parent as? ViewGroup)?.removeView(view)
-        customView = null
-        customViewCallback?.onCustomViewHidden()
-        customViewCallback = null
-        isFullscreen = false
-        runCatching {
-            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            val controller = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
-            controller.hide(WindowInsetsCompat.Type.statusBars())
-            controller.show(WindowInsetsCompat.Type.navigationBars())
-        }
-    }
-
-    /** 底部导航栏高度（dp）。页面整体延伸到导航栏后面，用 body 的 padding 让内容能滚上来。 */
-    fun setContentBottomInset(dp: Float) {
-        if (contentBottomInsetDp == dp) return
-        contentBottomInsetDp = dp
-        applyContentInsets()
-    }
-
-    /** 顶部标题栏高度（dp）。网页延伸到透明标题栏后面，用 body 的 padding-top 避免内容被挡住。 */
-    fun setContentTopInset(dp: Float) {
-        if (contentTopInsetDp == dp) return
-        contentTopInsetDp = dp
-        applyContentInsets()
-    }
-
-    private fun applyContentInsets(view: WebView = webView) {
-        val top = contentTopInsetDp
-        val bottom = contentBottomInsetDp
-        val topScript = if (top > 0f) {
-            "document.body.style.setProperty('padding-top','${top}px','important');"
-        } else {
-            "document.body.style.removeProperty('padding-top');"
-        }
-        val bottomScript = if (bottom > 0f) {
-            "document.body.style.setProperty('padding-bottom','${bottom}px','important');"
-        } else {
-            "document.body.style.removeProperty('padding-bottom');"
-        }
-        val script = "(function(){if(!document.body)return;$topScript$bottomScript})();"
-        view.evaluateJavascript(script, null)
-    }
-
-    fun toast(message: String) {
-        if (activity.isFinishing || activity.isDestroyed) return
-        activity.runOnUiThread {
-            Toast.makeText(activity, message, Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    // ------------------------------------------------------------ WebView 装配
-
-    @SuppressLint("SetJavaScriptEnabled")
-    private fun createWebView(): WebView {
-        val wv = WebView(activity)
-        wv.setBackgroundColor(Color.parseColor("#0E0E12"))
-
-        wv.settings.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            loadsImagesAutomatically = true
-            useWideViewPort = true
-            loadWithOverviewMode = true
-            mediaPlaybackRequiresUserGesture = false
-            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-            defaultTextEncodingName = "UTF-8"
-            setSupportMultipleWindows(false)
-            javaScriptCanOpenWindowsAutomatically = false
-            allowFileAccess = false
-            allowContentAccess = false
-            cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
-        }
-
-        wv.setDownloadListener { url, _, _, mimetype, _ ->
-            Log.w(TAG, "blocked download: $url ($mimetype)")
-            toast("已阻止下载文件")
-        }
-
-        wv.webViewClient = Client()
-        wv.webChromeClient = Chrome()
-        wv.addJavascriptInterface(Bridge(), "AndroidBridge")
-
-        // 注入到所有 frame（含跨域播放器 iframe）：页面转后台时暂停视频
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            WebViewCompat.addDocumentStartJavaScript(
-                wv,
-                PageInjector.PAUSE_WHEN_HIDDEN_JS,
-                setOf("*"),
-            )
-        }
-
-        if ((activity.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
-            WebView.setWebContentsDebuggingEnabled(true)
-        }
-        return wv
-    }
-
-    private fun isAllowedHost(host: String): Boolean {
-        val h = host.lowercase()
-        return allowedRoots.any { root ->
-            root.isNotBlank() && (h == root || h.endsWith(".$root"))
-        }
-    }
-
-    private fun emptyResponse(mime: String): WebResourceResponse =
-        WebResourceResponse(mime, "UTF-8", ByteArrayInputStream(ByteArray(0)))
-
-    // ---------------------------------------------------------------- 页面回调
-
-    private inner class Client : WebViewClient() {
-
-        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-            val url = request.url
-            val scheme = url.scheme?.lowercase()
-            if (scheme != "http" && scheme != "https") {
-                // intent:// market:// tel: 等一律不交给系统
-                return true
-            }
-            // iframe / 播放器资源不拦截，只处理主框架导航
-            if (!request.isForMainFrame) return false
-            val host = url.host ?: return true
-            if (isAllowedHost(host)) return false
-            Log.i(TAG, "blocked external navigation: $url")
-            toast("已拦截站外跳转")
-            return true
-        }
-
-        override fun shouldInterceptRequest(
-            view: WebView,
-            request: WebResourceRequest,
-        ): WebResourceResponse? {
-            if (!settings.adBlockEnabled) return null
-            val url = request.url.toString().lowercase()
-            return when {
-                // 只拦广告样式。播放器模板也引用了 /iyads/js 下的通用库，
-                // 直接拦脚本会导致播放器初始化失败。
-                url.contains("ads.min.css") -> emptyResponse("text/css")
-                else -> null
-            }
-        }
-
-        override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
-            super.onPageStarted(view, url, favicon)
-            progress = 0
-            val playing = url?.contains("/p/") == true
-            isPlayingPage = playing
-            if (!playing) {
-                lines = emptyList()
-            }
-        }
-
-        override fun onPageCommitVisible(view: WebView, url: String?) {
-            super.onPageCommitVisible(view, url)
-            if (!url.isNullOrBlank()) {
-                view.evaluateJavascript(PageInjector.INJECT_CSS_JS, null)
-                view.evaluateJavascript(PageInjector.DISABLE_WEB_PLAYER_JS, null)
-            }
-        }
-
-        override fun onPageFinished(view: WebView, url: String?) {
-            super.onPageFinished(view, url)
-            if (url.isNullOrBlank()) return
-
-            view.evaluateJavascript(PageInjector.INJECT_JS, null)
-            view.evaluateJavascript(PageInjector.DISABLE_WEB_PLAYER_JS, null)
-            view.evaluateJavascript(PageInjector.HOOK_PLAY_JS, null)
-            applyContentInsets(view)
-
-            if (pendingHistoryClear) {
-                view.clearHistory()
-                pendingHistoryClear = false
-            }
-
-            val playing = url.contains("/p/")
-            isPlayingPage = playing
-            if (!playing) {
-                lines = emptyList()
-                view.postDelayed({ extractNav(view) }, 600L)
-                view.postDelayed({ extractNav(view) }, 2000L)
-            } else {
-                view.evaluateJavascript(PageInjector.TRACK_PROGRESS_JS, null)
-                val (key, epKey) = historyTarget(url)
-                val saved = historyStore.load().firstOrNull { it.key == key }
-                    ?.episodes
-                    ?.get(epKey)
-                if (saved != null) {
-                    val nearEnd = saved.durationMs > 0L &&
-                        saved.positionMs > saved.durationMs - 30_000L
-                    if (!nearEnd && saved.positionMs > 10_000L) {
-                        view.postDelayed({
-                            if (view.url?.let { historyTarget(it) } == key to epKey) {
-                                view.evaluateJavascript(
-                                    PageInjector.seekScript(saved.positionMs),
-                                    null,
-                                )
-                            }
-                        }, 1500L)
-                    }
-                }
-                // 播放器脚本在页面末尾执行，稍等再取线路与标题
-                view.postDelayed({ extractFromPage(view, url) }, 900L)
-                view.postDelayed({ extractFromPage(view, url) }, 2500L)
-            }
-        }
-
-        override fun onReceivedError(
-            view: WebView,
-            request: WebResourceRequest,
-            error: WebResourceError,
-        ) {
-            super.onReceivedError(view, request, error)
-            if (request.isForMainFrame) {
-                toast("页面加载失败：${error.description}")
-            }
-        }
-    }
-
-    private fun extractFromPage(view: WebView, expectedUrl: String) {
-        val current = view.url ?: return
-        if (current != expectedUrl || !current.contains("/p/")) return
-        view.evaluateJavascript(PageInjector.EXTRACT_LINES_JS, null)
-        view.evaluateJavascript(PageInjector.EXTRACT_META_JS, null)
-    }
-
-    private fun extractNav(view: WebView) {
-        val current = view.url ?: return
-        if (current.contains("/p/")) return
-        val host = Uri.parse(current).host ?: return
-        if (!isAllowedHost(host)) return
-        view.evaluateJavascript(PageInjector.EXTRACT_NAV_JS, null)
-    }
-
-    private inner class Chrome : WebChromeClient() {
-
-        override fun onProgressChanged(view: WebView, newProgress: Int) {
-            progress = newProgress
-            if (newProgress == 100) {
-                view.postDelayed({ extractNav(view) }, 300L)
-            }
-        }
-
-        override fun onReceivedTitle(view: WebView, title: String?) {
-            pageTitle = cleanTitle(title)
-        }
-
-        override fun onShowCustomView(view: View, callback: CustomViewCallback) {
-            if (customView != null) {
-                callback.onCustomViewHidden()
-                return
-            }
-            val decor = activity.window.decorView as? FrameLayout ?: return
-            val params = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT,
-            )
-            view.setBackgroundColor(Color.BLACK)
-            decor.addView(view, params)
-            customView = view
-            customViewCallback = callback
-            isFullscreen = true
-
-            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            WindowCompat.getInsetsController(activity.window, decor).apply {
-                systemBarsBehavior =
-                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                hide(WindowInsetsCompat.Type.systemBars())
-            }
-        }
-
-        override fun onHideCustomView() {
-            exitFullscreen()
-        }
-
-        override fun onCreateWindow(
-            view: WebView,
-            isDialog: Boolean,
-            isUserGesture: Boolean,
-            resultMsg: Message,
-        ): Boolean {
-            toast("已拦截弹出窗口")
-            return false
-        }
-
-        override fun onJsAlert(
-            view: WebView,
-            url: String,
-            message: String,
-            result: JsResult,
-        ): Boolean {
-            Log.d(TAG, "js alert: $message")
-            result.confirm()
-            return true
-        }
-
-        override fun onJsConfirm(
-            view: WebView,
-            url: String,
-            message: String,
-            result: JsResult,
-        ): Boolean {
-            result.confirm()
-            return true
-        }
-
-        override fun onJsPrompt(
-            view: WebView,
-            url: String,
-            message: String,
-            defaultValue: String?,
-            result: JsPromptResult,
-        ): Boolean {
-            result.cancel()
-            return true
-        }
-
-        override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
-            Log.d(TAG, "console: ${consoleMessage.message()} @${consoleMessage.lineNumber()}")
-            return true
-        }
-    }
-
-    /** JS -> Kotlin 桥。WebView 的脚本线程，所有 UI 更新都投递回主线程。 */
-    private inner class Bridge {
-
-        /**
-         * 网页点击了播放链接（集数 / 线路 / 立即播放）。
-         * 返回 true 表示宿主接管，网页不再自己播放。
-         */
-        @JavascriptInterface
-        fun onPlayClick(href: String, videoUrl: String, episodeName: String): Boolean {
-            val target = absoluteUrl(href) ?: return false
-
-            activity.runOnUiThread {
-                if (videoUrl.isNotBlank()) {
-                    val line = VideoLine(episodeName.ifBlank { "默认线路" }, videoUrl)
-                    openWithMedia3At(line, target)
-                } else {
-                    // 拿不到直链（多是切换线路），先加载目标页，提取到 m3u8 后自动接管
-                    autoPlayUrl = target
-                    suppressMediaAutoPlay(true)
-                    load(target)
-                }
-            }
-            return true
-        }
-
-        @JavascriptInterface
-        fun onLines(json: String) {
-            activity.runOnUiThread {
-                if (!isPlayingPage) return@runOnUiThread
-                lines = parseLines(json)
-                val url = webView.url
-                if (url != null && url.contains("/p/")) {
-                    val (key, epKey) = historyTarget(url)
-                    val entry = historyStore.load().firstOrNull { it.key == key }
-                    val isSeriesEntry = (entry?.seriesId ?: 0) > 0 &&
-                        key.startsWith(SERIES_PREFIX)
-                    if (isSeriesEntry) {
-                        // 系列电影：只更新这一部的 m3u8，不要把线路当成新的一集。
-                        historyStore.setVideoUrl(key, currentVideoUrl(), epKey)
-                    } else {
-                        historyStore.setVideoUrl(key, currentVideoUrl())
-                        seedEpisodes(key, url, lines)
-                    }
-                    history = historyStore.load()
-                }
-                autoPlayIfReady()
-            }
-        }
-
-        @JavascriptInterface
-        fun onPageMeta(json: String) {
-            activity.runOnUiThread {
-                val url = webView.url ?: return@runOnUiThread
-                if (!url.contains("/p/")) return@runOnUiThread
-                val data = runCatching { JSONObject(json) }.getOrNull() ?: return@runOnUiThread
-                recordHistory(
-                    url = url,
-                    rawTitle = data.optString("title"),
-                    episode = data.optString("episode"),
-                )
-            }
-        }
-
-        @JavascriptInterface
-        fun onProgress(positionMs: Long, durationMs: Long, episodeName: String) {
-            activity.runOnUiThread {
-                val url = webView.url ?: return@runOnUiThread
-                if (!url.contains("/p/") || durationMs <= 0L) return@runOnUiThread
-                val (key, epKey) = historyTarget(url)
-                historyStore.updateProgress(
-                    key = key,
-                    episodeKey = epKey,
-                    episodeName = episodeName,
-                    positionMs = positionMs,
-                    durationMs = durationMs,
-                    videoUrl = currentVideoUrl(),
-                    url = url,
-                )
-                history = historyStore.load()
-            }
-        }
-
-        @JavascriptInterface
-        fun onNav(json: String) {
-            activity.runOnUiThread {
-                val url = webView.url ?: return@runOnUiThread
-                if (url.contains("/p/")) return@runOnUiThread
-                applyNav(json)
-            }
-        }
-    }
-
-    // ------------------------------------------------------------------ 栏目
+    // ---------------------------------------------------------------- 栏目配置
 
     /** 读取失败时的兜底：只保留「首页」和「我的」，不展示可能过期的写死栏目。 */
     private fun fallbackNav(): List<NavItem> = listOf(
@@ -1374,25 +1234,6 @@ class BrowserController(private val activity: ComponentActivity) {
         }
         return fallbackNav()
     }
-
-    private fun applyNav(json: String) {
-        val items = parseNav(json)
-        if (items.size < 3) return
-
-        navReady = true
-        webView.removeCallbacks(navTimeoutTask)
-
-        val serialized = navToJson(items)
-        if (serialized != settings.navCacheJson || settings.navCacheBase != settings.baseUrl) {
-            settings.saveNav(settings.baseUrl, serialized)
-        }
-        if (items != navItems) {
-            navItems = items
-        }
-        normalizeNavConfig()
-    }
-
-    // -------------------------------------------------------- 栏目显示与排序
 
     fun orderedNavItems(): List<NavItem> {
         val byPath = navItems.associateBy { it.path }
@@ -1413,6 +1254,14 @@ class BrowserController(private val activity: ComponentActivity) {
 
     fun persistOverlayAlpha() {
         settings.overlayAlpha = overlayAlpha
+    }
+
+    fun updateLoadingGlassOpacity(value: Float) {
+        loadingGlassOpacity = value.coerceIn(0f, 1f)
+    }
+
+    fun persistLoadingGlassOpacity() {
+        settings.loadingGlassOpacity = loadingGlassOpacity
     }
 
     fun toggleNav(path: String, checked: Boolean, maxTabs: Int) {
@@ -1436,11 +1285,6 @@ class BrowserController(private val activity: ComponentActivity) {
         navSelectionTouched = true
         settings.navSelectionTouched = true
         settings.saveNavConfig(navOrder, navSelected)
-    }
-
-    /** 用户没手动调整过时，按屏幕能放下的数量自动截断勾选。 */
-    fun limitNavSelection(maxTabs: Int) {
-        // 默认不自动勾选任何栏目，由用户手动选择
     }
 
     private fun loadNavOrder(): List<String> =
@@ -1527,25 +1371,6 @@ class BrowserController(private val activity: ComponentActivity) {
         )
     }
 
-    private fun parseLines(json: String): List<VideoLine> {        return runCatching {
-            val array = JSONArray(json)
-            val result = LinkedHashMap<String, VideoLine>()
-            for (i in 0 until array.length()) {
-                val item = array.optJSONObject(i) ?: continue
-                val url = item.optString("url")
-                if (!url.startsWith("http")) continue
-                val line = VideoLine(
-                    name = item.optString("name").ifBlank { "第 ${i + 1} 集" },
-                    url = url,
-                    id = item.optString("id"),
-                    current = item.optBoolean("current"),
-                )
-                result.putIfAbsent(url, line)
-            }
-            result.values.toList()
-        }.getOrDefault(emptyList())
-    }
-
     private fun recordHistory(url: String, rawTitle: String, episode: String = "") {
         if (!url.contains("/p/")) return
         val title = cleanTitle(rawTitle.ifBlank { pageTitle })
@@ -1599,7 +1424,7 @@ class BrowserController(private val activity: ComponentActivity) {
             )
             if (next != existing) {
                 historyStore.record(next)
-                history = historyStore.load()
+                refreshHistory()
             }
             // 电影（默认选集）后台识别是否属于某个系列
             if (!isSeries && epKey == "0") identifySeries(key, title)
@@ -1617,52 +1442,12 @@ class BrowserController(private val activity: ComponentActivity) {
                 videoUrl = currentVideoUrl(),
             )
         )
-        history = historyStore.load()
+        refreshHistory()
         if (epKey == "0") identifySeries(key, title)
     }
 
     private fun currentVideoUrl(): String =
         lines.firstOrNull { it.current }?.url ?: lines.firstOrNull()?.url ?: ""
-
-    /** 把网页里的相对地址转成绝对地址。 */
-    private fun absoluteUrl(href: String): String? {
-        if (href.isBlank()) return null
-        return runCatching { URL(URL(settings.baseUrl), href).toString() }.getOrNull()
-    }
-
-    /** 临时禁止网页自动播放，避免 App 播放器启动时网页也在出声。 */
-    private fun suppressMediaAutoPlay(suppress: Boolean) {
-        webView.settings.mediaPlaybackRequiresUserGesture = suppress
-        if (suppress) {
-            webView.postDelayed({
-                if (autoPlayUrl != null) {
-                    autoPlayUrl = null
-                    webView.settings.mediaPlaybackRequiresUserGesture = false
-                }
-            }, 8000L)
-        }
-    }
-
-    /** 暂停网页里正在播放的视频，进入 App 播放器时避免两边同时出声。 */
-    private fun pauseWebVideos() {
-        webView.evaluateJavascript(
-            "(function(){var vs=document.querySelectorAll('video');" +
-                "for(var i=0;i<vs.length;i++){try{vs[i].pause();}catch(e){}}})()",
-            null,
-        )
-    }
-
-    /** 点击网页线路后，目标页提取到 m3u8 时自动用默认播放器接管。 */
-    private fun autoPlayIfReady() {
-        val pending = autoPlayUrl ?: return
-        val current = webView.url ?: return
-        if (current != pending) return
-        autoPlayUrl = null
-        suppressMediaAutoPlay(false)
-        val line = lines.firstOrNull { it.current } ?: lines.firstOrNull() ?: return
-        openWithMedia3At(line, current)
-        autoDownloadOnWifi(force = true)
-    }
 
     /**
      * 播放页地址 -> (历史 key, 集 key)。
@@ -1709,40 +1494,25 @@ class BrowserController(private val activity: ComponentActivity) {
         return title.take(80)
     }
 
-    private fun copyToClipboard(text: String) {
-        val manager = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        manager.setPrimaryClip(ClipData.newPlainText("视频地址", text))
-    }
-
     // ---------------------------------------------------------------- 生命周期
 
     fun onResume() {
-        webView.onResume()
         refreshLastFrame()
-        if (suspendWebMedia) {
-            suspendWebMedia = false
-            pauseWebVideos()
-        }
+        refreshHistory()
     }
 
     fun onPause() {
-        webView.onPause()
-        CookieManager.getInstance().flush()
     }
 
     fun onDestroy() {
         historySync.onDestroy()
         PlayerProgressBus.listener = null
         PlayerLastFrameStore.onChanged = null
+        scope.cancel()
         lastFrameScope.cancel()
-        webView.removeCallbacks(navTimeoutTask)
-        exitFullscreen()
-        (webView.parent as? ViewGroup)?.removeView(webView)
-        webView.destroy()
     }
 
     private companion object {
-        const val TAG = "WebFilm"
         const val NAV_TIMEOUT_MS = 3000L
         const val SERIES_PREFIX = "series:"
     }

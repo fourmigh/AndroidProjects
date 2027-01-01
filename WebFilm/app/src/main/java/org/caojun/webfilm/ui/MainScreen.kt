@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
-import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -24,6 +23,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -46,18 +46,18 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -74,32 +74,33 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
-import org.caojun.webfilm.R
-import org.caojun.webfilm.model.NavItem
-import org.caojun.webfilm.model.VideoLine
-import org.caojun.webfilm.web.BrowserController
 import org.caojun.player.PlaybackMethodDialog
 import org.caojun.player.PlayerDownloads
 import org.caojun.player.history.HistoryEntry
 import org.caojun.player.history.formatDuration
+import org.caojun.webfilm.R
+import org.caojun.webfilm.model.NavItem
+import org.caojun.webfilm.model.VideoLine
+import org.caojun.webfilm.web.BrowserController
+import org.caojun.webfilm.web.SiteRoute
 import org.caojun.widgets.bottomnav.BottomNavBar
 import org.caojun.widgets.bottomnav.BottomNavDefaults
 import org.caojun.widgets.bottomnav.BottomNavItem
@@ -119,52 +120,32 @@ fun MainScreen(controller: BrowserController, onExit: () -> Unit) {
         controller.bottomNavItems(maxNavTabs)
     }
 
-    fun homeItem(): NavItem? = bottomItems.firstOrNull()
-
-    var selectedPath by remember { mutableStateOf(homeItem()?.path ?: "/index.html") }
+    var selectedPath by remember { mutableStateOf(bottomItems.firstOrNull()?.path ?: "/index.html") }
     var showMine by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
     var showLines by remember { mutableStateOf(false) }
     var historyEntry by remember { mutableStateOf<HistoryEntry?>(null) }
-    var searchResult by remember { mutableStateOf(false) }
 
-    // 一个栏目都没勾选：主界面显示常驻搜索页，WebView 不请求站点
     val navEmpty = controller.navReady && bottomItems.isEmpty()
-    val showSearchHome = navEmpty && !searchResult
-
-    LaunchedEffect(navEmpty) {
-        if (!navEmpty) searchResult = false
-    }
+    val showSearchHome = !showMine && controller.route is SiteRoute.Home
 
     val navigationBarInset = WindowInsets.navigationBars
         .asPaddingValues()
         .calculateBottomPadding()
     val contentBottomInset = BottomNavDefaults.ContentHeight + navigationBarInset
-    var topBarHeightPx by remember { mutableStateOf(0) }
-    val density = LocalDensity.current
-    val contentTopInset = with(density) { topBarHeightPx.toDp() }
 
-    LaunchedEffect(maxNavTabs, controller.navItems) {
-        controller.limitNavSelection(maxNavTabs)
-    }
-
-    LaunchedEffect(controller.navReady, contentBottomInset) {
-        controller.setContentBottomInset(
-            if (controller.navReady) contentBottomInset.value else 0f
-        )
-    }
-
-    LaunchedEffect(contentTopInset) {
-        controller.setContentTopInset(contentTopInset.value)
-    }
-
-    // 重新勾选栏目后加载第一个，或在栏目变化时回退到第一个勾选栏目
-    LaunchedEffect(bottomItems) {
-        if (bottomItems.isEmpty()) return@LaunchedEffect
+    // 栏目变化时回退到第一个勾选栏目
+    LaunchedEffect(bottomItems, showMine, controller.route) {
+        if (bottomItems.isEmpty() || showMine) return@LaunchedEffect
+        val current = controller.route
+        if (current is SiteRoute.Category && bottomItems.any { it.path == current.path }) {
+            selectedPath = current.path
+            return@LaunchedEffect
+        }
         if (bottomItems.none { it.path == selectedPath }) {
             val first = bottomItems.first()
             selectedPath = first.path
-            controller.loadTab(first.path)
+            controller.selectTab(first.path)
         }
     }
 
@@ -173,37 +154,22 @@ fun MainScreen(controller: BrowserController, onExit: () -> Unit) {
         ?: "首页"
 
     fun select(item: NavItem) {
-        val target = controller.tabUrl(item.path)
-        val currentUrl = controller.webView.url.orEmpty()
         showMine = false
         selectedPath = item.path
-        if (!currentUrl.startsWith(target)) {
-            controller.loadTab(item.path)
-        } else {
-            controller.webView.scrollTo(0, 0)
+        val current = controller.route
+        if (current !is SiteRoute.Category || current.path != item.path) {
+            controller.selectTab(item.path)
         }
     }
 
-    fun resetToHome() {
-        homeItem()?.let { selectedPath = it.path }
-    }
-
     BackHandler {
-        val home = homeItem()
+        val home = bottomItems.firstOrNull()
         when {
-            controller.isFullscreen -> controller.exitFullscreen()
             showSearch -> showSearch = false
             historyEntry != null -> historyEntry = null
             showLines -> showLines = false
             showMine -> showMine = false
-            navEmpty && searchResult -> {
-                // 搜索结果页回到搜索首页，其他网页先回退
-                val url = controller.webView.url.orEmpty()
-                if (url.contains("/search/") || !controller.goBack()) {
-                    searchResult = false
-                }
-            }
-            controller.goBack() -> Unit
+            controller.handleBack() -> Unit
             home != null && selectedPath != home.path -> select(home)
             else -> onExit()
         }
@@ -222,16 +188,7 @@ fun MainScreen(controller: BrowserController, onExit: () -> Unit) {
                 showMine = showMine,
                 searchHome = showSearchHome,
                 currentLabel = currentLabel,
-                onBack = {
-                    val url = controller.webView.url.orEmpty()
-                    when {
-                        // 搜索模式下第一页就是搜索结果页，直接回搜索首页，避免退到 about:blank
-                        navEmpty && searchResult && url.contains("/search/") ->
-                            searchResult = false
-                        !controller.goBack() && navEmpty && searchResult ->
-                            searchResult = false
-                    }
-                },
+                onBack = { controller.handleBack() },
                 onSearch = { showSearch = true },
                 onLines = {
                     if (controller.lines.isEmpty()) {
@@ -240,7 +197,6 @@ fun MainScreen(controller: BrowserController, onExit: () -> Unit) {
                         showLines = true
                     }
                 },
-                onHeightChanged = { topBarHeightPx = it },
             )
         },
         bottomBar = {
@@ -284,8 +240,10 @@ fun MainScreen(controller: BrowserController, onExit: () -> Unit) {
                     onSelected = { value ->
                         when (value) {
                             MINE_VALUE -> showMine = true
-                            // 保留上一次的搜索结果页；只有没搜索过时才显示搜索首页
-                            SEARCH_VALUE -> showMine = false
+                            SEARCH_VALUE -> {
+                                showMine = false
+                                controller.showSearchHome()
+                            }
                             else -> controller.navItems
                                 .firstOrNull { it.path == value }
                                 ?.let { select(it) }
@@ -295,52 +253,28 @@ fun MainScreen(controller: BrowserController, onExit: () -> Unit) {
                 )
             }
         },
-    ) { _ ->
+    ) { innerPadding ->
         Box(modifier = Modifier.fillMaxSize()) {
-            AndroidView(
-                factory = { controller.webView },
-                modifier = Modifier.fillMaxSize(),
-                update = { view ->
-                    view.visibility =
-                        if (showMine || showSearchHome) View.INVISIBLE else View.VISIBLE
-                },
+            val top = innerPadding.calculateTopPadding()
+            val bottom = innerPadding.calculateBottomPadding()
+            val pagePadding = PaddingValues(
+                start = 14.dp,
+                top = top + 4.dp,
+                end = 14.dp,
+                bottom = bottom + 8.dp,
             )
-            if (showSearchHome) {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background,
-                ) {
-                    SearchHome(
-                        controller = controller,
-                        modifier = Modifier.fillMaxSize(),
-                        topPadding = contentTopInset,
-                        bottomPadding = if (controller.navReady) contentBottomInset else 0.dp,
-                        onSearch = { keyword ->
-                            searchResult = true
-                            controller.search(keyword)
-                        },
-                    )
-                }
-            }
-            if (showMine) {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background,
-                ) {
+            when {
+                showMine -> {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(
-                                bottom = if (controller.navReady) contentBottomInset else 0.dp,
-                            ),
+                            .padding(bottom = if (controller.navReady) contentBottomInset else 0.dp),
                     ) {
                         MineScreen(
                             controller = controller,
                             maxNavTabs = maxNavTabs,
-                            topPadding = contentTopInset,
+                            topPadding = top,
                             onOpenHistory = { entry ->
-                                // Media3 是独立 Activity：有可播放视频时保留「我的」页面，
-                                // 返回时只是关闭播放器；没有视频地址时回到网页/播放页。
                                 val hasVideo = entry.videoUrl.isNotBlank() ||
                                     entry.episodes[entry.episodeKey]?.videoUrl?.isNotBlank() == true
                                 if (!hasVideo) {
@@ -361,11 +295,38 @@ fun MainScreen(controller: BrowserController, onExit: () -> Unit) {
                             },
                             onOpenWeb = {
                                 showMine = false
-                                resetToHome()
+                                controller.showSearchHome()
                             },
                         )
                     }
                 }
+                showSearchHome -> {
+                    SearchHome(
+                        controller = controller,
+                        modifier = Modifier.fillMaxSize(),
+                        topPadding = top,
+                        bottomPadding = if (controller.navReady) contentBottomInset else 0.dp,
+                        onSearch = { keyword -> controller.search(keyword) },
+                    )
+                }
+                controller.route is SiteRoute.Detail -> {
+                    SiteDetailView(
+                        controller = controller,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = pagePadding,
+                    )
+                }
+                else -> {
+                    SiteCardsView(
+                        controller = controller,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = pagePadding,
+                    )
+                }
+            }
+
+            if (!showMine && controller.isPageLoading) {
+                LoadingOverlay(controller.loadingGlassOpacity)
             }
         }
     }
@@ -376,7 +337,6 @@ fun MainScreen(controller: BrowserController, onExit: () -> Unit) {
             onSearch = { keyword ->
                 showSearch = false
                 showMine = false
-                resetToHome()
                 controller.search(keyword)
             },
         )
@@ -386,7 +346,7 @@ fun MainScreen(controller: BrowserController, onExit: () -> Unit) {
         LinesSheet(
             controller = controller,
             onLineSelected = { line ->
-                controller.openWithMedia3(line)
+                controller.playLine(line)
                 showLines = false
             },
             onDismiss = { showLines = false },
@@ -420,7 +380,31 @@ fun MainScreen(controller: BrowserController, onExit: () -> Unit) {
 private const val MINE_VALUE = "__mine__"
 private const val SEARCH_VALUE = "__search__"
 
-
+@Composable
+private fun LoadingOverlay(opacity: Float) {
+    val alpha = (0.06f + 0.80f * opacity.coerceIn(0f, 1f))
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = alpha))
+            .pointerInput(Unit) {
+                detectTapGestures { }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            CircularProgressIndicator(color = Color.White)
+            Text(
+                text = "正在加载…",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.White.copy(alpha = 0.95f),
+            )
+        }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -432,7 +416,6 @@ private fun BrowserTopBar(
     onBack: () -> Unit,
     onSearch: () -> Unit,
     onLines: () -> Unit,
-    onHeightChanged: (Int) -> Unit = {},
 ) {
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val titleText = when {
@@ -440,16 +423,15 @@ private fun BrowserTopBar(
         searchHome -> stringResource(R.string.app_name)
         else -> controller.pageTitle.ifBlank { currentLabel }
     }
+    val showNavActions = !showMine && !searchHome
     Column(
-        modifier = Modifier
-            .onSizeChanged { onHeightChanged(it.height) }
-            .background(
-                if (landscape) {
-                    MaterialTheme.colorScheme.surface.copy(alpha = controller.overlayAlpha)
-                } else {
-                    Color.Transparent
-                }
-            ),
+        modifier = Modifier.background(
+            if (landscape) {
+                MaterialTheme.colorScheme.surface.copy(alpha = controller.overlayAlpha)
+            } else {
+                Color.Transparent
+            }
+        ),
     ) {
         if (landscape) {
             Row(
@@ -459,7 +441,7 @@ private fun BrowserTopBar(
                     .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (!showMine && !searchHome) {
+                if (controller.canGoBack && !showMine) {
                     IconButton(onClick = onBack) {
                         Icon(
                             painter = painterResource(R.drawable.ic_chevron_left),
@@ -476,7 +458,7 @@ private fun BrowserTopBar(
                         .weight(1f)
                         .padding(start = 8.dp),
                 )
-                if (!showMine && !searchHome) {
+                if (showNavActions) {
                     IconButton(onClick = onSearch) {
                         Icon(painterResource(R.drawable.ic_search), contentDescription = "搜索")
                     }
@@ -500,7 +482,7 @@ private fun BrowserTopBar(
                     actionIconContentColor = MaterialTheme.colorScheme.onSurface,
                 ),
                 navigationIcon = {
-                    if (!showMine && !searchHome) {
+                    if (controller.canGoBack && !showMine) {
                         IconButton(onClick = onBack) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_chevron_left),
@@ -517,7 +499,7 @@ private fun BrowserTopBar(
                     )
                 },
                 actions = {
-                    if (!showMine && !searchHome) {
+                    if (showNavActions) {
                         IconButton(onClick = onSearch) {
                             Icon(painterResource(R.drawable.ic_search), contentDescription = "搜索")
                         }
@@ -531,16 +513,6 @@ private fun BrowserTopBar(
                         }
                     }
                 },
-            )
-        }
-        if (!showMine && !searchHome && controller.progress in 1..99) {
-            LinearProgressIndicator(
-                progress = { controller.progress / 100f },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.dp),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.surfaceVariant,
             )
         }
     }
@@ -808,7 +780,7 @@ private fun LinesSheet(
     onDismiss: () -> Unit,
 ) {
     val lines = controller.lines
-    val context = controller.webView.context
+    val context = LocalContext.current
     var pendingLine by remember { mutableStateOf<VideoLine?>(null) }
 
     fun enqueueDownload(line: VideoLine) {
@@ -879,19 +851,7 @@ private fun LinesSheet(
                         )
                     },
                     trailingContent = {
-                        IconButton(
-                            onClick = {
-                                val context = controller.webView.context
-                                PlayerDownloads.setReferer(context, controller.settings.baseUrl)
-                                PlayerDownloads.enqueue(
-                                    context,
-                                    url = line.url,
-                                    title = controller.pageTitle,
-                                    episode = line.name,
-                                )
-                                controller.toast("已加入下载")
-                            },
-                        ) {
+                        IconButton(onClick = { startDownload(line) }) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_arrow_down),
                                 contentDescription = "下载",
@@ -906,5 +866,3 @@ private fun LinesSheet(
         Spacer(Modifier.height(24.dp))
     }
 }
-
-

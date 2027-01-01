@@ -18,6 +18,7 @@ import android.view.PixelCopy
 import android.view.SurfaceView
 import android.view.TextureView
 import android.view.View
+import android.view.WindowManager
 import android.view.ViewTreeObserver
 import android.widget.ImageView
 import android.widget.ProgressBar
@@ -184,6 +185,15 @@ class Media3PlayerActivity : ComponentActivity() {
             .apply {
                 addListener(
                     object : Player.Listener {
+                        override fun onIsPlayingChanged(isPlaying: Boolean) {
+                            // 播放期间阻止屏幕空闲休眠和调暗，暂停/播完自动释放。
+                            if (isPlaying) {
+                                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                            } else {
+                                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                            }
+                        }
+
                         override fun onMediaItemTransition(
                             mediaItem: MediaItem?,
                             reason: Int,
@@ -517,6 +527,9 @@ class Media3PlayerActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        if (::player.isInitialized) {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
         playerViewRef = null
         if (::player.isInitialized) {
             saveProgress()

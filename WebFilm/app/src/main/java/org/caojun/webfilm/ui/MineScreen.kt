@@ -26,7 +26,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -58,7 +57,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.caojun.webfilm.R
@@ -67,6 +65,7 @@ import org.caojun.webfilm.web.BrowserController
 import org.caojun.player.DefaultPlayerSetting
 import org.caojun.player.Media3SettingsScreen
 import org.caojun.player.PlayerAccentSetting
+import org.caojun.player.PlayerConfirmDialog
 import org.caojun.player.PlayerDownloadSetting
 import org.caojun.player.PlayerDownloads
 import org.caojun.player.PlayerVideoCache
@@ -95,6 +94,7 @@ fun MineScreen(
 ) {
     var section by remember { mutableStateOf(0) }
     var showMedia3Settings by remember { mutableStateOf(false) }
+    val context = LocalContext.current
 
     if (showMedia3Settings) {
         val previewOnlineUrls = controller.history.flatMap { entry ->
@@ -131,7 +131,6 @@ fun MineScreen(
                 onLongPress = onLongPressHistory,
                 onDownload = { entry ->
                     if (entry.videoUrl.isNotBlank()) {
-                        val context = controller.webView.context
                         PlayerDownloads.setReferer(context, controller.settings.baseUrl)
                         PlayerDownloads.enqueue(
                             context,
@@ -145,7 +144,6 @@ fun MineScreen(
                 onOpenEpisode = onOpenEpisode,
                 onDownloadEpisode = { entry, episode ->
                     if (episode.videoUrl.isNotBlank()) {
-                        val context = controller.webView.context
                         PlayerDownloads.setReferer(context, controller.settings.baseUrl)
                         PlayerDownloads.enqueue(
                             context,
@@ -160,7 +158,6 @@ fun MineScreen(
                 },
                 onPauseDownload = { _, episode ->
                     if (episode.videoUrl.isNotBlank()) {
-                        val context = controller.webView.context
                         PlayerDownloads.pause(
                             context,
                             PlayerDownloads.idFor(episode.videoUrl),
@@ -169,7 +166,6 @@ fun MineScreen(
                 },
                 onResumeDownload = { _, episode ->
                     if (episode.videoUrl.isNotBlank()) {
-                        val context = controller.webView.context
                         PlayerDownloads.resume(
                             context,
                             PlayerDownloads.idFor(episode.videoUrl),
@@ -178,31 +174,18 @@ fun MineScreen(
                 },
                 onRemoveDownload = { _, episode ->
                     if (episode.videoUrl.isNotBlank()) {
-                        val context = controller.webView.context
                         PlayerDownloads.remove(
                             context,
                             PlayerDownloads.idFor(episode.videoUrl),
                         )
                     }
                 },
-                onRemove = { entry, removeDownload ->
+                onRemove = { entry ->
                     controller.removeHistory(entry.key)
-                    if (removeDownload) {
-                        val context = controller.webView.context
-                        (entry.episodes.values.map { it.videoUrl } + entry.videoUrl)
-                            .filter { it.isNotBlank() }
-                            .map { PlayerDownloads.idFor(it) }
-                            .distinct()
-                            .forEach { PlayerDownloads.remove(context, it) }
-                    }
                 },
-                onClear = { clearDownloads ->
+                onClear = {
                     controller.clearHistory()
-                    if (clearDownloads) {
-                        val context = controller.webView.context
-                        PlayerDownloads.clearAll(context)
-                        PlayerVideoCache.clear()
-                    }
+                    PlayerVideoCache.clear()
                 },
             )
             1 -> NavPanel(
@@ -378,13 +361,6 @@ private fun NavPanel(
                             )
                         },
                         headlineContent = { Text(item.label) },
-                        supportingContent = {
-                            Text(
-                                text = item.path,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        },
                         trailingContent = {
                             Box(
                                 modifier = Modifier
@@ -455,17 +431,13 @@ private fun SettingsPanel(
     onOpenMedia3Settings: () -> Unit,
 ) {
     var input by remember { mutableStateOf(controller.settings.baseUrl) }
-    var adBlock by remember { mutableStateOf(controller.settings.adBlockEnabled) }
-    var cacheSize by remember { mutableStateOf<Long?>(null) }
     var cacheRefresh by remember { mutableIntStateOf(0) }
     var videoCacheSize by remember { mutableLongStateOf(0L) }
-    var confirmClearWeb by remember { mutableStateOf(false) }
     var confirmClearVideo by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
     LaunchedEffect(cacheRefresh) {
         if (cacheRefresh > 0) delay(300)
-        cacheSize = withContext(Dispatchers.IO) { controller.webCacheSize() }
         videoCacheSize = PlayerVideoCache.size()
     }
 
@@ -528,6 +500,72 @@ private fun SettingsPanel(
             }
         }
 
+        item(span = { GridItemSpan(if (wide) maxLineSpan else 1) }) {
+            val glass = controller.loadingGlassOpacity
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                ),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("加载界面毛玻璃", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "${(glass * 100).roundToInt()}%",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Text(
+                        "数值越小越透明，越能看清加载时后面的页面；拖动时可在下方实时预览。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Slider(
+                        value = glass,
+                        onValueChange = { controller.updateLoadingGlassOpacity(it) },
+                        onValueChangeFinished = { controller.persistLoadingGlassOpacity() },
+                        valueRange = 0f..1f,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(64.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(
+                                MaterialTheme.colorScheme.surfaceVariant,
+                            ),
+                    ) {
+                        Text(
+                            "加载时后面的页面",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.align(Alignment.Center),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.06f + 0.80f * glass)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                "正在加载…",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             DefaultPlayerSetting(onOpenMedia3Settings = onOpenMedia3Settings)
         }
@@ -542,69 +580,6 @@ private fun SettingsPanel(
 
         item {
             PlayerAccentSetting()
-        }
-
-        item {
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                ),
-            ) {
-                Row(
-                    modifier = Modifier.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("广告拦截", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "隐藏广告位与广告样式，不影响播放器",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(
-                        checked = adBlock,
-                        onCheckedChange = { enabled ->
-                            adBlock = enabled
-                            controller.settings.adBlockEnabled = enabled
-                            controller.reload()
-                            controller.toast(if (enabled) "已开启广告拦截" else "已关闭广告拦截")
-                        },
-                    )
-                }
-            }
-        }
-
-        item {
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                ),
-            ) {
-                Row(
-                    modifier = Modifier.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("网页缓存", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "页面和图片缓存在本地，点右上角刷新才会重新下载。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text = cacheSize?.let { "已用 ${formatCacheSize(it)}" } ?: "正在计算…",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    TextButton(
-                        onClick = { confirmClearWeb = true },
-                    ) {
-                        Text("清除")
-                    }
-                }
-            }
         }
 
         item {
@@ -647,7 +622,7 @@ private fun SettingsPanel(
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Text(
-                    "只做网页封装，不修改影片资源。播放和下载产生的视频缓存仅保存在本机，可在上方手动清除；视频内容由站点提供，版权归其合法持有人所有。",
+                    "原生界面读取站点公开数据，不修改影片资源。播放和下载产生的视频缓存仅保存在本机，可在上方手动清除；视频内容由站点提供，版权归其合法持有人所有。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -656,52 +631,19 @@ private fun SettingsPanel(
         }
     }
 
-    if (confirmClearWeb) {
-        AlertDialog(
-            onDismissRequest = { confirmClearWeb = false },
-            title = { Text("清除网页缓存") },
-            text = { Text("删除页面和图片缓存？删除后需要重新下载。") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        controller.clearWebCache()
-                        cacheRefresh++
-                        confirmClearWeb = false
-                    },
-                ) {
-                    Text("清除")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmClearWeb = false }) {
-                    Text("取消")
-                }
-            },
-        )
-    }
-
     if (confirmClearVideo) {
-        AlertDialog(
-            onDismissRequest = { confirmClearVideo = false },
-            title = { Text("清除视频缓存") },
-            text = { Text("删除所有视频缓存和下载任务？") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        PlayerDownloads.clearAll(context)
-                        PlayerVideoCache.clear()
-                        cacheRefresh++
-                        confirmClearVideo = false
-                    },
-                ) {
-                    Text("清除")
-                }
+        PlayerConfirmDialog(
+            title = "清除视频缓存",
+            message = "删除所有视频缓存和下载任务？",
+            confirmTitle = "清除",
+            cancelTitle = "取消",
+            onConfirm = {
+                PlayerDownloads.clearAll(context)
+                PlayerVideoCache.clear()
+                cacheRefresh++
+                confirmClearVideo = false
             },
-            dismissButton = {
-                TextButton(onClick = { confirmClearVideo = false }) {
-                    Text("取消")
-                }
-            },
+            onCancel = { confirmClearVideo = false },
         )
     }
 }

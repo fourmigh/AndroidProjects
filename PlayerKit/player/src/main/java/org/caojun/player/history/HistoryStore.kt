@@ -1,6 +1,7 @@
 package org.caojun.player.history
 
 import android.content.Context
+import org.json.JSONArray
 
 /** 预填某部剧时的一条集信息。 */
 data class EpisodeSeed(
@@ -39,6 +40,51 @@ class HistoryStore(context: Context) {
         private set
 
     fun load(): List<HistoryEntry> = synchronized(lock) { loadLocked() }
+
+    /** 本地隐藏的历史 key（只隐藏列表展示，保留全部观看进度，不参与同步）。 */
+    fun hiddenKeys(): Set<String> = synchronized(lock) { loadHiddenLocked() }
+
+    /** 只返回未隐藏的历史条目，供历史列表使用。 */
+    fun visibleEntries(): List<HistoryEntry> = synchronized(lock) {
+        val hidden = loadHiddenLocked()
+        loadLocked().filterNot { it.key in hidden }
+    }
+
+    fun hide(key: String) = synchronized(lock) {
+        val keys = loadHiddenLocked().toMutableSet()
+        if (keys.add(key)) saveHiddenLocked(keys)
+    }
+
+    fun unhide(key: String) = synchronized(lock) {
+        val keys = loadHiddenLocked().toMutableSet()
+        if (keys.remove(key)) saveHiddenLocked(keys)
+    }
+
+    /** 隐藏当前全部历史条目（清空历史列表但保留进度）。 */
+    fun hideAll() = synchronized(lock) {
+        val keys = loadHiddenLocked().toMutableSet()
+        keys.addAll(loadLocked().map { it.key })
+        saveHiddenLocked(keys)
+    }
+
+    private fun loadHiddenLocked(): Set<String> {
+        val raw = prefs.getString(KEY_HIDDEN, null) ?: return emptySet()
+        return runCatching {
+            val array = JSONArray(raw)
+            buildSet {
+                for (i in 0 until array.length()) {
+                    val key = array.optString(i)
+                    if (key.isNotBlank()) add(key)
+                }
+            }
+        }.getOrDefault(emptySet())
+    }
+
+    private fun saveHiddenLocked(keys: Set<String>) {
+        val array = JSONArray()
+        keys.sorted().forEach { array.put(it) }
+        prefs.edit().putString(KEY_HIDDEN, array.toString()).apply()
+    }
 
     private fun loadLocked(): List<HistoryEntry> =
         HistoryJson.parseEntries(prefs.getString(KEY_ENTRIES, null))
@@ -361,6 +407,8 @@ class HistoryStore(context: Context) {
     fun remove(key: String) = synchronized(lock) {
         val list = loadLocked().filterNot { it.key == key }
         saveLocked(list)
+        val hidden = loadHiddenLocked().toMutableSet()
+        if (hidden.remove(key)) saveHiddenLocked(hidden)
         addTombstoneLocked(key)
     }
 
@@ -644,6 +692,7 @@ class HistoryStore(context: Context) {
         prefs.edit()
             .remove(KEY_ENTRIES)
             .remove(KEY_DELETED)
+            .remove(KEY_HIDDEN)
             .putLong(KEY_CLEARED_AT, now)
             .commit()
         changeVersion++
@@ -708,6 +757,7 @@ class HistoryStore(context: Context) {
         private const val KEY_ENTRIES = "entries"
         private const val KEY_DELETED = "deleted"
         private const val KEY_CLEARED_AT = "cleared_at"
+        private const val KEY_HIDDEN = "hidden"
         private const val MAX_ENTRIES = HistoryMerge.MAX_ENTRIES
     }
 }

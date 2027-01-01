@@ -24,6 +24,7 @@ org.caojun.player
 ├── DefaultPlayerSetting.kt     # 内置播放器设置与独立下载设置卡片 UI
 ├── PlayerAccentSetting.kt      # 主题颜色设置 UI
 ├── PlaybackMethodDialog.kt     # 长按历史操作弹窗（继续播放/复制链接）
+├── PlayerConfirmDialog.kt      # 应用内统一确认弹窗
 ├── PlayerProgressBus.kt        # 播放进度回传宿主
 ├── PlayerVideoCache.kt         # 播放/下载共用缓存（不自动淘汰）
 ├── PlayerDownloads.kt          # 下载任务、暂停/继续、列表、ID 查询
@@ -50,8 +51,8 @@ HistoryPanel(
     onPauseDownload = { _, episode -> /* 暂停下载 */ },
     onResumeDownload = { _, episode -> /* 继续下载 */ },
     onRemoveDownload = { _, episode -> /* 删除下载 */ },
-    onRemove = { entry, withDownloads -> /* 删除整部剧 */ },
-    onClear = { withDownloads -> /* 清空历史 */ },
+    onRemove = { entry -> /* 删除本地视频并隐藏整部剧 */ },
+    onClear = { /* 清空本地视频并隐藏全部历史 */ },
 )
 ```
 
@@ -66,16 +67,17 @@ HistoryPanel(
 - 当前集有时钟标记；
 - 同一进度条上用浅色显示下载进度、实色显示观看进度；
 - 每集的下载图标随状态变化：下载 / 暂停 / 继续 / 重试 / 删除；
-- 删除、清空、删除下载都会二次确认。
+- 删除、清空、删除下载都使用 `PlayerConfirmDialog` 二次确认。
+- 删除整部剧/清空历史只在本机隐藏记录（`hide()` / `hideAll()`），保留全部观看进度供详情页继续展示；`visibleEntries()` 给历史列表，`load()` 仍返回全部条目；本地隐藏集合存在单独的 `hidden` key，不参与同步，也不增加 `changeVersion`；重新播放同一部剧时 `unhide()`。
 
 ### 跨端历史合并（同步用）
 
 - `HistoryStore.snapshot()` 返回 `HistorySnapshot(entries, deleted, clearedAt)`；`encodeSnapshot()` / `decodeSnapshot()` 负责同步 JSON（格式与 macOS 版一致，`deleted` 的 key 是条目 key 或 `条目key|集key`，值为删除时间）。
 - `HistoryStore.mergeRemote(remote)` 用 `HistoryMerge.merge` 合并并写回本地，返回合并结果；与合并先后顺序无关、重复合并结果不变。
 - 合并规则：集取并集；每集进度只认真正看过的记录（`p > 0` 或 `d > 0`），`t` 新者胜，集名/URL/m3u8 空值互补，`sources` 按 `sid` 并集；条目当前集、标题、播放器跟随 `at` 较新一端；已有 `series:{id}` 时另一端残留的 `p:{videoId}` 并进对应集后丢弃；按最近活动倒序取前 100 条。
-- 删除整部剧、删除一集、清空历史、换源替换旧集 key 都会写时间戳墓碑：比标记旧的内容不会从另一端复活，之后重新观看产生更新的时间会自动恢复；`clear()` 记 `clearedAt`。
+- 删除一集、硬删除（`remove(key)`）、换源替换旧集 key 都会写时间戳墓碑：比标记旧的内容不会从另一端复活，之后重新观看产生更新的时间会自动恢复；`clear()` 记 `clearedAt`。界面上的删除/清空改用本地隐藏，不会影响另一端历史。
 - `seedEpisodes()` 对没看过的预填集 `updatedAt` 写 0，不再用当前时间，避免预填动作盖掉另一端的真实进度。
-- 所有公开方法已加锁，可从同步线程调用；`HistoryStore.changeVersion` 每次本地变化（保存、删除、清空、合并）自增，宿主可用它判断是否需要推送。
+- 所有公开方法已加锁，可从同步线程调用；`HistoryStore.changeVersion` 每次本地同步数据变化（保存、删除、清空、合并）自增，宿主可用它判断是否需要推送；本地隐藏不改变同步数据版本。
 - 单测：`./gradlew :player:testDebugUnitTest`（合并、墓碑、系列吸收、100 条截断、交换律/幂等、JSON 往返、`0` 选集归一）。
 
 ### 最后画面（搜索页背景与续播）
@@ -122,7 +124,7 @@ HistoryPanel(
 让播放器标题栏和底部导航栏共用一个设置值；播放器通过 `PlayerOverlaySettings`
 实时观察，播放中调整也会立即生效。
 
-播放页固定横屏（`sensorLandscape`），进入时自动隐藏系统状态栏和导航栏；全屏按钮只切换系统栏显示/隐藏，不再切换方向。
+播放页固定横屏（`sensorLandscape`），进入时自动隐藏系统状态栏和导航栏；全屏按钮只切换系统栏显示/隐藏，不再切换方向。播放期间设置 `FLAG_KEEP_SCREEN_ON` 阻止屏幕空闲休眠和调暗，暂停/播完/退出时清除。
 横屏时标题栏与 Media3 进度条同步：进度条停到底部时标题栏保持，
 进度条真正移出屏幕时标题栏向上滑出，显示时从上方滑入；
 点击屏幕显示标题栏、中央按钮和底部控制栏，播放中自动隐藏后

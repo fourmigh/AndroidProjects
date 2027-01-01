@@ -50,7 +50,7 @@ OnDeviceOcr / OnDeviceTranslate / OnDeviceLlm（provider，模型与推理，独
 | `WalletLoginDemo/` | 独立 Demo | Google Wallet 动态二维码 / NFC HCE 碰一碰替代登录，含 Node 后端；详见其 [README.md](WalletLoginDemo/README.md) |
 | `HowManyHanzi/` | 独立 App | 汉字识字量自测（Kotlin + Compose，完全离线；内置 8105 字资料、6866 字笔顺字模，含写字动画与写信彩蛋）；详见其 [README.md](HowManyHanzi/README.md) |
 | `QuotaMonitor/` | 独立 App | 套餐限额监控（Kotlin + Compose；内置 WebView 复用登录态，配置驱动 + 自动识别向导，无需改代码即可新增 AI 套餐额度查询；原生仪表盘展示）；详见其 [README.md](QuotaMonitor/README.md) |
-| `WebFilm/` | 独立 App | 影视浏览器：茶杯狐影视站网页壳（Kotlin + Compose；底部栏目从网页导航读取，可勾选 / 排序 / 调透明度；搜索首页、观看历史按剧展开每集、系列电影自动整合、打开即下载 / 只播本地、下载优先级与移动网络开关、视频缓存、Media3 播放）；详见其 [README.md](WebFilm/README.md) |
+| `WebFilm/` | 独立 App | 影视浏览器：茶杯狐影视站原生客户端（Kotlin + Compose；HTTP 解析站点 HTML，原生展示栏目、搜索、详情与选集，不再使用 WebView；底部栏目可勾选 / 排序 / 调透明度；搜索首页、观看历史本地隐藏、详情页选集进度与「上次看到」、系列电影自动整合、打开即下载 / 只播本地、下载优先级与移动网络开关、视频缓存、Media3 播放）；详见其 [README.md](WebFilm/README.md) |
 | `MovieDb/` | 数据模块 | 系列电影识别：TMDb 合集查询 + 本地缓存（`api.tmdb.org` 国内可直连）；WebFilm 用它判断电影属于哪个系列；详见其 [README.md](MovieDb/README.md) |
 | `ComposeWidgets/` | 控件库 | 工作区级 Compose 控件：`theme`（统一配色）、`segmented`（N 选一分段选择器）、`bottom-nav`（图标 + 文字底部导航）、`multi-progress`（多段进度条）。新项目应优先复用，缺的通用控件在这里新增 |
 | `PlayerKit/` | 播放器库 | 独立播放器工程；`:player` 模块提供 Media3 播放（唯一内置播放器）、播放器设置、观看历史（含跨端合并快照/墓碑）、视频缓存与离线下载 |
@@ -246,7 +246,7 @@ python3 ~/.config/opencode/tools/ship.py --dry-run -m "提交信息"
 - [ON_DEVICE_TRANSLATE_HUB.md](ON_DEVICE_TRANSLATE_HUB.md) — 多语种翻译 provider：模型按需下载与实施细节
 - [WalletLoginDemo/README.md](WalletLoginDemo/README.md) — Wallet / NFC 登录 Demo 的架构与运行方式
 - [HowManyHanzi/README.md](HowManyHanzi/README.md) — 汉字识字量自测 App 的功能、离线数据管线与构建方式
-- [WebFilm/README.md](WebFilm/README.md) — 茶杯狐网页壳的功能、站点适配与构建方式
+- [WebFilm/README.md](WebFilm/README.md) — 茶杯狐原生客户端的功能、站点适配与构建方式
 - [ComposeWidgets/README.md](ComposeWidgets/README.md) — 独立 Compose 控件工程与配色约定
 - [YiTang/README.md](YiTang/README.md) — 一趟：混合出行方案设计、Key 申请步骤、full/lite 构建与网页版说明；单文件网页版 [YiTang/web/index.html](YiTang/web/index.html)
 - [PlayerKit/README.md](PlayerKit/README.md) — 独立播放器工程：Media3、播放器设置、观看历史

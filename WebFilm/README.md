@@ -1,9 +1,9 @@
 # 影视浏览器（WebFilm）
 
-一个只用来浏览 **茶杯狐（1cbh.cc）** 的 Android 网页壳：原生底部导航（栏目从网页读取）+ WebView，
-隐藏原站顶部导航、公告、广告、页脚和下载推广，只保留影片列表与播放器。
+一个只用来浏览 **茶杯狐（1cbh.cc）** 的 Android 原生影视浏览器：HTTP 获取站点公开 HTML，
+用 Compose 原生展示栏目、搜索、详情、选集与视频线路，不再使用 WebView。
 
-> 仅建议自用安装，不建议上架应用商店。App 只做网页封装和本地临时缓存/下载，
+> 仅建议自用安装，不建议上架应用商店。App 只读取站点公开数据和本地临时缓存/下载，
 > 视频内容由站点提供，版权归其合法持有人所有。
 
 ## 功能
@@ -15,24 +15,27 @@
   显示数量按屏幕宽度自动计算（每个栏目至少 50dp）；默认一个都不勾选，
   一个栏目都没选时主界面显示搜索页
 - **搜索首页**：没有勾选栏目时，主界面显示居中的搜索框，底部只有「搜索 / 我的」；
-  搜索后加载站点搜索结果页，返回可回到搜索首页。退出 Media3 播放器时会保存最后画面，
-  搜索页用截图铺满作背景（按亮度加遮罩、搜索卡片半透明）；底部提示「点击空白处继续播放」，
+  搜索后进入原生搜索结果网格，返回可回到搜索首页。退出 Media3 播放器时会保存最后画面，
+  搜索页用截图铺满作背景（按亮度加遮罩、搜索卡片半透明）；提示「点击空白处继续播放」，
   点击空白从上次进度续播，输入框聚焦时先收键盘不误触，删除/清空历史自动清理背景
-- **固定横屏与横屏布局**：搜索、网页浏览、「我的」、Media3 播放器全部锁定横屏（支持左右翻转）；
+- **固定横屏与横屏布局**：搜索、原生浏览、「我的」、Media3 播放器全部锁定横屏（支持左右翻转）；
   系统状态栏自动隐藏（下拉边缘可临时呼出），顶部栏在横屏收紧，适配挖孔屏和侧边导航安全区；「我的」改为左侧竖排分类 + 右侧内容，
   设置和 Media3 设置采用两列卡片/两栏预览，栏目页左右分栏（透明度 + 列表），流量页汇总与月历并排
-- **精简页面**：隐藏原站 header、公告条、页脚、广告位、下载 App 推广
+- **原生站点浏览**：`SiteClient` 通过 HTTP 解析站点 HTML，Compose 原生展示栏目/搜索卡片网格、
+  影片详情（海报、评分、类型、地区、年份、主演、导演、剧情简介）与选集/线路；
+  自动预加载下一页，无需 WebView 和广告拦截脚本
 - **半透明底部栏**：页面延伸到导航栏后面，底部自动留出等高空间，滚到底时内容不被遮挡、可点击
-- **广告拦截**：隐藏广告位、拦截 `ads.min.css` 广告样式（不拦 `/iyads/js` 等播放器依赖脚本）
-- **全屏播放**：App 已固定横屏，站内播放器全屏时只隐藏系统状态栏和导航栏，退出全屏仍保持横屏；
+- **全屏播放**：App 已固定横屏，Media3 播放页全屏时只隐藏系统状态栏和导航栏，退出全屏仍保持横屏；
+  播放期间阻止屏幕空闲休眠和调暗，暂停/播完自动释放；
   播放页横屏自动隐藏系统状态栏和导航栏，标题栏与进度条同步显示/隐藏；
   进度条停到底部时标题栏保持，进度条真正移出时标题栏向上滑出，显示时从上方滑入；
   点击屏幕显示标题栏、中央按钮和底部控制栏，播放中自动隐藏后标题栏和进度条停在底部；
   双击屏幕继续隐藏进度条和标题栏，单击屏幕重新呼出控制栏；边缘上滑可临时呼出系统栏
 - **观看历史**：每部剧一条记录；横屏宽屏下为左右两栏——左侧是历史记录列表（只显示总记录），
   首次点击选中并在右侧显示该剧的集数（宽度足够时两列），再次点击已选中的左栏记录直接续播；
-  窄屏回退为单栏展开；当前集有时钟标记；记录会记住上次使用的播放器，长按可切换播放器；
-  第一次打开播放页时自动预填当前线路的所有集，之后可以直接从历史打开或下载
+  窄屏回退为单栏展开；当前集有时钟标记；第一次打开播放页时自动预填当前线路的所有集，
+  之后可以直接从历史打开或下载；删除/清空历史会删除本地视频并隐藏记录，
+  但保留观看进度，再次观看或打开详情页仍能看到「上次看到」和进度条
 - **局域网历史同步（合集）**：同一 Wi-Fi 下与 Mac 版 WebFilm 同步观看历史，两端历史合并成同一份清单——
   同一部剧/系列只留一条，集数和进度取并集，每集取最新进度，当前集跟随最近观看的一端；
   首次配对自动发现 Mac，两端显示同一组 6 位数字（SAS），比对一致后点「允许」即可，不需要输码或扫码；
@@ -54,14 +57,13 @@
 - **WiFi 自动下载**：默认开启；点击播放、回到前台、Media3 切集时都会检查一次，
   下载历史里每部剧的当前集和下一集；系列电影按上映顺序只下载当前部和下一部
 - **主题颜色**：设置里可选强调色，App 主色和播放器进度条、控制按钮同步
-- **缓存管理**：设置里显示网页缓存、视频缓存占用，清除前二次确认
-- **网页播放器禁用**：始终隐藏并禁用网页播放器，网页只用来浏览，播放统一交给内置 Media3 播放器
+- **缓存管理**：设置里显示视频缓存占用，清除前使用应用内统一确认弹窗
+- **加载遮罩毛玻璃**：设置里可调加载遮罩不透明度（0%～100%），拖动时实时预览
 - **流量统计**：在「我的 → 流量」查看今日 / 本周 / 本月 WiFi 与移动数据用量；
   系统提供本 App 的每日 bucket 时额外显示月历，否则只显示汇总；当前网络显示 WiFi / 4G / 5G
   （需要系统「使用情况访问」和电话权限，4G/5G 历史用量仍合并统计）
-- **站外拦截**：非当前站点的主框架跳转、弹窗、APK 下载全部拦截
 - **Media3 播放器**：唯一内置 ExoPlayer 播放器，支持进度条、倍速、全屏和自带控制栏
-- **内置播放器接管**：网页里点线路、集数、立即播放会直接交给 Media3 播放器；
+- **内置播放器接管**：详情页点击选集/立即播放/继续播放都直接交给 Media3 播放器；
   观看历史与视频线路统一走 Media3，不再提供网页播放器和外部播放器选项
 - **可改域名**：站点换域名时在「我的 → 设置」里修改，无需重新打包
 
@@ -69,7 +71,7 @@
 
 ```
 WebFilm/
-├── app/        # 主 App：WebView、搜索首页、底部栏目、历史、设置、历史同步业务（sync/）
+├── app/        # 主 App：原生站点解析与页面、搜索首页、底部栏目、历史、设置、历史同步业务（sync/）
 ├── traffic/    # 可复用流量统计模块：查询、月历 UI、权限、文案
 └── gradle/     # 版本目录
 ```
@@ -120,14 +122,16 @@ TMDb 的 API Key 通过环境变量 `TMDB_API_KEY` 提供，不写进代码，�
 `player/` 对外提供：
 
 - `Media3PlayerActivity` / `PlayerLauncher`：内置 ExoPlayer 播放，使用 Media3 控制栏；
-- `PlayerPreferences` + `DefaultPlayerSetting()`：内置 Media3 播放器说明、WiFi/移动网络下载设置，
-  以及打开「Media3 设置」的入口；设置页可单独开关控制栏按钮，
+- `PlayerPreferences` + `DefaultPlayerSetting()` / `PlayerDownloadSetting()`：内置 Media3 播放器说明、
+  打开「Media3 设置」的入口，以及独立的 WiFi/移动网络下载设置卡片；设置页可单独开关控制栏按钮，
   「手势与播放」可开关亮度、音量、滑动快进、长按倍速；
+- `PlayerConfirmDialog()`：应用内统一确认弹窗；
 - `PlayerAccentSetting()`：主题颜色设置；
 - `PlaybackMethodDialog()`：长按历史记录的操作弹窗（继续播放/复制链接）；
 - `PlayerProgressBus`：把播放进度回传给宿主的观看历史；
 - `PlayerVideoCache` / `PlayerDownloads` / `PlayerDownloadService`：视频缓存与离线下载；
-- `history/`：`HistoryEntry` / `HistoryStore` / `HistoryPanel`，历史存储、每集进度、展开列表和下载状态。
+- `history/`：`HistoryEntry` / `HistoryStore` / `HistoryPanel`，历史存储、本地隐藏、每集进度、
+  展开列表和下载状态。
 
 模块的 `AndroidManifest.xml` 声明了 `ACCESS_NETWORK_STATE`、`READ_PHONE_STATE`、
 `PACKAGE_USAGE_STATS`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_DATA_SYNC`、`POST_NOTIFICATIONS`，
@@ -159,46 +163,31 @@ cd WebFilm
 
 站点是 Maccms 风格的定制模板，页面结构改版时主要改这几个地方：
 
-### 1. 页面精简：`web/PageInjector.kt`
+### 1. 原生站点数据：`web/SiteClient.kt`
 
-- `CSS_RULES`：隐藏原站顶部导航 `.myci-header__top`、页脚、`iyads` 广告、PC 侧栏
-- `INJECT_JS`：按文本隐藏「公告通知」「下载 App」等推广，并把 `target="_blank"`
-  改成当前页打开（否则点击影片没反应）
-- 选择器失效时，用 Chrome 打开 `chrome://inspect` 调试 WebView，找到新的 class 后替换
+- 只通过 HTTP 请求 HTML，移动端 UA 失败时用桌面 UA 重试；
+- 并发验证原站导航栏目：打不开或解析不到影片的栏目直接隐藏；
+- 解析搜索结果与栏目列表的 `/v/{videoId}/{sid}` 卡片（标题、海报、画质），支持分页；
+- 请求 `/v/{videoId}/{sid}` 详情页与 `/p/{videoId}/{sid}/0` 播放页，
+  解析标题、海报、简介、评分、类型、地区、年份、主演、导演、更新、人气；
+- 栏目名按关键词映射图标（首页 / 电影 / 电视剧 / 综艺 / 动漫 / 短剧 / 资讯 / 专题）；
+- 结果缓存在 `SharedPreferences`，启动时先用缓存、首页加载后再刷新。
 
-### 2. 底部栏目：`PageInjector.EXTRACT_NAV_JS`
+### 2. 原始 HTML 结构与解析
 
-- 扫描 `.myci-header__menu a`、`.cms-seo006-h5-header a` 等原站导航链接
-- 按路径去重，只保留站内链接，回传给 `BrowserController.onNav`
-- 栏目名按关键词映射图标（首页 / 电影 / 电视剧 / 综艺 / 动漫 / 短剧 / 资讯 / 专题）
-- 结果缓存在 `SharedPreferences`，启动时先用缓存、首页加载后再刷新
-- 站点改导航结构时，调整这段选择器即可
-
-### 3. 视频地址解析：`PageInjector.EXTRACT_LINES_JS`
-
-播放页把线路放在全局变量 `temLineList` 中，`file` 字段格式为：
+站点使用 Maccms 模板：影片卡片含 `/v/{视频 id}/{线路 id}` 链接、
+`data-original`/`data-src` 懒加载海报；播放页把线路放在全局变量 `temLineList` 中，
+`file` 字段格式为：
 
 ```
 3 位随机前缀 + Base64(URL 编码后的地址)
 58jaHR0cHM6...  ->  aHR0cHM6...  ->  https%3A%2F%2F...  ->  https://...
 ```
 
-脚本也支持从 `temPlayRenderCode` 的 iframe `url=` 参数兜底。
-站点若更换播放器模板，需要同步调整这段解析逻辑。
+`SiteClient.parseLines` 解析线路列表，`PlayPageResolver` 做 Base64 解码和 iframe `url=` 兜底。
+站点改版时调整 `SiteClient.kt` 里的正则即可。
 
-### 4. 网页播放器禁用：`PageInjector.DISABLE_WEB_PLAYER_JS`
-
-在页面开始可见 / 加载完成时始终注入：
-
-- 移除或停用播放器 iframe（`dxfbk`、`player` 等）；
-- 隐藏 `.myci-player`、`.aliplayer-box`、`#custom_player_box`；
-- 重写 `HTMLMediaElement.prototype.play`，阻止页面自动播放；
-- 用 `MutationObserver` 清理后插入的播放器元素；
-- 保留 `temLineList` 和集数列表，不影响线路解析。
-
-站点改播放器结构时，调整这里的 iframe 和容器选择器。
-
-### 5. 系列电影整合：`BrowserController` + `MovieDb` + `SiteMovieSearcher`
+### 3. 系列电影整合：`BrowserController` + `MovieDb` + `SiteMovieSearcher`
 
 电影播放入口（默认选集 `0`）会触发一次后台识别：
 
@@ -223,10 +212,8 @@ cd WebFilm
 
 ## 已知限制
 
-- **iframe 内广告无法完全隐藏**：跨域 iframe 不受页面 CSS 影响，只能靠禁止新窗口。
-  另外不能拦截 `/iyads/js` 下的脚本——播放器模板依赖其中的通用库，拦了会黑屏。
-- **跨域 iframe 线路无法记录进度**：部分线路把 DPlayer 放在 `dxfbk.com` 的 iframe 里，
-  主文档读不到 `<video>`，这类线路只记录集数；主文档播放的线路和 Media3 播放可以记录进度和续播。
+- **原生界面依赖站点 HTML 结构**：站点改版后可能需要更新 `SiteClient.kt` 的解析正则；
+  站点接口需要 JavaScript 动态渲染时，原生 HTTP 抓取可能拿不到数据。
 - **域名可改但路径规则固定**：分类路径来自网页导航，换到不同模板的站点时会重新读取；
   但读取失败时只保留「首页」，不再展示可能过期的内置分类。
 - **底部栏显示数量随屏幕变化**：勾选超过当前屏幕能放下的数量时，底部只显示排序靠前的部分，
@@ -249,25 +236,26 @@ cd WebFilm
 - **系列匹配可能不准**：站点标题与 TMDb 片名不一致时可能匹配失败或匹配到同名影片，
   失败的电影不会进入系列，仍按普通历史显示。
 - **m3u8 预取可能失败**：个别线路的播放页结构或防盗链不同，解析不到时保留播放页地址，
-  点开后再由 WebView/播放器接管；失效线路仍可能需要手动换线路。
-- **站点改版会失效**：所有适配都集中在 `PageInjector.kt`，便于快速修复。
+  点开后再由详情页/播放器接管；失效线路仍可能需要手动换线路。
+- **站点改版会失效**：所有适配都集中在 `SiteClient.kt`，便于快速修复。
 - **局域网同步要求同一 Wi-Fi 且两端 App 都打开**：Mac 是同步中心（服务端），Android 回到前台、切后台、播放中每 60 秒（仅 Wi-Fi）或手动点「立即同步」时发起同步；Mac 合盖/退出、手机没打开时不会同步，下次连上自动补齐。路由器开了 AP 隔离或屏蔽组播时自动发现不到，改用手动填 `IP:端口`。
-- **同步只合并历史**：视频文件、下载缓存、网页缓存、设置和栏目都各管各的；合并后的当前集/下一集可能触发 Wi-Fi 自动下载，失效的 m3u8 走现有自动重搜换源。删除和清空用时间戳墓碑同步，依赖两端系统时间自动对时；两端都需要升级到带同步的版本，旧版本保存时会丢掉墓碑。
+- **同步只合并历史**：视频文件、下载缓存、设置、栏目和本地隐藏列表都各管各的；合并后的当前集/下一集可能触发 Wi-Fi 自动下载，失效的 m3u8 走现有自动重搜换源。删除一集/换源替换旧集仍写入时间戳墓碑同步，依赖两端系统时间自动对时；删除整条历史或清空改为本地隐藏，不影响另一端历史。
 - **Mac 首次开启同步**需要在「本地网络」权限弹窗里点允许，应用防火墙可能询问是否允许传入连接。
 
 ## 技术要点
 
-- 单 Activity + Compose + 常驻 WebView
-- 开放 JS / DOM Storage / 第三方 Cookie / 混合内容，保证第三方解析播放器能工作
-- `onShowCustomView` 实现播放器全屏与横屏
-- `JavascriptInterface` 回传页面标题、m3u8 线路和网页导航
+- 单 Activity + Compose；站点浏览通过 `SiteClient` 请求 HTML 并解析，`NativeSiteViews` 原生渲染
+- 图片请求带移动端 UA 和 Referer，内存 LruCache 缓存
+- 加载新页面时保留旧内容并在上方显示可调不透明度的加载遮罩
 - 底部栏目顺序、勾选、透明度存 `SharedPreferences`，数量按屏幕宽度计算
 - 栏目排序用 `sh.calvin.reorderable` 的拖拽手柄，松手后保存
 - 启动与返回目标取排序后的第一个勾选栏目，不特殊对待「首页」
-- 可选播放器用 Media3 / ExoPlayer（`media3-exoplayer` + HLS + UI），请求头带 Referer 和移动端 UA
+- 播放器用 Media3 / ExoPlayer（`media3-exoplayer` + HLS + UI），请求头带 Referer 和移动端 UA；播放期间申请 `FLAG_KEEP_SCREEN_ON` 防止休眠/调暗
 - 观看进度：Media3 播放时读取 `ExoPlayer.currentPosition`，写入同一份历史；同一集不同线路共用进度
 - 每条历史记录仍保留 `lastPlayer` 字段（默认/新写入为 `media3`）以兼容旧数据和跨端同步；
-  有视频地址时点击历史统一用 Media3 续播，没有视频地址则回到播放页；长按历史弹出继续播放/复制链接
+  有视频地址时点击历史统一用 Media3 续播，没有视频地址则回到详情页；长按历史弹出继续播放/复制链接
+- 历史隐藏：本地维护 `hidden` key 集合，只隐藏列表展示、保留全部观看进度，不参与同步；
+  删除/清空历史时删除本地视频并隐藏记录；详情页选集显示每集进度条和「上次看到」标记
 - 电影识别到系列后，整个系列存成一条历史，`episodes` 的 key 是每部电影的 `videoId`，
   `EpisodeProgress.order` 决定「第几部」的顺序，和电视剧完全同构；
   Media3 播放列表共用同一条历史的 key，切到下一部时只更新当前 `episodeKey` 和进度
@@ -275,11 +263,11 @@ cd WebFilm
 - 控件配色集中在 `ComposeWidgets/theme` 的 `WidgetTheme`，默认跟随宿主 `MaterialTheme`；
   `ComposeWidgets/segmented/widgettheme` 的 `SegmentedControl` 用于「我的」顶部页签，
   `ComposeWidgets/bottom-nav` 的 `BottomNavBar` 用于底部导航
-- 页面延伸到底部栏后面，通过注入 `body { padding-bottom }` 让内容能滚到导航栏上方
+- 原生页面通过 `Scaffold` 的 `contentPadding` 让内容能滚到底部导航栏上方
 - 流量按天查询、按 UID 统计，整月结果缓存，避免部分 ROM 的跨天 bucket 把整月流量堆到 1 号
 - 先用 `queryDetailsForUid` 探测本 App 最近 14 天是否有跨天 bucket：
   有则显示月历，没有则只显示今日 / 本周 / 本月汇总
 - 当前网络类型用 `ConnectivityManager` + `TelephonyManager.dataNetworkType` 判断，需要 `READ_PHONE_STATE`
-- 历史记录用 `SharedPreferences` + JSON，最多 100 条；删除标记和清空时间存在同一 `SharedPreferences` 的 `deleted` / `cleared_at` key，`entries` 的 JSON 结构不变
+- 历史记录用 `SharedPreferences` + JSON，最多 100 条；删除标记和清空时间存在同一 `SharedPreferences` 的 `deleted` / `cleared_at` key，`entries` 的 JSON 结构不变；本地隐藏列表单独存在 `hidden` key
 - 历史同步：`HistoryStore.snapshot()/mergeRemote()` 走 `HistoryMerge`（集合合并、新进度胜出、系列合集吸收、墓碑、前 100 条）；`LanLink` 用 ECDH P-256 + SAS 数字比对配对，握手后 AES-256-GCM 加密，已配对公钥固定；`history/sync` 路由只搬快照 JSON 字节
 - 最后画面：PlayerKit 的 `PlayerLastFrameStore` 把 `last-frame.jpg/.json` 存在 `filesDir/last-frame/`，Media3 播放页用 `TextureView` 退出时同步取帧并裁掉播放器黑边，先在主线程发布到内存缓存再后台写磁盘；搜索页直接用截图 `ContentScale.Crop` 铺满并叠加按亮度调整的遮罩

@@ -95,7 +95,6 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
-    implementation(libs.androidx.webkit)
     implementation(libs.reorderable)
     implementation(libs.bundles.compose.ui)
 

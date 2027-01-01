@@ -4,7 +4,7 @@ import android.content.Context
 import android.net.Uri
 
 /**
- * 轻量设置存储：网站域名与广告拦截开关。
+ * 轻量设置存储：站点域名、栏目配置与界面透明度。
  * 域名可改，方便站点换域名时继续使用。
  */
 class SettingsStore(context: Context) {
@@ -15,12 +15,6 @@ class SettingsStore(context: Context) {
         get() = prefs.getString(KEY_BASE_URL, DEFAULT_BASE_URL) ?: DEFAULT_BASE_URL
         set(value) {
             prefs.edit().putString(KEY_BASE_URL, value).apply()
-        }
-
-    var adBlockEnabled: Boolean
-        get() = prefs.getBoolean(KEY_AD_BLOCK, true)
-        set(value) {
-            prefs.edit().putBoolean(KEY_AD_BLOCK, value).apply()
         }
 
     /** 网页导航缓存（JSON 数组），避免启动时底部栏闪动。 */
@@ -41,6 +35,13 @@ class SettingsStore(context: Context) {
         get() = prefs.getFloat(KEY_NAV_ALPHA, 0.82f).coerceIn(0f, 1f)
         set(value) {
             prefs.edit().putFloat(KEY_NAV_ALPHA, value.coerceIn(0f, 1f)).apply()
+        }
+
+    /** 加载遮罩不透明度，0 完全透明，1 完全不透明；默认 0.55。 */
+    var loadingGlassOpacity: Float
+        get() = prefs.getFloat(KEY_LOADING_GLASS, 0.55f).coerceIn(0f, 1f)
+        set(value) {
+            prefs.edit().putFloat(KEY_LOADING_GLASS, value.coerceIn(0f, 1f)).apply()
         }
 
     /** 用户自定义的栏目顺序，路径以换行分隔。 */
@@ -93,7 +94,7 @@ class SettingsStore(context: Context) {
 
         private const val PREFS = "webfilm_settings"
         private const val KEY_BASE_URL = "base_url"
-        private const val KEY_AD_BLOCK = "ad_block"
+        private const val KEY_LOADING_GLASS = "loading_glass_opacity"
         private const val KEY_NAV_JSON = "nav_json"
         private const val KEY_NAV_BASE = "nav_base"
         private const val KEY_NAV_ALPHA = "nav_alpha"

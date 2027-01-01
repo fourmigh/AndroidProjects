@@ -22,7 +22,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -49,6 +48,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.exoplayer.offline.Download
+import org.caojun.player.PlayerConfirmDialog
 import org.caojun.player.PlayerDownloads
 import org.caojun.player.R
 import org.caojun.widgets.progress.MultiProgressBar
@@ -71,8 +71,8 @@ fun HistoryPanel(
     onPauseDownload: (HistoryEntry, EpisodeProgress) -> Unit,
     onResumeDownload: (HistoryEntry, EpisodeProgress) -> Unit,
     onRemoveDownload: (HistoryEntry, EpisodeProgress) -> Unit,
-    onRemove: (HistoryEntry, Boolean) -> Unit,
-    onClear: (Boolean) -> Unit,
+    onRemove: (HistoryEntry) -> Unit,
+    onClear: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var confirmClear by remember { mutableStateOf(false) }
@@ -345,135 +345,44 @@ fun HistoryPanel(
     }
 
     pendingRemove?.let { entry ->
-        val hasDownloads = entry.videoUrl.isNotBlank() ||
-            entry.episodes.values.any { it.videoUrl.isNotBlank() }
-        AlertDialog(
-            onDismissRequest = { pendingRemove = null },
-            title = { Text(stringResource(R.string.history_remove_title)) },
-            text = {
-                Text(
-                    if (hasDownloads) {
-                        stringResource(R.string.history_remove_downloads_hint)
-                    } else {
-                        stringResource(R.string.history_remove_message)
-                    }
-                )
+        PlayerConfirmDialog(
+            title = stringResource(R.string.history_remove_title),
+            message = stringResource(R.string.history_remove_message),
+            confirmTitle = stringResource(R.string.history_delete),
+            cancelTitle = stringResource(R.string.history_cancel),
+            onConfirm = {
+                pendingRemove = null
+                onRemove(entry)
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onRemove(entry, hasDownloads)
-                        pendingRemove = null
-                    },
-                ) {
-                    Text(
-                        if (hasDownloads) {
-                            stringResource(R.string.history_remove_with_downloads)
-                        } else {
-                            stringResource(R.string.history_remove_confirm)
-                        }
-                    )
-                }
-            },
-            dismissButton = {
-                Row {
-                    if (hasDownloads) {
-                        TextButton(
-                            onClick = {
-                                onRemove(entry, false)
-                                pendingRemove = null
-                            },
-                        ) {
-                            Text(stringResource(R.string.history_remove_only))
-                        }
-                    }
-                    TextButton(onClick = { pendingRemove = null }) {
-                        Text(stringResource(R.string.history_cancel))
-                    }
-                }
-            },
+            onCancel = { pendingRemove = null },
         )
     }
 
     pendingDeleteDownload?.let { (entry, episode) ->
-        AlertDialog(
-            onDismissRequest = { pendingDeleteDownload = null },
-            title = { Text(stringResource(R.string.download_delete_title)) },
-            text = { Text(stringResource(R.string.download_delete_message)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onRemoveDownload(entry, episode)
-                        pendingDeleteDownload = null
-                    },
-                ) {
-                    Text(stringResource(R.string.download_delete_confirm))
-                }
+        PlayerConfirmDialog(
+            title = stringResource(R.string.download_delete_title),
+            message = stringResource(R.string.download_delete_message),
+            confirmTitle = stringResource(R.string.download_delete_confirm),
+            cancelTitle = stringResource(R.string.history_cancel),
+            onConfirm = {
+                pendingDeleteDownload = null
+                onRemoveDownload(entry, episode)
             },
-            dismissButton = {
-                TextButton(onClick = { pendingDeleteDownload = null }) {
-                    Text(stringResource(R.string.history_cancel))
-                }
-            },
+            onCancel = { pendingDeleteDownload = null },
         )
     }
 
     if (confirmClear) {
-        val hasDownloads = downloads.isNotEmpty()
-        AlertDialog(
-            onDismissRequest = { confirmClear = false },
-            title = { Text(stringResource(R.string.history_clear_title)) },
-            text = {
-                Column {
-                    Text(stringResource(R.string.history_clear_message))
-                    if (hasDownloads) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = stringResource(R.string.history_clear_downloads_hint),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
+        PlayerConfirmDialog(
+            title = stringResource(R.string.history_clear_title),
+            message = stringResource(R.string.history_clear_message),
+            confirmTitle = stringResource(R.string.history_clear_confirm),
+            cancelTitle = stringResource(R.string.history_cancel),
+            onConfirm = {
+                confirmClear = false
+                onClear()
             },
-            confirmButton = {
-                if (hasDownloads) {
-                    TextButton(
-                        onClick = {
-                            onClear(true)
-                            confirmClear = false
-                        },
-                    ) {
-                        Text(stringResource(R.string.history_clear_with_downloads))
-                    }
-                } else {
-                    TextButton(
-                        onClick = {
-                            onClear(false)
-                            confirmClear = false
-                        },
-                    ) {
-                        Text(stringResource(R.string.history_clear_confirm))
-                    }
-                }
-            },
-            dismissButton = {
-                Row {
-                    if (hasDownloads) {
-                        TextButton(
-                            onClick = {
-                                onClear(false)
-                                confirmClear = false
-                            },
-                        ) {
-                            Text(stringResource(R.string.history_clear_only))
-                        }
-                    }
-                    TextButton(onClick = { confirmClear = false }) {
-                        Text(stringResource(R.string.history_cancel))
-                    }
-                }
-            },
+            onCancel = { confirmClear = false },
         )
     }
 }
