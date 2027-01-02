@@ -578,6 +578,10 @@ private fun SettingsPanel(
             HistorySyncCard(controller.historySync)
         }
 
+        item(span = { GridItemSpan(if (wide) maxLineSpan else 1) }) {
+            TouchpadCard(controller.historySync)
+        }
+
         item {
             PlayerAccentSetting()
         }

@@ -47,6 +47,7 @@ internal object Wire {
     const val TYPE_PAIR_REJECT = 0x06
     const val TYPE_REQUEST = 0x20
     const val TYPE_RESPONSE = 0x21
+    const val TYPE_NOTIFY = 0x22
     const val TYPE_ERROR = 0x7f
 
     const val INTENT_SESSION = 0
@@ -199,14 +200,25 @@ internal object Wire {
         }.getOrDefault("")
     }
 
-    fun requestPayload(route: String, payload: ByteArray): ByteArray = build { out ->
-        out.writeByte(TYPE_REQUEST)
+    fun requestPayload(route: String, payload: ByteArray): ByteArray = routeMessage(TYPE_REQUEST, route, payload)
+
+    fun parseRequest(payload: ByteArray): Pair<String, ByteArray> =
+        parseRouteMessage(payload, TYPE_REQUEST, "REQUEST")
+
+    /** 单向通知帧：同样携带 route + 不透明负载，但服务端不返回 RESPONSE，用于持久会话里的连续动作。 */
+    fun notifyPayload(route: String, payload: ByteArray): ByteArray = routeMessage(TYPE_NOTIFY, route, payload)
+
+    fun parseNotify(payload: ByteArray): Pair<String, ByteArray> =
+        parseRouteMessage(payload, TYPE_NOTIFY, "NOTIFY")
+
+    private fun routeMessage(type: Int, route: String, payload: ByteArray): ByteArray = build { out ->
+        out.writeByte(type)
         writeString(out, route)
         out.write(payload)
     }
 
-    fun parseRequest(payload: ByteArray): Pair<String, ByteArray> {
-        if (payload.isEmpty() || (payload[0].toInt() and 0xff) != TYPE_REQUEST) throw bad("不是 REQUEST")
+    private fun parseRouteMessage(payload: ByteArray, type: Int, label: String): Pair<String, ByteArray> {
+        if (payload.isEmpty() || (payload[0].toInt() and 0xff) != type) throw bad("不是 $label")
         val buffer = ByteBuffer.wrap(payload)
         buffer.get()
         val route = readString(buffer)

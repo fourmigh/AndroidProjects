@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="touchpad_title_default">无线触摸板</string>
+    <string name="touchpad_exit">退出</string>
+    <string name="touchpad_mode_player">手势</string>
+    <string name="touchpad_mode_mouse">鼠标</string>
+    <string name="touchpad_status_disconnected">未连接</string>
+    <string name="touchpad_status_connecting">连接中…</string>
+    <string name="touchpad_status_connected">已连接</string>
+    <string name="touchpad_status_failed">连接失败</string>
+    <string name="touchpad_zone_brightness">亮度</string>
+    <string name="touchpad_zone_volume">音量</string>
+    <string name="touchpad_guide_player">单指上下  亮度 / 音量    单指左右  快进 / 快退\n单指双击  暂停 / 播放    双指捏合  全屏\n双指上滑  关闭播放器    双指下滑  最小化窗口</string>
+    <string name="touchpad_guide_mouse">单指移动  光标    单指轻触  左键\n双指轻触  右键    双指滑动  滚动\n光标不动？请在 Mac 版 WebFilm 设置里开启「无线触摸板」辅助功能权限\n顶部可切换回播放手势</string>
+    <string name="touchpad_hint_brightness_up">亮度 +</string>
+    <string name="touchpad_hint_brightness_down">亮度 -</string>
+    <string name="touchpad_hint_volume_up">音量 +</string>
+    <string name="touchpad_hint_volume_down">音量 -</string>
+    <string name="touchpad_hint_seek_adjust">调整进度</string>
+    <string name="touchpad_hint_seek_forward">快进 %1$s</string>
+    <string name="touchpad_hint_seek_backward">快退 %1$s</string>
+    <string name="touchpad_hint_play_pause">暂停 / 播放</string>
+    <string name="touchpad_hint_fullscreen_enter">进入全屏</string>
+    <string name="touchpad_hint_fullscreen_exit">退出全屏</string>
+    <string name="touchpad_hint_minimize_window">最小化窗口</string>
+    <string name="touchpad_hint_close_player">关闭播放器</string>
+    <string name="touchpad_hint_left_click">左键单击</string>
+    <string name="touchpad_hint_right_click">右键单击</string>
+    <string name="touchpad_hint_scroll">滚动</string>
+</resources>

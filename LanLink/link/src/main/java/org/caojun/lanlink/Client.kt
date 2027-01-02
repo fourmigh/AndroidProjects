@@ -29,9 +29,51 @@ class LanLinkClient(
         payload: ByteArray,
         timeoutMs: Long = 20_000L,
     ): ByteArray {
-        if (route.isEmpty() || route.toByteArray(Charsets.UTF_8).size > Wire.MAX_STRING) {
-            throw LanLinkException(LanLinkReason.BAD_REQUEST, "路由名不正确")
+        validateRoute(route)
+        val opened = openChannel(host, port, timeoutMs)
+        val conn = opened.connection
+        try {
+            conn.armTimeout(timeoutMs)
+            opened.channel.send(Wire.requestPayload(route, payload))
+            val responseFrame = opened.channel.receive()
+            val (status, responsePayload) = Wire.parseResponse(responseFrame)
+            conn.disarmTimeout()
+            if (status == 0) return responsePayload
+            throw LanLinkException(
+                LanLinkReason.HANDLER_ERROR,
+                String(responsePayload, Charsets.UTF_8).ifBlank { "对方处理失败" },
+            )
+        } catch (error: Throwable) {
+            throw conn.mapError(error)
+        } finally {
+            conn.close()
         }
+    }
+
+    /**
+     * 建立持久加密会话：握手完成后连接保持打开，可以连续调用 [LanLinkSession.send] 发送单向
+     * NOTIFY 帧，直到本端 [LanLinkSession.close] 或对端断开。
+     * 阻塞调用，Android 上请在 IO 线程调用；[listener] 通过构造时的 [callbackExecutor] 回调。
+     */
+    @Throws(LanLinkException::class)
+    fun openSession(
+        host: String,
+        port: Int,
+        timeoutMs: Long = 20_000L,
+        listener: SessionListener? = null,
+    ): LanLinkSession {
+        val opened = openChannel(host, port, timeoutMs)
+        val session = LanLinkSession(opened.connection, opened.channel, callbackExecutor, listener)
+        session.startReader()
+        return session
+    }
+
+    private class OpenedChannel(
+        val connection: FrameConnection,
+        val channel: EncryptedChannel,
+    )
+
+    private fun openChannel(host: String, port: Int, timeoutMs: Long): OpenedChannel {
         val conn = FrameConnection.connect(host, port, minOf(timeoutMs, 10_000L).toInt())
         try {
             conn.armTimeout(10_000L)
@@ -63,22 +105,16 @@ class LanLinkClient(
                 throw LanLinkException(LanLinkReason.NOT_PAIRED, "对方设备未配对")
             }
             conn.disarmTimeout()
-
-            val channel = EncryptedChannel(conn, keys, isInitiator = true)
-            conn.armTimeout(timeoutMs)
-            channel.send(Wire.requestPayload(route, payload))
-            val responseFrame = channel.receive()
-            val (status, responsePayload) = Wire.parseResponse(responseFrame)
-            conn.disarmTimeout()
-            if (status == 0) return responsePayload
-            throw LanLinkException(
-                LanLinkReason.HANDLER_ERROR,
-                String(responsePayload, Charsets.UTF_8).ifBlank { "对方处理失败" },
-            )
+            return OpenedChannel(conn, EncryptedChannel(conn, keys, isInitiator = true))
         } catch (error: Throwable) {
-            throw conn.mapError(error)
-        } finally {
             conn.close()
+            throw conn.mapError(error)
+        }
+    }
+
+    private fun validateRoute(route: String) {
+        if (route.isEmpty() || route.toByteArray(Charsets.UTF_8).size > Wire.MAX_STRING) {
+            throw LanLinkException(LanLinkReason.BAD_REQUEST, "路由名不正确")
         }
     }
 
@@ -270,6 +306,88 @@ class LanLinkClient(
     private companion object {
         val readers = Executors.newCachedThreadPool { runnable ->
             Thread(runnable, "lanlink-pair-read").apply { isDaemon = true }
+        }
+    }
+}
+
+/**
+ * 持久加密会话：握手一次后复用同一条 AES-256-GCM 通道连续发送单向 NOTIFY 帧。
+ * [send] 是阻塞写操作，可在 IO 线程调用；[close] 幂等，主动关闭不会触发 [SessionListener.onClosed]。
+ */
+class LanLinkSession internal constructor(
+    private val connection: FrameConnection,
+    private val channel: EncryptedChannel,
+    private val callbackExecutor: Executor,
+    private val listener: SessionListener?,
+) {
+    private val sendLock = Any()
+    private val closeLock = Any()
+
+    @Volatile
+    private var closed = false
+
+    val isClosed: Boolean
+        get() = closed
+
+    internal fun startReader() {
+        Thread({ readLoop() }, "lanlink-session-read").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    /**
+     * 在持久会话里发送一条单向通知帧，对端不会返回响应。
+     * 发送失败会把会话标记为关闭，并通过监听回调 onClosed。
+     */
+    @Throws(LanLinkException::class)
+    fun send(route: String, payload: ByteArray) {
+        if (route.isEmpty() || route.toByteArray(Charsets.UTF_8).size > Wire.MAX_STRING) {
+            throw LanLinkException(LanLinkReason.BAD_REQUEST, "路由名不正确")
+        }
+        val frame = Wire.notifyPayload(route, payload)
+        synchronized(sendLock) {
+            if (closed) {
+                throw LanLinkException(LanLinkReason.CONNECTION_CLOSED, "连接已断开")
+            }
+            try {
+                channel.send(frame)
+            } catch (error: Throwable) {
+                val mapped = connection.mapError(error)
+                markClosed(mapped)
+                throw mapped
+            }
+        }
+    }
+
+    fun close() {
+        markClosed(null)
+    }
+
+    private fun readLoop() {
+        try {
+            while (true) {
+                // 单向会话里服务端不主动发业务帧；阻塞读用于及时发现对端关闭
+                channel.receive()
+            }
+        } catch (error: Throwable) {
+            markClosed(connection.mapError(error))
+        }
+    }
+
+    private fun markClosed(error: LanLinkException?) {
+        val first = synchronized(closeLock) {
+            if (closed) {
+                false
+            } else {
+                closed = true
+                true
+            }
+        }
+        if (!first) return
+        connection.close()
+        if (error != null) {
+            callbackExecutor.execute { listener?.onClosed(error) }
         }
     }
 }

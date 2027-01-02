@@ -163,6 +163,12 @@ interface ServerListener {
     fun onPairingFinished(pairing: PendingPairing) {}
 }
 
+/** 持久加密会话的关闭回调（在客户端构造时传入的 Executor 上执行）。 */
+interface SessionListener {
+    /** 对端关闭或连接异常断开；本端主动 [LanLinkSession.close] 时不会回调。 */
+    fun onClosed(error: LanLinkException?)
+}
+
 /** 客户端配对回调。 */
 interface PairingListener {
     fun onSas(session: PairingSession, sas: String)

@@ -46,7 +46,9 @@ class LanLinkServer(
         Thread(runnable, "lanlink-pair-read").apply { isDaemon = true }
     }
     private val handlers = ConcurrentHashMap<String, (LinkRequest) -> ByteArray>()
+    private val notifiers = ConcurrentHashMap<String, (LinkRequest) -> Unit>()
     private val pending = ConcurrentHashMap<String, PendingPairing>()
+    private val connections = ConcurrentHashMap.newKeySet<FrameConnection>()
     private var serverSocket: ServerSocket? = null
     private var acceptThread: Thread? = null
     private var currentPort = 0
@@ -63,6 +65,14 @@ class LanLinkServer(
     /** 注册业务路由：负载对通道模块是不透明字节，由宿主处理。 */
     fun register(route: String, handler: (LinkRequest) -> ByteArray) {
         handlers[route] = handler
+    }
+
+    /**
+     * 注册单向通知路由：客户端单次请求/响应，或在持久会话里连续发 NOTIFY 帧，
+     * 服务端只回调 [handler]，不发送响应；处理异常也不会断开连接。
+     */
+    fun registerNotify(route: String, handler: (LinkRequest) -> Unit) {
+        notifiers[route] = handler
     }
 
     /**
@@ -123,6 +133,8 @@ class LanLinkServer(
             pending.clear()
         }
         runCatching { advertiser?.stop() }
+        // 关闭所有活动连接，包括持久会话
+        connections.forEach { runCatching { it.close() } }
         toReject.forEach { runCatching { it.reject() } }
         if (notify && wasRunning) {
             callbackExecutor.execute { listener?.onStopped(null) }
@@ -144,6 +156,7 @@ class LanLinkServer(
     }
 
     private fun handleConnection(conn: FrameConnection) {
+        connections.add(conn)
         var errorAllowed = true
         try {
             conn.armTimeout(10_000L)
@@ -201,6 +214,7 @@ class LanLinkServer(
                 }
             }
         } finally {
+            connections.remove(conn)
             conn.close()
         }
     }
@@ -208,25 +222,41 @@ class LanLinkServer(
     private fun handleSession(conn: FrameConnection, hello: Wire.Hello, keys: HandshakeKeys) {
         try {
             val channel = EncryptedChannel(conn, keys, isInitiator = false)
+            // 首帧沿用 20 秒超时；收到首帧后解除，持久会话可长时间空闲等待后续动作
             conn.armTimeout(20_000L)
-            val requestFrame = channel.receive()
-            val (route, payload) = Wire.parseRequest(requestFrame)
-            val handler = handlers[route]
-            val response: ByteArray = if (handler != null) {
-                try {
-                    val result = handler(LinkRequest(hello.deviceId, hello.deviceName, route, payload))
-                    Wire.responsePayload(0, result)
-                } catch (error: Throwable) {
-                    Wire.responsePayload(
-                        1,
-                        (error.message ?: "处理失败").toByteArray(Charsets.UTF_8),
-                    )
+            var firstFrame = true
+            while (true) {
+                val requestFrame = channel.receive()
+                if (firstFrame) {
+                    firstFrame = false
+                    conn.disarmTimeout()
                 }
-            } else {
-                Wire.responsePayload(1, "没有注册路由：$route".toByteArray(Charsets.UTF_8))
+                val type = requestFrame.firstOrNull()?.toInt()?.and(0xff)
+                if (type == Wire.TYPE_NOTIFY) {
+                    val (route, payload) = Wire.parseNotify(requestFrame)
+                    val handler = notifiers[route] ?: continue
+                    runCatching {
+                        handler(LinkRequest(hello.deviceId, hello.deviceName, route, payload))
+                    }
+                    continue
+                }
+                val (route, payload) = Wire.parseRequest(requestFrame)
+                val handler = handlers[route]
+                val response: ByteArray = if (handler != null) {
+                    try {
+                        val result = handler(LinkRequest(hello.deviceId, hello.deviceName, route, payload))
+                        Wire.responsePayload(0, result)
+                    } catch (error: Throwable) {
+                        Wire.responsePayload(
+                            1,
+                            (error.message ?: "处理失败").toByteArray(Charsets.UTF_8),
+                        )
+                    }
+                } else {
+                    Wire.responsePayload(1, "没有注册路由：$route".toByteArray(Charsets.UTF_8))
+                }
+                channel.send(response)
             }
-            channel.send(response)
-            conn.disarmTimeout()
         } catch (error: Throwable) {
             // 加密通道建立后的错误直接关闭连接，客户端会得到连接已断开
         }

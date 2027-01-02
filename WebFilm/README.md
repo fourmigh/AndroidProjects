@@ -41,6 +41,11 @@
   首次配对自动发现 Mac，两端显示同一组 6 位数字（SAS），比对一致后点「允许」即可，不需要输码或扫码；
   之后回前台、切后台和播放中每 60 秒（仅 Wi-Fi）自动同步，删除/清空/换源也会在两端保持一致；
   自动发现不到时可在设置里手动填 Mac 的 `IP:端口` 配对
+- **无线触摸板**：在「我的 → 设置 → 无线触摸板」选择已配对的 Mac，手机整屏变成触摸板，
+  通过同一个 LanLink 持久加密会话（`touchpad/control` 路由）远程控制 Mac 版 WebFilm：
+  单指调亮度/音量、快进快退、双击暂停/播放，双指捏合全屏、上滑关闭播放器、下滑最小化窗口；
+  顶部可切换到鼠标模式（单指移动光标、轻触左键、双指轻触右键、双指滑动滚动）；
+  触摸板页面保持屏幕常亮并强制横屏，退出或返回键恢复
 - **系列电影自动整合**：看了一部系列电影后，后台用 TMDb 查出整个系列，
   再去站点搜索每部电影的地址，像电视剧一样合并成一条历史，展开就是各部电影；
   同时后台抓取每部电影的播放页、解析出 m3u8 预填进历史，未看过的电影也能直接播放和下载
@@ -87,6 +92,11 @@ PlayerKit/
 [`MacProjects/LanLink`](../../MacProjects/LanLink/README.md) 线协议一致）：只负责发现、数字比对配对、
 加密通道和路由收发；WebFilm 在 `sync/HistorySyncManager` 里注册/调用 `history/sync` 路由，业务负载是
 PlayerKit 的历史快照。首次配对时会自动发现同一 Wi-Fi 下的 Mac 并显示 6 位数字让两端比对。
+
+触摸板界面与手势引擎来自同级的独立工程 `../WirelessTouchpad/touchpad`（`org.caojun.touchpad`），
+通过 `project(":touchpad")` 引入；WebFilm 只在 `touchpad/TouchpadActivity` 里用
+`LanLinkTouchpadTransport` 连接已配对 Mac，复用 `HistorySyncManager` 的已配对设备和地址缓存，
+Mac 端由 `MacProjects/TouchpadKit` 接收并执行。
 
 系列电影数据来自同级的独立工程 `../MovieDb/series`：
 
@@ -241,6 +251,7 @@ cd WebFilm
 - **局域网同步要求同一 Wi-Fi 且两端 App 都打开**：Mac 是同步中心（服务端），Android 回到前台、切后台、播放中每 60 秒（仅 Wi-Fi）或手动点「立即同步」时发起同步；Mac 合盖/退出、手机没打开时不会同步，下次连上自动补齐。路由器开了 AP 隔离或屏蔽组播时自动发现不到，改用手动填 `IP:端口`。
 - **同步只合并历史**：视频文件、下载缓存、设置、栏目和本地隐藏列表都各管各的；合并后的当前集/下一集可能触发 Wi-Fi 自动下载，失效的 m3u8 走现有自动重搜换源。删除一集/换源替换旧集仍写入时间戳墓碑同步，依赖两端系统时间自动对时；删除整条历史或清空改为本地隐藏，不影响另一端历史。
 - **Mac 首次开启同步**需要在「本地网络」权限弹窗里点允许，应用防火墙可能询问是否允许传入连接。
+- **无线触摸板依赖局域网同步与 Mac 端权限**：手机需先与 Mac 完成历史同步配对，Mac 版 WebFilm 需保持「局域网同步」开启且在同一 Wi-Fi；鼠标模式还要求给 WebFilm 开启「辅助功能」权限，否则只有播放器和窗口手势生效。
 
 ## 技术要点
 
@@ -270,4 +281,5 @@ cd WebFilm
 - 当前网络类型用 `ConnectivityManager` + `TelephonyManager.dataNetworkType` 判断，需要 `READ_PHONE_STATE`
 - 历史记录用 `SharedPreferences` + JSON，最多 100 条；删除标记和清空时间存在同一 `SharedPreferences` 的 `deleted` / `cleared_at` key，`entries` 的 JSON 结构不变；本地隐藏列表单独存在 `hidden` key
 - 历史同步：`HistoryStore.snapshot()/mergeRemote()` 走 `HistoryMerge`（集合合并、新进度胜出、系列合集吸收、墓碑、前 100 条）；`LanLink` 用 ECDH P-256 + SAS 数字比对配对，握手后 AES-256-GCM 加密，已配对公钥固定；`history/sync` 路由只搬快照 JSON 字节
+- 无线触摸板：`WirelessTouchpad` 的 `TouchpadController` 把播放器/鼠标手势节流合并（33ms）后交给 `LanLinkTouchpadTransport`，每条动作编码为 `touchpad/control` 持久会话 NOTIFY 帧，断线自动重连；Mac 端 `TouchpadKit` 解码后转换为 `PlayerSession`、窗口动作或 `CGEvent` 鼠标事件
 - 最后画面：PlayerKit 的 `PlayerLastFrameStore` 把 `last-frame.jpg/.json` 存在 `filesDir/last-frame/`，Media3 播放页用 `TextureView` 退出时同步取帧并裁掉播放器黑边，先在主线程发布到内存缓存再后台写磁盘；搜索页直接用截图 `ContentScale.Crop` 铺满并叠加按亮度调整的遮罩

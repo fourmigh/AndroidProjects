@@ -84,6 +84,7 @@ dependencies {
     implementation(project(":player"))
     implementation(project(":series"))
     implementation(project(":lanlink"))
+    implementation(project(":touchpad"))
     implementation(project(":widgets-theme"))
     implementation(project(":widgets-segmented-widgettheme"))
     implementation(project(":widgets-bottom-nav"))

@@ -13,6 +13,8 @@
 - **数字比对配对（SAS）**：两端显示同一组 6 位数字，用户比对一致后任意一端点「允许」即配对；不需要输码、扫码或相机权限。
 - **加密通道**：握手后用 AES-256-GCM 加密所有业务帧，双向独立 nonce 计数；已配对设备的长期公钥固定（pin），未配对设备直接拒绝。
 - **路由**：`register(route) { 请求 → 响应字节 }`；通道模块只搬字节，不解析负载。
+- **持久加密会话与单向通知**：`openSession(...)` 建立一次握手后持续使用的加密会话，可连续 `send(route, payload)` 发单向 `NOTIFY` 帧；
+  服务端 `registerNotify(route) { … }` 只回调不响应，异常不会断开连接；服务端 `stop()` 会关闭所有活动会话。
 - **无第三方依赖**：`javax.crypto`、`ServerSocket`/`Socket`、`NsdManager`，HKDF 用 HMAC-SHA256 手写。
 
 ## 包结构
@@ -50,6 +52,15 @@ session.approve()   // 或在 Mac 端确认，手机会自动完成
 // 3. 已配对设备之间收发业务字节（请在 IO 线程调用）
 val response = lan.client.request(host, port, route = "history/sync", payload = bytes)
 
+// 3.1 持久加密会话：一次握手后连续发送单向 NOTIFY（如无线触摸板动作）
+val link = lan.client.openSession(host, port, listener = object : SessionListener {
+    override fun onClosed(error: LanLinkException?) {
+        // 对端断开或连接异常；本端主动 close() 不回调
+    }
+})
+link.send("touchpad/control", actionBytes)
+link.close()
+
 // 4. 服务端（可选，Android 也可以当被连接的一方）
 val server = lan.createServer()
 server.listener = object : ServerListener {
@@ -57,6 +68,7 @@ server.listener = object : ServerListener {
     override fun onPaired(device: TrustedDevice) {}
 }
 server.register("history/sync") { request -> handle(request.payload) }
+server.registerNotify("touchpad/control") { request -> handleAction(request.payload) }
 val port = server.start()   // 默认 51888，占用时顺延；阻塞，请在 IO 线程调用
 ```
 
@@ -78,7 +90,7 @@ val port = server.start()   // 默认 51888，占用时顺延；阻塞，请在 
 ## 线协议摘要
 
 - 帧：4 字节大端长度 + 负载（上限 16 MB）。
-- 消息首字节类型：`0x01 HELLO`、`0x02 HELLO_ACK`、`0x03 CLIENT_AUTH`、`0x04 SERVER_AUTH`、`0x05 PAIR_ACCEPT`、`0x06 PAIR_REJECT`、`0x7F ERROR`；加密通道内：`0x20 REQUEST`（route + payload）、`0x21 RESPONSE`（status + payload）。
+- 消息首字节类型：`0x01 HELLO`、`0x02 HELLO_ACK`、`0x03 CLIENT_AUTH`、`0x04 SERVER_AUTH`、`0x05 PAIR_ACCEPT`、`0x06 PAIR_REJECT`、`0x7F ERROR`；加密通道内：`0x20 REQUEST`（route + payload）、`0x21 RESPONSE`（status + payload）、`0x22 NOTIFY`（route + payload，单向无响应）。
 - 字符串：u16 大端长度 + UTF-8（上限 512 字节，设备名建议 ≤ 60 字节）。
 - 错误码：1 未配对、2 未开启配对、3 认证失败、4 版本不一致、5 请求格式错误、6 超时、7 被拒绝、8 无路由、9 处理失败、10 数据过大、11 加密校验失败、12 其他。
 
@@ -89,7 +101,8 @@ export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 ./gradlew :link:testDebugUnitTest
 ```
 
-单测覆盖：HKDF/SAS/AES-GCM 基础、中间人两端 SAS 不一致、跨端互操作固定向量（与 macOS 版测试使用同一组固定密钥和期望密钥）、未配对请求被拒、拒绝配对、手机端确认配对、已配对加密路由往返、未知路由、服务端确认配对、持久化与移除设备后再次被拒。
+单测覆盖：HKDF/SAS/AES-GCM 基础、中间人两端 SAS 不一致、跨端互操作固定向量（与 macOS 版测试使用同一组固定密钥和期望密钥）、未配对请求被拒、拒绝配对、手机端确认配对、已配对加密路由往返、未知路由、服务端确认配对、持久化与移除设备后再次被拒；
+持久会话覆盖连续 NOTIFY、与普通 request 共存、主动 close 不回调、服务端停止触发 `onClosed`。
 
 ## 已知限制
 

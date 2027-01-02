@@ -45,6 +45,11 @@ class HistorySyncManager(context: Context, private val controller: BrowserContro
     companion object {
         const val SERVICE_TYPE = "_webfilm-sync._tcp"
         const val ROUTE = "history/sync"
+        const val LANLINK_PREFS = "webfilm_lanlink"
+
+        fun defaultDeviceName(): String =
+            "${Build.MANUFACTURER} ${Build.MODEL}".trim().ifBlank { "Android" }
+
         private const val PREFS = "webfilm_sync"
         private const val KEY_AUTO_SYNC = "auto_sync"
         private const val KEY_LAST_SYNC = "last_sync_text"
@@ -58,8 +63,8 @@ class HistorySyncManager(context: Context, private val controller: BrowserContro
     private val lan = LanLink(
         context = appContext,
         serviceType = SERVICE_TYPE,
-        defaultDeviceName = "${Build.MANUFACTURER} ${Build.MODEL}".trim().ifBlank { "Android" },
-        prefsName = "webfilm_lanlink",
+        defaultDeviceName = defaultDeviceName(),
+        prefsName = LANLINK_PREFS,
     )
     private val prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -343,6 +348,10 @@ class HistorySyncManager(context: Context, private val controller: BrowserContro
             }
         }
     }
+
+    /** 无线触摸板复用同步的地址缓存和发现逻辑，返回已配对 Mac 的可达地址。 */
+    suspend fun resolveAddressForTouchpad(device: TrustedDevice): Pair<String, Int>? =
+        resolveAddress(device)
 
     /** 先试上次记住的地址，连不上再用 Bonjour 找一次。 */
     private suspend fun resolveAddress(device: TrustedDevice): Pair<String, Int>? {

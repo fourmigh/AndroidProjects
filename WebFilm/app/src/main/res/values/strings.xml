@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">影视浏览器</string>
+    <string name="touchpad_entry_title">无线触摸板</string>
+    <string name="touchpad_entry_desc">把手机当作触摸板，在同一 Wi-Fi 下控制 Mac 版 WebFilm 的播放手势和鼠标。首次使用请先在上方「观看历史同步」与 Mac 配对，并在 Mac 上开启局域网同步；「鼠标」模式还需在 Mac 版 WebFilm 的「设置 → 无线触摸板」里开启辅助功能权限。</string>
+    <string name="touchpad_entry_no_paired">还没有已配对的 Mac，请先在上方「观看历史同步」里配对。</string>
+    <string name="touchpad_entry_open">打开触摸板</string>
+    <string name="touchpad_entry_connecting">正在连接 %1$s…</string>
+    <string name="touchpad_entry_not_found">没有找到 %1$s，请确认 Mac 上的 WebFilm 已开启局域网同步且在同一 Wi-Fi</string>
+    <string name="touchpad_entry_wifi_required">请先连接和 Mac 相同的 Wi-Fi</string>
 </resources>

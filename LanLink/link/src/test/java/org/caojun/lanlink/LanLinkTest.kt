@@ -4,6 +4,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -204,6 +205,54 @@ class LanLinkTest {
             secondClient.request("127.0.0.1", port, "history/sync", "ok".toByteArray()),
         )
         serverEvents.onPending = null
+
+        // 持久加密会话：一次握手后连续发送单向 NOTIFY 帧，连接保持打开
+        val notifyQueue = LinkedBlockingQueue<String>()
+        server.registerNotify("touchpad/control") { request ->
+            notifyQueue.offer(request.payload.toString(Charsets.UTF_8))
+        }
+        val sessionEvents = LinkedBlockingQueue<String>()
+        val session = client.openSession(
+            host = "127.0.0.1",
+            port = port,
+            timeoutMs = 5000,
+            listener = object : SessionListener {
+                override fun onClosed(error: LanLinkException?) {
+                    sessionEvents.offer("CLOSED:${error?.reason}")
+                }
+            },
+        )
+        session.send("touchpad/control", "one".toByteArray())
+        session.send("touchpad/control", "two".toByteArray())
+        assertEquals("one", notifyQueue.poll(5, TimeUnit.SECONDS))
+        assertEquals("two", notifyQueue.poll(5, TimeUnit.SECONDS))
+        assertFalse(session.isClosed)
+        // 持久会话存在时普通请求/响应仍可正常使用
+        assertArrayEquals(
+            "echo:ok".toByteArray(),
+            client.request("127.0.0.1", port, "history/sync", "ok".toByteArray()),
+        )
+        session.close()
+        assertTrue(session.isClosed)
+        assertNull(sessionEvents.poll(300, TimeUnit.MILLISECONDS))
+
+        // 对端断开时持久会话通过监听回调通知
+        val closeEvents = LinkedBlockingQueue<String>()
+        val closeSession = client.openSession(
+            host = "127.0.0.1",
+            port = port,
+            timeoutMs = 5000,
+            listener = object : SessionListener {
+                override fun onClosed(error: LanLinkException?) {
+                    closeEvents.offer("CLOSED:${error?.reason}")
+                }
+            },
+        )
+        closeSession.send("touchpad/control", "three".toByteArray())
+        assertEquals("three", notifyQueue.poll(5, TimeUnit.SECONDS))
+        server.stop()
+        assertTrue(closeEvents.poll(5, TimeUnit.SECONDS)?.startsWith("CLOSED:") == true)
+        closeSession.close()
 
         // 持久化
         val reloaded = LanLinkStore(FileLanLinkStorage(File(serverDir, "lanlink.json")), "别的名字")
