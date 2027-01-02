@@ -3,6 +3,7 @@ package org.caojun.touchpad
 import org.caojun.touchpad.core.TouchPoint
 import org.caojun.touchpad.core.TouchpadAction
 import org.caojun.touchpad.core.TouchpadMode
+import org.caojun.touchpad.protocol.TouchpadConfig
 import org.caojun.touchpad.transport.FakeTouchpadTransport
 import org.caojun.touchpad.transport.TouchpadTarget
 import org.junit.Assert.assertEquals
@@ -102,6 +103,36 @@ class TouchpadControllerTest {
         )
         assertEquals("我的 Mac", controller.uiState.targetName)
         assertTrue(controller.isConnected)
+    }
+
+    @Test
+    fun negotiatedConfigUpdatesStateAndFiltersUnsupportedActions() {
+        val config = TouchpadConfig(
+            protocolVersion = 1,
+            seekRangeSeconds = 60f,
+            supportedActions = setOf("seekMove"),
+        )
+        val configuredTransport = FakeTouchpadTransport(negotiatedConfig = config)
+        val configuredController = TouchpadController(
+            transport = configuredTransport,
+            throttleIntervalMs = 33L,
+        )
+        configuredController.connect(target)
+        assertEquals(config, configuredController.config)
+        assertEquals(config, configuredController.uiState.config)
+
+        // 亮度不在支持列表内：手势照常识别，但不发送
+        configuredController.onTouchDown(listOf(p(1, 0.25f, 0.5f)), 0)
+        configuredController.onTouchMove(listOf(p(1, 0.25f, 0.4f)), 0)
+        configuredController.onTouchUp(emptyList(), 10)
+        assertTrue(configuredTransport.sentActions.isEmpty())
+
+        // 快进 SeekMove 在支持列表内：发送，SeekBegin/SeekEnd 被过滤
+        configuredController.onTouchDown(listOf(p(1, 0.2f, 0.5f)), 100)
+        configuredController.onTouchMove(listOf(p(1, 0.5f, 0.5f)), 110)
+        configuredController.onTouchUp(emptyList(), 120)
+        assertEquals(1, configuredTransport.sentActions.size)
+        assertTrue(configuredTransport.sentActions.single() is TouchpadAction.SeekMove)
     }
 
     @Test

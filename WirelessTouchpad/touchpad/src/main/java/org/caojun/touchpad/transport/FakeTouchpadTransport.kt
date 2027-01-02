@@ -1,13 +1,17 @@
 package org.caojun.touchpad.transport
 
 import org.caojun.touchpad.core.TouchpadAction
+import org.caojun.touchpad.protocol.TouchpadConfig
 
 /**
  * 本地假传输：立即连接并记录发送的动作，用于单元测试和 Compose 预览。
  */
 class FakeTouchpadTransport(
     private val autoConnect: Boolean = true,
+    private val negotiatedConfig: TouchpadConfig = TouchpadConfig.DEFAULT,
 ) : TouchpadTransport {
+    override fun config(): TouchpadConfig = negotiatedConfig
+
     val sentActions: MutableList<TouchpadAction> = mutableListOf()
 
     var connectedTarget: TouchpadTarget? = null

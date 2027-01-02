@@ -5,6 +5,7 @@ import org.caojun.touchpad.core.TouchpadAction
 import org.caojun.touchpad.core.TouchpadGestureEngine
 import org.caojun.touchpad.core.TouchpadMode
 import org.caojun.touchpad.core.TouchpadMouseGestureEngine
+import org.caojun.touchpad.protocol.TouchpadConfig
 import org.caojun.touchpad.transport.TouchpadTarget
 import org.caojun.touchpad.transport.TouchpadTransport
 
@@ -20,6 +21,7 @@ data class TouchpadUiState(
     val targetName: String? = null,
     val message: String? = null,
     val mode: TouchpadMode = TouchpadMode.PLAYER,
+    val config: TouchpadConfig = TouchpadConfig.DEFAULT,
 )
 
 /**
@@ -42,6 +44,10 @@ class TouchpadController(
     var uiState: TouchpadUiState = TouchpadUiState(mode = mode)
         private set
 
+    /** 当前连接协商到的 Mac 配置，界面按它计算快进提示和过滤动作。 */
+    var config: TouchpadConfig = TouchpadConfig.DEFAULT
+        private set
+
     var onUiStateChanged: ((TouchpadUiState) -> Unit)? = null
 
     /** 每个真正发出的动作回调（连续动作是合并后的值），界面用来显示手势提示。 */
@@ -61,12 +67,14 @@ class TouchpadController(
 
     fun connect(target: TouchpadTarget) {
         clearPending()
+        config = TouchpadConfig.DEFAULT
         updateState(
             TouchpadUiState(
                 connection = TouchpadConnectionState.CONNECTING,
                 targetName = target.deviceName,
                 message = null,
                 mode = mode,
+                config = config,
             ),
         )
         transport.connect(target, this)
@@ -156,10 +164,12 @@ class TouchpadController(
     }
 
     override fun onConnected() {
+        config = transport.config()
         updateState(
             uiState.copy(
                 connection = TouchpadConnectionState.CONNECTED,
                 message = null,
+                config = config,
             ),
         )
     }
@@ -304,6 +314,7 @@ class TouchpadController(
 
     private fun dispatch(action: TouchpadAction) {
         if (!isConnected) return
+        if (!config.supports(action)) return
         transport.send(action)
         onAction?.invoke(action)
     }

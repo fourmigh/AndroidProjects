@@ -12,6 +12,7 @@ import org.caojun.lanlink.MainThreadExecutor
 import org.caojun.lanlink.SessionListener
 import org.caojun.touchpad.core.TouchpadAction
 import org.caojun.touchpad.protocol.TouchpadCodec
+import org.caojun.touchpad.protocol.TouchpadConfig
 
 /**
  * 基于 LanLink 持久加密会话的真实传输：
@@ -40,6 +41,8 @@ class LanLinkTouchpadTransport(
     private var session: LanLinkSession? = null
     private var reconnectAttempts = 0
     private var retryTask: ScheduledFuture<*>? = null
+    @Volatile
+    private var negotiatedConfig: TouchpadConfig = TouchpadConfig.DEFAULT
 
     private val io = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "touchpad-lanlink-io").apply { isDaemon = true }
@@ -58,6 +61,7 @@ class LanLinkTouchpadTransport(
             connected = false
             this.listener = listener
             this.target = target
+            negotiatedConfig = TouchpadConfig.DEFAULT
             reconnectAttempts = 0
             retryTask?.cancel(false)
             retryTask = null
@@ -67,6 +71,8 @@ class LanLinkTouchpadTransport(
         old?.close()
         io.execute { openSession(gen, isRetry = false) }
     }
+
+    override fun config(): TouchpadConfig = negotiatedConfig
 
     override fun send(action: TouchpadAction) {
         val payload = TouchpadCodec.encode(action)
@@ -119,6 +125,16 @@ class LanLinkTouchpadTransport(
             if (!active || generation != gen) return
             target
         } ?: return
+        val fetchedConfig = fetchConfig(currentTarget)
+        val configAccepted = synchronized(lock) {
+            if (!active || generation != gen) {
+                false
+            } else {
+                negotiatedConfig = fetchedConfig
+                true
+            }
+        }
+        if (!configAccepted) return
         try {
             val opened = client.openSession(
                 host = currentTarget.host,
@@ -160,6 +176,25 @@ class LanLinkTouchpadTransport(
                 }
                 notifyListener(gen) { it.onError(mapped.message.orEmpty()) }
             }
+        }
+    }
+
+    /**
+     * 连接前向 Mac 请求 `touchpad/config`。老版本 Mac 未注册路由、超时或返回非法数据时
+     * 回退默认配置，不阻塞后续会话建立。
+     */
+    private fun fetchConfig(target: TouchpadTarget): TouchpadConfig {
+        return try {
+            val payload = client.request(
+                host = target.host,
+                port = target.port,
+                route = TouchpadConfig.ROUTE,
+                payload = ByteArray(0),
+                timeoutMs = minOf(connectTimeoutMs, 3_000L),
+            )
+            TouchpadConfig.parse(payload)
+        } catch (_: Throwable) {
+            TouchpadConfig.DEFAULT
         }
     }
 

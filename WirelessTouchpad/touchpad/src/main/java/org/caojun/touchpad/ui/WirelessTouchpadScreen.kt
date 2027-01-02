@@ -57,7 +57,6 @@ import org.caojun.touchpad.TouchpadController
 import org.caojun.touchpad.TouchpadUiState
 import org.caojun.touchpad.core.TouchPoint
 import org.caojun.touchpad.core.TouchpadAction
-import org.caojun.touchpad.core.TouchpadGestureEngine
 import org.caojun.touchpad.core.TouchpadMode
 import org.caojun.touchpad.transport.FakeTouchpadTransport
 import org.caojun.touchpad.transport.TouchpadTarget
@@ -104,7 +103,7 @@ fun WirelessTouchpadScreen(
     DisposableEffect(controller) {
         controller.onUiStateChanged = { uiState = it }
         controller.onAction = { action ->
-            val text = actionHint(context, action)
+            val text = actionHint(context, action, controller.config.seekRangeSeconds)
             if (text != null) {
                 hint = text
                 hintVersion += 1
@@ -409,7 +408,11 @@ private fun statusColor(connection: TouchpadConnectionState): Color = when (conn
     TouchpadConnectionState.FAILED -> Color(0xFFF87171)
 }
 
-private fun actionHint(context: Context, action: TouchpadAction): String? = when (action) {
+private fun actionHint(
+    context: Context,
+    action: TouchpadAction,
+    seekRangeSeconds: Float,
+): String? = when (action) {
     is TouchpadAction.BrightnessDelta -> if (action.delta >= 0f) {
         context.getString(R.string.touchpad_hint_brightness_up)
     } else {
@@ -422,7 +425,7 @@ private fun actionHint(context: Context, action: TouchpadAction): String? = when
     }
     TouchpadAction.SeekBegin -> context.getString(R.string.touchpad_hint_seek_adjust)
     is TouchpadAction.SeekMove -> {
-        val seconds = abs(action.ratio) * TouchpadGestureEngine.DEFAULT_SEEK_RANGE_SECONDS
+        val seconds = abs(action.ratio) * seekRangeSeconds
         if (seconds < 1f) {
             context.getString(R.string.touchpad_hint_seek_adjust)
         } else if (action.ratio >= 0f) {

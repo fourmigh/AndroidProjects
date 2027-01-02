@@ -9,6 +9,7 @@
 - **播放器模式**：单指调亮度/音量、快进快退，双击暂停/播放；双指捏合全屏、上下滑关闭/最小化；
 - **鼠标模式**：单指移动光标、轻触左键；双指轻触右键、滑动滚动；
 - **真实无线传输**：LanLink 持久加密会话，一次握手后连续发送动作帧，断线自动重连；
+- **配置协商**：连接时通过 `touchpad/config` 获取 Mac 的快进时长和支持动作列表，旧 Mac 回退默认值；
 - **独立界面**：全屏横屏、屏幕常亮、顶部悬浮栏、手势提示，不加载网页、不注入 WebView；
 - **WebFilm 集成**：复用「观看历史同步」的已配对 Mac 和地址缓存，从「我的 → 设置」进入。
 
@@ -66,7 +67,8 @@ touchpad/src/main/java/org/caojun/touchpad/
 │   ├── TouchpadGestureEngine.kt   # 播放器手势状态机，纯 Kotlin
 │   └── TouchpadMouseGestureEngine.kt # 鼠标手势状态机，纯 Kotlin
 ├── protocol/
-│   └── TouchpadCodec.kt           # 业务协议编解码，路由 touchpad/control
+│   ├── TouchpadCodec.kt           # 业务协议编解码，路由 touchpad/control
+│   └── TouchpadConfig.kt          # touchpad/config 配置解析与动作名映射
 ├── transport/
 │   ├── TouchpadTransport.kt       # 传输接口与目标设备
 │   ├── FakeTouchpadTransport.kt   # 单测/预览用假传输
@@ -93,8 +95,9 @@ touchpad/src/main/java/org/caojun/touchpad/
 
 `LanLinkTouchpadTransport` 的行为：
 
-- `connect` 在后台线程完成 LanLink 加密握手，之后复用同一条连接连续发送 NOTIFY 帧；
-- 所有动作编码后按顺序在单个后台线程发送，不阻塞界面线程；
+- `connect` 在后台线程先请求 `touchpad/config` 协商 Mac 配置，再完成 LanLink 加密握手；
+  配置请求失败/旧 Mac 未注册路由时回退默认配置（快进 120 秒、全部动作支持），不影响连接；
+- 之后复用同一条连接连续发送 NOTIFY 帧；所有动作编码后按顺序在单个后台线程发送，不阻塞界面线程；
 - 对端断开或连接异常时回调 `onDisconnected`，按 `reconnectDelayMs * attempt` 退避重连
   （默认最多 3 次）；重连耗尽后回调 `onError`；
 - 主动 `disconnect()` 不触发断开回调，也不会自动重连；
@@ -132,7 +135,26 @@ transport.shutdown()
 
 ## 协议
 
-路由名 `touchpad/control`，每个动作编码成一帧大端字节：
+### 配置协商：`touchpad/config`
+
+连接前通过 LanLink 普通 request 拉取 JSON，例如：
+
+```json
+{
+  "protocolVersion": 1,
+  "seekRangeSeconds": 120,
+  "supportedActions": ["brightnessDelta", "volumeDelta", "seekMove", "playPause", "mouseMove", "leftClick"]
+}
+```
+
+- `protocolVersion` 与当前 `TouchpadCodec.VERSION` 不一致时回退默认配置；
+- `seekRangeSeconds` 用于计算快进/快退提示时间，实际跳转由 Mac 按同一配置执行；
+- `supportedActions` 是 Mac 支持的动作名，控制器会过滤掉不在列表里的动作；
+- 字段缺失、空列表、非法 JSON 或请求失败时回退 `TouchpadConfig.DEFAULT`（120 秒、全部动作）。
+
+### 动作：`touchpad/control`
+
+每个动作编码成一帧大端字节：
 
 ```
 byte 0: 协议版本（当前 1）
@@ -145,7 +167,7 @@ byte 1: 动作类型
 | `0x01` | `BrightnessDelta` | float32 delta |
 | `0x02` | `VolumeDelta` | float32 delta |
 | `0x03` | `SeekBegin` | 无 |
-| `0x04` | `SeekMove` | float32 ratio（-1..1） |
+| `0x04` | `SeekMove` | float32 ratio（-1..1，整屏宽对应配置的 `seekRangeSeconds`） |
 | `0x05` | `SeekEnd` | bool commit |
 | `0x06` | `PlayPause` | 无 |
 | `0x07` | `FullScreen` | bool enter |
@@ -185,8 +207,8 @@ sh gradlew :touchpad:testDebugUnitTest
 ```
 
 单测覆盖：播放器手势（亮度/音量/快进快退/双击/双指捏合与上下滑/阈值竞争与防抖）、
-鼠标手势（移动/左右键/滚动/三指锁定）、非法协议帧、节流合并与抬手补发，
-以及 `LanLinkTouchpadTransport` 的真实回环（配对后连续发送、断线自动重连、主动断开不回调、连接失败）。
+鼠标手势（移动/左右键/滚动/三指锁定）、非法协议帧、配置解析与动作过滤、节流合并与抬手补发，
+以及 `LanLinkTouchpadTransport` 的真实回环（配置协商与回退、配对后连续发送、断线自动重连、主动断开不回调、连接失败）。
 
 ## 限制
 

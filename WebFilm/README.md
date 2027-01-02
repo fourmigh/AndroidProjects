@@ -281,5 +281,5 @@ cd WebFilm
 - 当前网络类型用 `ConnectivityManager` + `TelephonyManager.dataNetworkType` 判断，需要 `READ_PHONE_STATE`
 - 历史记录用 `SharedPreferences` + JSON，最多 100 条；删除标记和清空时间存在同一 `SharedPreferences` 的 `deleted` / `cleared_at` key，`entries` 的 JSON 结构不变；本地隐藏列表单独存在 `hidden` key
 - 历史同步：`HistoryStore.snapshot()/mergeRemote()` 走 `HistoryMerge`（集合合并、新进度胜出、系列合集吸收、墓碑、前 100 条）；`LanLink` 用 ECDH P-256 + SAS 数字比对配对，握手后 AES-256-GCM 加密，已配对公钥固定；`history/sync` 路由只搬快照 JSON 字节
-- 无线触摸板：`WirelessTouchpad` 的 `TouchpadController` 把播放器/鼠标手势节流合并（33ms）后交给 `LanLinkTouchpadTransport`，每条动作编码为 `touchpad/control` 持久会话 NOTIFY 帧，断线自动重连；Mac 端 `TouchpadKit` 解码后转换为 `PlayerSession`、窗口动作或 `CGEvent` 鼠标事件
+- 无线触摸板：`WirelessTouchpad` 的 `TouchpadController` 把播放器/鼠标手势节流合并（33ms）后交给 `LanLinkTouchpadTransport`，连接前通过 `touchpad/config` 获取 Mac 的快进时长与支持动作列表，每条动作编码为 `touchpad/control` 持久会话 NOTIFY 帧，断线自动重连；Mac 端 `TouchpadKit` 解码后转换为 `PlayerSession`、窗口动作或 `CGEvent` 鼠标事件
 - 最后画面：PlayerKit 的 `PlayerLastFrameStore` 把 `last-frame.jpg/.json` 存在 `filesDir/last-frame/`，Media3 播放页用 `TextureView` 退出时同步取帧并裁掉播放器黑边，先在主线程发布到内存缓存再后台写磁盘；搜索页直接用截图 `ContentScale.Crop` 铺满并叠加按亮度调整的遮罩

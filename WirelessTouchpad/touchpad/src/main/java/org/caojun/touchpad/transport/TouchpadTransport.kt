@@ -1,6 +1,7 @@
 package org.caojun.touchpad.transport
 
 import org.caojun.touchpad.core.TouchpadAction
+import org.caojun.touchpad.protocol.TouchpadConfig
 
 /** 触摸板要连接的 Mac 设备（地址来自 LanLink 已配对/发现的设备信息）。 */
 data class TouchpadTarget(
@@ -27,6 +28,9 @@ interface TouchpadTransport {
     }
 
     fun connect(target: TouchpadTarget, listener: Listener)
+
+    /** 当前连接协商到的 Mac 配置；假传输或对端不支持配置协商时返回默认值。 */
+    fun config(): TouchpadConfig = TouchpadConfig.DEFAULT
 
     /** 提交一个动作；实现不应阻塞主线程。仅当处于已连接状态时调用。 */
     fun send(action: TouchpadAction)

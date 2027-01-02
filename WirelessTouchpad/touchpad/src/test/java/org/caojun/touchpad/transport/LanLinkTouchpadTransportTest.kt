@@ -18,7 +18,9 @@ import org.caojun.lanlink.ServerListener
 import org.caojun.lanlink.TrustedDevice
 import org.caojun.touchpad.core.TouchpadAction
 import org.caojun.touchpad.protocol.TouchpadCodec
+import org.caojun.touchpad.protocol.TouchpadConfig
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -74,6 +76,10 @@ class LanLinkTouchpadTransportTest {
 
             fun newServer(): LanLinkServer {
                 val server = LanLinkServer(serverStore, "_webfilm-sync._tcp", null, direct)
+                server.register(TouchpadConfig.ROUTE) {
+                    """{"protocolVersion":1,"seekRangeSeconds":90,"supportedActions":["brightnessDelta","leftClick"]}"""
+                        .toByteArray()
+                }
                 server.registerNotify(TouchpadCodec.ROUTE) { request ->
                     received.offer(TouchpadCodec.decode(request.payload))
                 }
@@ -124,6 +130,9 @@ class LanLinkTouchpadTransportTest {
                     },
                 )
                 assertTrue("连接超时", connected.await(5, TimeUnit.SECONDS))
+                assertEquals(90f, transport.config().seekRangeSeconds, 0f)
+                assertTrue(transport.config().supports(TouchpadAction.BrightnessDelta(0.1f)))
+                assertFalse(transport.config().supports(TouchpadAction.RightClick))
 
                 transport.send(TouchpadAction.BrightnessDelta(0.25f))
                 transport.send(TouchpadAction.LeftClick)
@@ -152,6 +161,55 @@ class LanLinkTouchpadTransportTest {
                 transport.disconnect()
                 assertTrue(failed.isEmpty())
                 assertEquals("一次重连后共两次连接回调", 2, connectCount.get())
+            } finally {
+                transport.shutdown()
+                server.stop()
+            }
+        } finally {
+            serverDir.deleteRecursively()
+            clientDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun configFallsBackWhenRouteMissing() {
+        val serverDir = tempDir("touchpad-server-noconfig")
+        val clientDir = tempDir("touchpad-client-noconfig")
+        try {
+            val serverStore = LanLinkStore(FileLanLinkStorage(File(serverDir, "lanlink.json")), "旧版 Mac")
+            val clientStore = LanLinkStore(FileLanLinkStorage(File(clientDir, "lanlink.json")), "测试手机")
+            val server = LanLinkServer(serverStore, "_webfilm-sync._tcp", null, direct)
+            val port = server.start(preferredPort = 52989)
+            val client = pair(clientStore, port)
+            val transport = LanLinkTouchpadTransport(
+                client = client,
+                callbackExecutor = direct,
+                connectTimeoutMs = 2_000L,
+                reconnectDelayMs = 50L,
+                maxReconnectAttempts = 1,
+            )
+            try {
+                val connected = CountDownLatch(1)
+                transport.connect(
+                    TouchpadTarget(
+                        deviceId = serverStore.id,
+                        deviceName = "旧版 Mac",
+                        host = "127.0.0.1",
+                        port = port,
+                    ),
+                    object : TouchpadTransport.Listener {
+                        override fun onConnected() {
+                            connected.countDown()
+                        }
+
+                        override fun onDisconnected(reason: String?) {}
+
+                        override fun onError(message: String) {}
+                    },
+                )
+                assertTrue("连接超时", connected.await(5, TimeUnit.SECONDS))
+                assertEquals(TouchpadConfig.DEFAULT, transport.config())
+                assertTrue(transport.config().supports(TouchpadAction.CloseWindow))
             } finally {
                 transport.shutdown()
                 server.stop()
